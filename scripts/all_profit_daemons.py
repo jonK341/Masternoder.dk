@@ -77,6 +77,16 @@ def _normalize_profile(profile: str) -> str:
     return _PROFILE_ALIASES.get(raw, raw)
 
 
+def resolve_profile(name: Optional[str]) -> str:
+    # Unknown EXCHANGE_PROFIT_PROFILE values must not crash-loop systemd (argparse or bad intervals).  # pragma: allowlist secret
+    raw = (name or "").strip().lower() or "max"
+    profile = _PROFILE_ALIASES.get(raw, raw)
+    if profile not in PROFILE_INTERVALS:
+        print(f"[all-profit] WARN unknown profile {raw!r}; using 'max'", flush=True)
+        return "max"
+    return profile
+
+
 def _resolve_intervals(profile: str, iv: dict) -> dict:
     if os.environ.get("EXCHANGE_LIVE_PROFIT_MAX", "").strip().lower() in ("1", "true", "yes", "on"):
         if profile in ("max", "fast", "live-only", "paypal"):
@@ -889,8 +899,12 @@ def _warm_flask_for_daemons() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="All profit daemons in one process")
     parser.add_argument("--once", action="store_true", help="Single tick and exit")
-    parser.add_argument("--profile", choices=["max", "standard", "fast", "live-only", "paypal"], default="max",
-                        help="Profit strategy profile (default: max = everything; paypal = max + sweep)")
+    parser.add_argument(
+        "--profile",
+        default="max",
+        help="Profit strategy profile: max, standard, fast, live-only, paypal "  # pragma: allowlist secret
+             "(default: max; unknown values fall back to max; paypal = max engines + sweep)",
+    )
     parser.add_argument("--interval", type=int, default=0, help="Override main exchange interval")
     parser.add_argument("--exchange-interval", type=int, default=0, help="Override exchange interval")
     parser.add_argument("--casino-interval", type=int, default=0, help="Override casino interval")
@@ -911,15 +925,11 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv()
-    requested_profile = str(os.environ.get("EXCHANGE_PROFIT_PROFILE") or args.profile or "max").strip().lower()
-    profile = _normalize_profile(requested_profile)
+    requested_profile = str(os.environ.get("EXCHANGE_PROFIT_PROFILE") or args.profile or "max").strip().lower() or "max"
+    profile = resolve_profile(requested_profile)
+    interval_key = requested_profile if requested_profile in PROFILE_INTERVALS else profile
     os.environ["EXCHANGE_PROFIT_PROFILE"] = profile
-    iv = _resolve_intervals(
-        requested_profile if requested_profile in PROFILE_INTERVALS else profile,
-        PROFILE_INTERVALS.get(requested_profile)
-        or PROFILE_INTERVALS.get(profile)
-        or PROFILE_INTERVALS["standard"],
-    )
+    iv = _resolve_intervals(interval_key, PROFILE_INTERVALS[interval_key])
     ex_iv = args.exchange_interval or args.interval or iv["exchange"]
     cas_iv = args.casino_interval or args.interval or int(os.environ.get("CASINO_AGENT_INTERVAL") or 0) or iv["casino"]
     fast_iv = iv.get("fast") or 0
