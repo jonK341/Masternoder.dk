@@ -40,15 +40,15 @@ os.environ.setdefault("PYTHONUNBUFFERED", "1")
 from scripts.daemon_env import daemon_mode_label, load_dotenv
 
 PROFILE_INTERVALS = {
-    "max": {"exchange": 300, "casino": 300, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 45, "circles": 60},
-    "standard": {"exchange": 300, "casino": 300, "fast": 0, "grid": 45, "stuck": 900, "micro": 180, "dual_farm": 60, "circles": 90},
-    "fast": {"exchange": 120, "casino": 180, "fast": 90, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45},
-    "live-only": {"exchange": 180, "casino": 0, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 30, "circles": 60},
+    "max": {"exchange": 300, "casino": 300, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 45, "circles": 60, "hunter": 20},
+    "standard": {"exchange": 300, "casino": 300, "fast": 0, "grid": 45, "stuck": 900, "micro": 180, "dual_farm": 60, "circles": 90, "hunter": 30},
+    "fast": {"exchange": 120, "casino": 180, "fast": 90, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45, "hunter": 15},
+    "live-only": {"exchange": 180, "casino": 0, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 30, "circles": 60, "hunter": 15},
 }
 
 # Aggressive live-profit mode (set EXCHANGE_LIVE_PROFIT_MAX=1 in .env)
 _LIVE_PROFIT_MAX_INTERVALS = {
-    "exchange": 120, "casino": 300, "fast": 60, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45,
+    "exchange": 120, "casino": 300, "fast": 60, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45, "hunter": 15,
 }
 
 
@@ -460,6 +460,47 @@ def _summarize_fast(res: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def _summarize_hunter(res: Dict[str, Any]) -> str:
+    top = res.get("top") or {}
+    parts = [
+        f"exec={'yes' if res.get('executed') else 'no'}",
+        f"univ={res.get('universe_size', 0)}",
+        f"qual={res.get('qualifying', 0)}",
+    ]
+    if top.get("net_bps") is not None:
+        parts.append(f"best={float(top['net_bps']):.1f}bps")
+        if top.get("est_profit_usd") is not None:
+            parts.append(f"${float(top['est_profit_usd']):.4f}")
+        parts.append(f"sym={top.get('symbol') or '?'}")
+        parts.append(f"route={top.get('buy_venue') or '?'}→{top.get('sell_venue') or '?'}")
+    if res.get("prefund"):
+        pref = res["prefund"]
+        if pref.get("success"):
+            parts.append("prefund=ok")
+        elif pref.get("steps"):
+            parts.append("prefund=tried")
+    if res.get("skip_reason"):
+        parts.append(f"skip={res.get('skip_reason')}")
+    if res.get("skipped"):
+        parts.append(f"disabled={res.get('reason')}")
+    return " ".join(parts)
+
+
+def _hunter_loop(interval: int, stop: threading.Event) -> None:
+    print(f"[all-profit] spread-hunter arm interval={interval}s (wide BN↔NK catalog)", flush=True)
+    while not stop.is_set():
+        try:
+            from backend.services.exchange_spread_hunter_arm_service import run_spread_hunter_tick
+
+            res = run_spread_hunter_tick()
+            summary = _summarize_hunter(res)
+            print(f"[all-profit] hunter {summary}", flush=True)
+            _write_heartbeat("hunter", summary)
+        except Exception as exc:
+            print(f"[all-profit] hunter error: {exc}", flush=True)
+        stop.wait(max(10, interval))
+
+
 def _summarize_casino(res: Dict[str, Any]) -> str:
     skipped = res.get("skipped") or {}
     skip_bits = [f"{k}={v}" for k, v in list(skipped.items())[:2]]
@@ -790,6 +831,11 @@ def main() -> int:
         action="store_true",
         help="Accepted for systemd start scripts when exchange-feed runs as a separate unit (no-op here)",
     )
+    parser.add_argument(
+        "--skip-hunter",
+        action="store_true",
+        help="Do not run spread-hunter arm (wide BN↔NK catalog hunt)",
+    )
     parser.add_argument("--auto-sweep", action="store_true",
                         help="Force PayPal sweep when ready (also set EXCHANGE_AUTO_PAYPAL_SWEEP=1; "
                              "min threshold via EXCHANGE_AUTO_SWEEP_MIN_USD or payout_config min_sweep_usd)")
@@ -809,6 +855,7 @@ def main() -> int:
     stuck_iv = int(os.environ.get("EXCHANGE_STUCK_INTERVAL") or 0) or iv.get("stuck") or 600
     micro_iv = int(os.environ.get("MN2_MICRO_CHAIN_INTERVAL") or 0) or iv.get("micro") or 120
     circles_iv = int(os.environ.get("CYCLE_CIRCLES_INTERVAL_SEC") or 0) or iv.get("circles") or 60
+    hunter_iv = int(os.environ.get("SPREAD_HUNTER_INTERVAL_SEC") or 0) or iv.get("hunter") or 20
     casino_dry_run = _casino_dry_run(args.casino_dry_run)
 
     from scripts.exchange_master_daemon import _auto_sweep_default
@@ -831,6 +878,10 @@ def main() -> int:
                 from backend.services.exchange_dual_farm_arm_service import run_dual_farm_arm_tick
 
                 out["dual_farm"] = run_dual_farm_arm_tick(force=True)
+            if not args.skip_hunter:
+                from backend.services.exchange_spread_hunter_arm_service import run_spread_hunter_tick
+
+                out["hunter"] = run_spread_hunter_tick(force=True)
         if not skip_casino and not args.skip_exchange:
             out["casino"] = _casino_once(dry_run=casino_dry_run)
         if args.json:
@@ -852,6 +903,8 @@ def main() -> int:
                 print(f"[all-profit] micro_chain {_summarize_micro(out['micro_chain'])}", flush=True)
             if "dual_farm" in out:
                 print(f"[all-profit] dual_farm {_summarize_dual_farm(out['dual_farm'])}", flush=True)
+            if "hunter" in out:
+                print(f"[all-profit] hunter {_summarize_hunter(out['hunter'])}", flush=True)
         return 0 if out else 1
 
     stop = threading.Event()
@@ -883,6 +936,8 @@ def main() -> int:
         if not args.skip_micro_chain:
             print(f"  portal micro-chain (MN2) interval={micro_iv}s")
         print(f"  cycle-circles (profit estimate + big-edge exec) interval={circles_iv}s")
+        if hunter_iv and not args.skip_hunter:
+            print(f"  spread-hunter arm interval={hunter_iv}s")
     if not skip_casino and not args.skip_exchange:
         dr = "dry_run" if casino_dry_run else "live"
         print(f"  casino agents ({cas_iv}s, {dr})")
@@ -922,6 +977,10 @@ def main() -> int:
         threads.append(threading.Thread(
             target=_circles_loop, args=(circles_iv, stop), name="cycle_circles", daemon=True,
         ))
+        if hunter_iv and not args.skip_hunter:
+            threads.append(threading.Thread(
+                target=_hunter_loop, args=(hunter_iv, stop), name="hunter", daemon=True,
+            ))
     if not skip_casino and not args.skip_exchange:
         threads.append(threading.Thread(
             target=_casino_loop, args=(cas_iv, casino_dry_run, stop), name="casino", daemon=True,
