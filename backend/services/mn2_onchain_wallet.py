@@ -14,8 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import threading
-import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _log = logging.getLogger(__name__)
@@ -29,9 +27,6 @@ _MISSING_MARKERS = (
 )
 _SUPPORT_CACHE: Optional[Dict[str, Any]] = None
 _DUST_MN2 = 0.00001
-_UNSPENT_CACHE_LOCK = threading.Lock()
-_UNSPENT_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
-_UNSPENT_CACHE_TTL_SEC = 8.0
 
 
 def _base_dir() -> str:
@@ -48,33 +43,13 @@ def load_mn2_config() -> Dict[str, Any]:
         return {}
 
 
-WALLET_MODES = ("ledger", "hybrid", "onchain")
-
-
 def wallet_mode(config: Optional[Dict[str, Any]] = None) -> str:
-    """The configured wallet mode: "ledger", "hybrid" or "onchain". Anything else is "ledger".
-
-    - ledger: balances live in the in-app ledger; shop and games settle in-app.
-    - hybrid: the in-app ledger is the spendable balance (shop and games settle in-app), while deposits,
-      withdrawals and transfers are real on-chain transactions and the on-chain balance is always reconciled
-      and shown next to it.
-    - onchain: shop purchases are paid straight to the shop revenue address on-chain.
-
-    "hybrid" used to fall through to "ledger" here, so every caller that asked saw ledger.
-    """
+    """Shop settlement mode. Default ledger so live shop purchases stay in-app."""
     cfg = config if config is not None else load_mn2_config()
     mode = str(cfg.get("wallet_mode") or "ledger").strip().lower()
-    return mode if mode in WALLET_MODES else "ledger"
-
-
-def settlement_mode(config: Optional[Dict[str, Any]] = None) -> str:
-    """How a shop purchase is settled: "onchain" only in onchain mode, else "ledger" (also for hybrid)."""
-    return "onchain" if wallet_mode(config) == "onchain" else "ledger"
-
-
-def shows_onchain_balance(config: Optional[Dict[str, Any]] = None) -> bool:
-    """Hybrid and onchain always carry the on-chain balance and reconcile result in the wallet payload."""
-    return wallet_mode(config) in ("hybrid", "onchain")
+    if mode not in ("ledger", "onchain"):
+        return "ledger"
+    return mode
 
 
 def fee_payer_config(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -231,9 +206,6 @@ def provision_signup_deposit_address(user_id: str, *, attempts: int = 3) -> Dict
             )
             continue
 
-        if not isinstance(last, dict):
-            last = {"success": False, "error": "provision_returned_no_result", "code": "provision_exception"}
-
         addr = str(last.get("deposit_address") or "").strip()
         if last.get("success") and addr:
             ledger_only = bool(last.get("ledger_only") or addr.startswith("LGR"))
@@ -345,45 +317,16 @@ def _select_coins(utxos: List[Dict[str, Any]], need: float) -> Tuple[List[Dict[s
     return chosen, round(total, 8)
 
 
-def _list_unspent(
-    minconf: int = 1,
-    addresses: Optional[Iterable[str]] = None,
-    *,
-    use_cache: bool = True,
-) -> List[Dict[str, Any]]:
-    """Fetch UTXOs. When addresses are known, ask the daemon to filter server-side."""
+def _list_unspent(minconf: int = 1) -> List[Dict[str, Any]]:
     from backend.services.mn2_rpc_client import _call
 
-    addr_list = [str(a).strip() for a in (addresses or []) if str(a).strip()]
-    cache_key = f"{int(minconf)}|{','.join(sorted(addr_list)) if addr_list else '*'}"
-    now = time.monotonic()
-    if use_cache:
-        with _UNSPENT_CACHE_LOCK:
-            hit = _UNSPENT_CACHE.get(cache_key)
-            if hit and (now - hit[0]) < _UNSPENT_CACHE_TTL_SEC:
-                return [dict(row) for row in hit[1]]
-
-    params: List[Any] = [int(minconf), 9999999]
-    if addr_list:
-        params.append(addr_list)
-    result = _call("listunspent", params, timeout_sec=2.0)
-    if result.get("error") and addr_list:
-        # Older builds may reject the addresses arg — fall back to full scan.
-        result = _call("listunspent", [int(minconf), 9999999], timeout_sec=2.0)
+    result = _call("listunspent", [int(minconf), 9999999], timeout_sec=2.0)
     if result.get("error"):
         raise RuntimeError(str(result.get("error")))
     rows = result.get("result")
     if not isinstance(rows, list):
-        rows = []
-    out = [row for row in rows if isinstance(row, dict)]
-    if use_cache:
-        with _UNSPENT_CACHE_LOCK:
-            _UNSPENT_CACHE[cache_key] = (now, out)
-            if len(_UNSPENT_CACHE) > 64:
-                oldest = sorted(_UNSPENT_CACHE.items(), key=lambda kv: kv[1][0])[:16]
-                for key, _ in oldest:
-                    _UNSPENT_CACHE.pop(key, None)
-    return [dict(row) for row in out]
+        return []
+    return [row for row in rows if isinstance(row, dict)]
 
 
 def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
@@ -398,7 +341,7 @@ def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
             "error": "no_deposit_address",
         }
     try:
-        unspent = _list_unspent(0, addresses)
+        unspent = _list_unspent(0)
     except Exception as exc:
         return {
             "available": False,
@@ -429,14 +372,8 @@ def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
     }
 
 
-def reconcile_user(
-    user_id: str,
-    ledger_balance: float,
-    chain: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """Compare ledger MN2 to on-chain UTXOs. Pass `chain` to avoid a second RPC."""
-    if chain is None:
-        chain = chain_balance_for_user(user_id)
+def reconcile_user(user_id: str, ledger_balance: float) -> Dict[str, Any]:
+    chain = chain_balance_for_user(user_id)
     if not chain.get("available"):
         return {"ok": False, "ledger_mn2": ledger_balance, "onchain": chain}
     confirmed = float(chain.get("confirmed_mn2") or 0)

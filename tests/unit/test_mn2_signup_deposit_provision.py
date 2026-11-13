@@ -1,4 +1,4 @@
-﻿"""Signup/identify deposit address provisioning must not fail silently."""
+"""Signup/identify deposit address provisioning must not fail silently."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ def test_provision_retries_then_succeeds(tmp_path, monkeypatch):
     addr_path = tmp_path / "mn2_user_addresses.json"
     addr_path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(ws, "_addresses_path", lambda: str(addr_path))
-    monkeypatch.setattr(ws, "_address_validity", lambda addr: True)
-    monkeypatch.setattr(ws, "_wallet_info_ready", lambda: True)
+    monkeypatch.setattr(ws, "_wallet_mode", lambda: "ledger")
 
     calls = {"n": 0}
 
@@ -52,6 +51,8 @@ def test_provision_surfaces_failure(tmp_path, monkeypatch):
     addr_path = tmp_path / "mn2_user_addresses.json"
     addr_path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(ws, "_addresses_path", lambda: str(addr_path))
+    # Force onchain mode so RPC failure does not fall back to LGR.
+    monkeypatch.setattr(ws, "_wallet_mode", lambda: "onchain")
     monkeypatch.setattr(
         ws,
         "generate_daemon_address",
@@ -118,15 +119,13 @@ def test_identify_new_user_includes_mn2_wallet(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_find_existing_user", lambda identifiers: None)
     monkeypatch.setattr(service, "_generate_user_id", lambda identifiers: "user_identify_new_1")
     monkeypatch.setattr(service, "_save_identifier_mapping", lambda uid, identifiers: None)
-    monkeypatch.setattr(service, "_reserve_ip_slot", lambda ip: True)
     monkeypatch.setattr(
         service,
         "_extract_identifiers",
-        lambda request_obj: {"ip_address": "127.0.0.1", "user_agent": "Mozilla/5.0 test"},
+        lambda request_obj: {"ip_address": "127.0.0.1", "user_agent": "test"},
     )
 
     out = service.identify_or_create_user(request_obj=object())
     assert out.get("new_user") is True
     assert out.get("mn2_deposit_address") == "JIdentifyNew000000000000000001"
     assert out.get("mn2_wallet", {}).get("assigned") is True
-
