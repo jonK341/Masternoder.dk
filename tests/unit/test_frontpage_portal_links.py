@@ -10,15 +10,13 @@ def test_frontpage_and_nav_include_wallet_staking_portal_links():
     frontpage = (ROOT / "static/js/frontpage-home.js").read_text(encoding="utf-8")
     nav = (ROOT / "static/js/navigation-toolbar.js").read_text(encoding="utf-8")
 
-    # Staking leaderboard / teams are tabs of /explorer now (portal consolidation).
-    for href in ("/wallets", "/explorer"):
+    for href in ("/profile?tab=wallet", "/staking-leaderboard", "/staking-teams"):
         assert href in nav
         assert href in frontpage or "MN_NAV_TOP_20_IDS" in nav
-    assert "/staking-leaderboard" not in nav
-    assert "/staking-teams" not in nav
 
-    assert "/wallets" in index
-    assert "/explorer" in index
+    assert "/profile?tab=wallet" in index
+    assert "/staking-leaderboard" in index
+    assert "/staking-teams" in index
 
 
 def test_navigation_primary_order_and_portal_grouping():
@@ -49,7 +47,7 @@ def test_platform_news_announces_wallet_staking_pages():
     item = next((i for i in items if i.get("id") == "news-page-portal-wallet-staking-20260706"), None)
 
     assert item is not None
-    assert item["href"] == "/wallets"
+    assert item["href"] == "/profile?tab=wallet"
     assert "staking" in item["summary"].lower()
 
 

@@ -7,7 +7,7 @@
     'use strict';
 
     const APP_BASE = (typeof window !== 'undefined' && window.APP_BASE !== undefined) ? window.APP_BASE : '';
-    const NAV_PORTAL_ASSET_V = '20261128noability';
+    const NAV_PORTAL_ASSET_V = '20261002';
 
     /** Every page with the toolbar gets tema CSS before first paint when possible. */
     (function ensureNavPortalThemesCss() {
@@ -43,7 +43,6 @@
         customers: APP_BASE + '/static/img/nav/customers.svg',
         agents_control: APP_BASE + '/static/img/agents/master_dashboard_agent.svg',
         chat: APP_BASE + '/static/img/nav/chat.svg',
-        ops: APP_BASE + '/static/img/nav/lab.svg',
         debugger: APP_BASE + '/static/img/agents/tester_agent.svg',
         lab: APP_BASE + '/static/img/nav/lab.svg',
         starmap25: APP_BASE + '/static/img/nav/starmap.svg',
@@ -63,14 +62,13 @@
             iconImg: APP_BASE + '/static/img/nav/brand.svg',
             url: APP_BASE + '/'
         },
-        favorites: ['casino', 'generator', 'game', 'battle', 'exchange'], /* overridden by NavPortalTemplate */
+        favorites: ['generator', 'game', 'battle', 'trophies'], /* overridden by NavPortalTemplate */
         links: [
             { name: 'Home', icon: '🏠', url: APP_BASE + '/', id: 'home' },
-            { name: 'Casino', icon: '🎰', url: APP_BASE + '/casino/?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'casino', favorite: true, title: 'Crash, slots, small games — fund & play' },
             { name: 'Generator', icon: '🎬', url: APP_BASE + '/generator', id: 'generator', favorite: true },
             { name: 'Game', icon: '🎮', url: APP_BASE + '/game', id: 'game', favorite: true },
             { name: 'Battle', icon: '⚔️', url: APP_BASE + '/battle', id: 'battle', favorite: true },
-            { name: 'Trophies', icon: '🏆', url: APP_BASE + '/trophies', id: 'trophies' },
+            { name: 'Trophies', icon: '🏆', url: APP_BASE + '/trophies', id: 'trophies', favorite: true },
             { name: 'Quests', icon: '📜', url: APP_BASE + '/quests', id: 'quests' },
             { name: 'Shop', icon: '🛒', url: APP_BASE + '/shop', id: 'shop' },
             { name: 'Explorer', icon: '🔎', url: APP_BASE + '/explorer', id: 'explorer', title: 'MN2 Crypto Hub: explorer, staking, reserves, market' },
@@ -79,18 +77,26 @@
             { name: 'Podcast', icon: '🎙️', url: APP_BASE + '/podcast', id: 'podcast', title: 'YouTube, Facebook, Discord, GitHub — crypto rewards & AI encoder' },
             { name: 'Create App', icon: '📱', url: APP_BASE + '/create-app', id: 'create_app', title: 'Play Store + Podcast TWA · Super Encoder nr. 1 · 100 finish checks · MN2 rewards' },
             { name: 'News', icon: '📰', url: APP_BASE + '/news', id: 'news' },
-            { name: 'Library', icon: '📖', url: APP_BASE + '/library/', id: 'library', title: 'Knowledge library — MN2, wallets, staking, crypto concepts and site guides' },
-            { name: 'Ops & Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
+            { name: 'Library', icon: '📖', url: APP_BASE + '/compendium/?calm=1', id: 'library', title: 'Calm reading — rulebooks V1–V16, compendium points' },
+            { name: 'Lab', icon: '🔬', url: APP_BASE + '/lab', id: 'lab', title: 'Discussion, experiments, and system lab' },
             { name: 'Agent Support', icon: '🛠️', url: APP_BASE + '/agent_support', id: 'agent_support', title: 'Tickets, AI API keys, tools' },
+            { name: 'Debugger', icon: '🔧', url: APP_BASE + '/debugger', id: 'debugger' },
+            { name: 'API Lab', icon: '🧪', url: APP_BASE + '/api-lab', id: 'api_lab', title: 'Browse API categories and try endpoints' },
             { name: 'Aggregator', icon: '📡', url: APP_BASE + '/aggregator', id: 'aggregator', title: '75 AI aggregators — catalog, top 25, control panel' },
+            { name: 'Casino', icon: '🎰', url: APP_BASE + '/casino/', id: 'casino' },
             { name: 'Battlegrounds', icon: '🗺️', url: APP_BASE + '/battlegrounds', id: 'battlegrounds' },
             { name: 'Star Map 25', icon: '🗺️', url: APP_BASE + '/starmap25', id: 'starmap25' },
             { name: 'Gallery', icon: '🖼️', url: APP_BASE + '/gallery', id: 'gallery' },
             { name: 'Social', icon: '👥', url: APP_BASE + '/social', id: 'social' },
-            { name: 'Wallets', icon: '💾', url: APP_BASE + '/wallets', id: 'wallets', title: 'MN2 wallet portal: deposit, withdraw, trusted addresses, and downloads' },
-            { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'exchange', favorite: true, title: '25-crypto exchange — swap, limits, staking, tax records' },
+            { name: 'Wallets', icon: '💾', url: APP_BASE + '/profile?tab=wallet', id: 'wallets', title: 'MN2 profile wallet: deposit, withdraw, gifts, and activity' },
+            { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange', id: 'exchange', title: '25-crypto exchange — swap, limits, staking, tax records' },
             { name: 'Market', icon: '📈', url: APP_BASE + '/market', id: 'market', title: 'NFT editions + P2P MN2 marketplace' },
             { name: 'NFT Hub', icon: '💎', url: APP_BASE + '/nft', id: 'nft', title: 'Numbered NFT editions — primary, resale, profile avatar' },
+            { name: 'Staking Rank', icon: '🌱', url: APP_BASE + '/staking-leaderboard', id: 'staking_leaderboard', title: 'MN2 staking leaderboard' },
+            { name: 'Staking Teams', icon: '🤝', url: APP_BASE + '/staking-teams', id: 'staking_teams', title: 'MN2 staking team leaderboard' },
+            { name: 'Profit Daemon', icon: '⚡', url: APP_BASE + '/profit/', id: 'profit', title: '24/7 live profit daemon monitor, news, rentals' },
+            { name: 'Agents Control', icon: '🤖', url: APP_BASE + '/dashboard/agents_control', id: 'agents_control', title: 'Agents control board' },
+            { name: 'Customers', icon: '👥', url: APP_BASE + '/customers', id: 'customers', title: 'Customer directory' },
             { name: 'Hosting', icon: '🖥️', url: APP_BASE + '/hosting', id: 'hosting', title: 'Masternode hosting' },
             { name: 'Camgirls', icon: '💃', url: APP_BASE + '/camgirls', id: 'camgirls' }
         ],
@@ -251,8 +257,7 @@
         return html;
     }
 
-    function _renderUserBlock(portalVoid) {
-        // Portal layout has ONE menu control (the Portals button); the extra hamburger only exists in the legacy dropdown layout.
+    function _renderUserBlock() {
         return (
             '<div class="nav-toolbar-user">' +
             '<div class="nav-toolbar-user-controls" id="navToolbarUserControls">' +
@@ -263,7 +268,7 @@
             '</div>' +
             '<div class="nav-toolbar-currency" id="navToolbarCurrency">' +
             '<span class="nav-toolbar-currency-icon">🪙</span><span id="navToolbarCurrencyAmount">0</span></div>' +
-            (portalVoid ? '' : '<button class="nav-toolbar-toggle" id="navToolbarToggle" aria-label="Toggle menu">☰</button>') +
+            '<button class="nav-toolbar-toggle" id="navToolbarToggle" aria-label="Toggle menu">☰</button>' +
             '</div>'
         );
     }
@@ -331,7 +336,7 @@
                         </button>
                     </div>
 
-                    ${_renderUserBlock(true)}
+                    ${_renderUserBlock()}
                 </div>
 
                 <div id="navPortalPanel" class="nav-toolbar-portal-panel" role="menu" aria-hidden="true" hidden>
@@ -369,11 +374,11 @@
     }
 
     /**
-     * Wire interactions onto an already-mounted toolbar (static HTML or reinit).
+     * Initialize navigation toolbar
      */
-    function wireToolbar() {
-        if (window.__MN_NAV_TOOLBAR_WIRED__) return;
-        window.__MN_NAV_TOOLBAR_WIRED__ = true;
+    function mountToolbar() {
+        const toolbarHTML = createToolbarHTML();
+        document.body.insertAdjacentHTML('afterbegin', toolbarHTML);
         highlightActiveLink();
         setupMobileMenu();
         setupCategoryMenus();
@@ -383,50 +388,19 @@
         ensureGlobalSystems();
     }
 
-    /**
-     * Initialize navigation toolbar
-     */
-    function mountToolbar() {
-        if (!document.getElementById('navToolbar')) {
-            const toolbarHTML = createToolbarHTML();
-            document.body.insertAdjacentHTML('afterbegin', toolbarHTML);
-        }
-        window.__MN_NAV_TOOLBAR_WIRED__ = false;
-        wireToolbar();
-    }
-
-    function hydrateStaticToolbar() {
-        window.MN_NAV_PORTAL_VOID = true;
-        window.MN_PORTAL_TOPNAV_STATIC = true;
-        ensurePortalTemplate(function () {
-            syncFromPortalTemplate();
-            if (!document.getElementById('navToolbar')) {
-                mountToolbar();
-                return;
-            }
-            window.__MN_NAV_TOOLBAR_WIRED__ = false;
-            wireToolbar();
-        });
-    }
-
     function initToolbar() {
-        var existing = document.getElementById('navToolbar');
-        if (existing && (window.MN_PORTAL_TOPNAV_STATIC || existing.getAttribute('data-mn-portal-static') === '1')) {
-            hydrateStaticToolbar();
-            return;
-        }
-        if (existing) {
+        if (document.getElementById('navToolbar')) {
             return;
         }
         ensurePortalTemplate(function () {
             if (!NAV_CATEGORIES.length) {
                 NAV_CATEGORIES = [
                     { id: 'play', label: 'Play', menuTitle: 'Play portals', smiley: '🎮', gif: 'play.gif', ids: ['game', 'battle', 'trophies', 'quests', 'casino', 'battlegrounds', 'starmap25'] },
-                    { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile'] },
-                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'wallets', 'nft', 'market', 'explorer', 'hosting'] },
+                    { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile', 'nft', 'market'] },
+                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'nft', 'wallets', 'explorer', 'profit', 'staking_leaderboard', 'staking_teams', 'hosting', 'market'] },
                     { id: 'create', label: 'Create', menuTitle: 'Create & publish', smiley: '🎬', gif: 'create.gif', ids: ['generator', 'create_app', 'podcast', 'gallery'] },
-                    { id: 'intel', label: 'Ops & agents', menuTitle: 'Ops & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'aggregator', 'agents', 'agent_support'] },
-                    { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls'] },
+                    { id: 'intel', label: 'Lab & agents', menuTitle: 'Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['lab', 'api_lab', 'aggregator', 'agents', 'agent_support', 'agents_control', 'debugger'] },
+                    { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls', 'customers'] },
                 ];
             }
             mountToolbar();
@@ -436,19 +410,7 @@
     function reinitToolbar() {
         var el = document.getElementById('navToolbar');
         if (el) el.remove();
-        window.__MN_NAV_TOOLBAR_WIRED__ = false;
         syncFromPortalTemplate();
-        if (window.MN_PORTAL_TOPNAV_STATIC) {
-            // Prefer reloading the static fragment so all pages stay identical.
-            var mountScript = document.querySelector('script[src*="mn-portal-topnav.js"]');
-            if (mountScript) {
-                window.__MN_PORTAL_TOPNAV_BOOTED__ = false;
-                var s = document.createElement('script');
-                s.src = mountScript.src;
-                document.head.appendChild(s);
-                return;
-            }
-        }
         mountToolbar();
     }
 
@@ -456,111 +418,59 @@
      * Load global AI + points integrations for pages that include the nav toolbar.
      */
     function ensureGlobalSystems() {
-        const dependentScripts = [
+        const sharedScripts = [
             APP_BASE + '/static/js/unified-point-counters.js',
-            APP_BASE + '/static/js/stats-achievements-tracker.js?v=20260307flood1',
+            APP_BASE + '/static/js/stats-achievements-tracker.js',
             APP_BASE + '/static/js/comprehensive-api-integration.js',
-            APP_BASE + '/static/js/agent-skill-sets.js?v=20261128noability',
+            APP_BASE + '/static/js/agent-skill-sets.js',
         ];
-        const coalesceSrc = APP_BASE + '/static/js/mn-fetch-coalesce.js?v=20260307flood1';
 
-        // Load coalesce helper first so dependent pollers can dedupe requests.
-        loadScriptOnce(coalesceSrc, function () {
-            dependentScripts.forEach(function (src) { loadScriptOnce(src); });
-        });
-        // Hide ability unlock toast CSS even if page already linked an older stylesheet.
-        if (!document.getElementById('mn-hide-ability-unlock')) {
-            var style = document.createElement('style');
-            style.id = 'mn-hide-ability-unlock';
-            style.textContent = '.ability-unlock-notification,.ability-unlock-notification.show{display:none!important}';
-            document.head.appendChild(style);
-        }
+        sharedScripts.forEach(loadScriptOnce);
     }
 
-    function loadScriptOnce(src, onload) {
-        if (!src) {
-            if (typeof onload === 'function') onload();
-            return;
-        }
-        const bare = String(src).split('?')[0];
-        const existing = document.querySelector(`script[src*="${bare}"]`);
-        if (existing) {
-            if (typeof onload === 'function') {
-                if (window.MnFetch || bare.indexOf('mn-fetch-coalesce') === -1) onload();
-                else existing.addEventListener('load', onload, { once: true });
-            }
-            return;
-        }
+    function loadScriptOnce(src) {
+        if (!src) return;
+        const existing = document.querySelector(`script[src*="${src}"]`);
+        if (existing) return;
         const s = document.createElement('script');
         s.src = src;
+        s.defer = true;
         s.dataset.injectedBy = 'navigation-toolbar';
-        if (typeof onload === 'function') s.onload = onload;
-        s.onerror = () => {
-            console.warn('[NavigationToolbar] Failed to load shared script:', src);
-            if (typeof onload === 'function') onload();
-        };
+        s.onerror = () => console.warn('[NavigationToolbar] Failed to load shared script:', src);
         document.head.appendChild(s);
     }
 
-    function _normPath(p) {
-        p = String(p || '/').split('#')[0].split('?')[0].replace(/\/index\.html$/, '/');
-        if (p.length > 1) p = p.replace(/\/+$/, '');
-        return p || '/';
-    }
-
-    /** Pick the single best nav id for a path: exact match wins, otherwise the longest section prefix. */
-    function pickActiveId(pathname, items) {
-        var cur = _normPath(pathname), best = null, bestScore = -1;
-        (items || []).forEach(function (it) {
-            var lp = _normPath(it.path), score = -1;
-            if (lp === '/') { if (cur === '/') score = 1000; }
-            else if (lp === cur) score = 1000 + lp.length;
-            else if (cur.indexOf(lp + '/') === 0) score = lp.length;
-            if (score > bestScore) { bestScore = score; best = it.id; }
-        });
-        return best;
-    }
-
     /**
-     * Highlight the active navigation link (one id, desktop + mobile + portal panel) and set aria-current.
+     * Highlight active navigation link
      */
     function highlightActiveLink() {
-        var sel = '.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link';
-        var anchors = Array.prototype.slice.call(document.querySelectorAll(sel));
-        anchors.forEach(function (link) {
+        const currentPath = window.location.pathname;
+        const currentUrl = window.location.href;
+
+        // Remove all active classes
+        document.querySelectorAll('.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link').forEach(link => {
             link.classList.remove('active');
-            link.removeAttribute('aria-current');
         });
-        document.querySelectorAll('.nav-toolbar-cat-btn, .nav-toolbar-portal-section, .nav-toolbar-portal-trigger').forEach(function (el) {
-            el.classList.remove('active');
-            el.classList.remove('has-active');
+        document.querySelectorAll('.nav-toolbar-cat-btn').forEach(function (btn) {
+            btn.classList.remove('active');
         });
-        var seen = {}, items = [];
-        anchors.forEach(function (link) {
-            var id = link.getAttribute('data-page-id');
-            if (!id || seen[id]) return;
-            seen[id] = true;
-            try { items.push({ id: id, path: new URL(link.href, window.location.origin).pathname }); } catch (e) { /* bad href */ }
-        });
-        var activeId = pickActiveId(window.location.pathname, items);
-        if (!activeId) return;
-        anchors.forEach(function (link) {
-            if (link.getAttribute('data-page-id') !== activeId) return;
-            link.classList.add('active');
-            var lp = '/';
-            try { lp = new URL(link.href, window.location.origin).pathname; } catch (e) { /* ignore */ }
-            var exact = _normPath(lp) === _normPath(window.location.pathname);
-            link.setAttribute('aria-current', exact ? 'page' : 'true');
-            var catWrap = link.closest('.nav-toolbar-cat');
-            if (catWrap) {
-                var btn = catWrap.querySelector('.nav-toolbar-cat-btn');
-                if (btn) btn.classList.add('active');
+
+        // Find and highlight active link
+        document.querySelectorAll('.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link').forEach(link => {
+            const linkUrl = new URL(link.href, window.location.origin);
+            const linkPath = linkUrl.pathname;
+
+            // Exact match or starts with (for sub-pages)
+            if (linkPath === currentPath || 
+                (currentPath.startsWith(linkPath) && linkPath !== '/')) {
+                link.classList.add('active');
+                const catWrap = link.closest('.nav-toolbar-cat');
+                if (catWrap) {
+                    const btn = catWrap.querySelector('.nav-toolbar-cat-btn');
+                    if (btn) btn.classList.add('active');
+                }
             }
-            var sec = link.closest('.nav-toolbar-portal-section');
-            if (sec) sec.classList.add('has-active');
         });
-        var trig = document.getElementById('navPortalTrigger');
-        if (trig && activeId !== 'home') trig.classList.add('has-active');
     }
 
     /**
@@ -682,7 +592,7 @@
             });
 
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && portalPanel.classList.contains('open')) { closePortal(); portalTrigger.focus(); }
+                if (e.key === 'Escape') closePortal();
             });
             return;
         }
@@ -718,13 +628,8 @@
      */
     async function loadCurrency() {
         try {
-            if (typeof document !== 'undefined' && document.hidden) return;
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            if (!userId) return;
-            const url = `${NAV_CONFIG.apiBase}/api/shop/currency?user_id=${encodeURIComponent(userId)}`;
-            const response = (window.MnFetch && window.MnFetch.coalesce)
-                ? await window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: 20000 })
-                : await fetch(url, { credentials: 'same-origin' });
+            const response = await fetch(`${NAV_CONFIG.apiBase}/api/shop/currency?user_id=${userId}`);
             
             if (response.ok) {
                 const data = await response.json();
@@ -735,7 +640,7 @@
                     currencyElement.textContent = amount.toLocaleString();
                 }
             }
-        } catch (error) {
+        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
             console.error('Error loading currency:', error);
         }
     }
@@ -810,26 +715,18 @@
         loadCurrency();
     }
 
-    // Initialize when DOM is ready.
-    // When mn-portal-topnav.js owns the mount, it calls hydrateStatic after injecting HTML.
-    if (!window.MN_PORTAL_TOPNAV_STATIC) {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initToolbar);
-        } else {
-            initToolbar();
-        }
+    // Initialize when DOM is ready
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initToolbar);
+    } else {
+        initToolbar();
     }
-
-    window.addEventListener('pageshow', function () { if (document.getElementById('navToolbar')) highlightActiveLink(); });
-    window.addEventListener('load', function () { if (document.getElementById('navToolbar')) highlightActiveLink(); });
 
     // Expose API
     window.NavigationToolbar = {
         init: initToolbar,
         reinit: reinitToolbar,
-        hydrateStatic: hydrateStaticToolbar,
         refresh: refreshNavigation,
-        pickActiveId: pickActiveId,
         updateCurrency: updateCurrency,
         updateBadge: updateBadge,
         highlightActive: highlightActiveLink
@@ -887,7 +784,7 @@
                 <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/profile?tab=points'">
                     <span>📈</span> Points &amp; statistics
                 </div>
-                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/trophies'">
+                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/achievements'">
                     <span>🏆</span> Achievements
                 </div>
                 <div class="nav-toolbar-dropdown-item" onclick="showUserSettings()">
@@ -946,7 +843,7 @@
                 <div class="nav-toolbar-dropdown-item" onclick="toggleNotifications()">
                     <span>🔔</span> Notifications
                 </div>
-                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/ops'">
+                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/debugger'">
                     <span>🔧</span> Debugger
                 </div>
                 <div class="nav-toolbar-dropdown-item" onclick="clearCache()">
@@ -995,11 +892,10 @@
         const dropdown = document.createElement('div');
         dropdown.innerHTML = menuHTML;
         dropdown.className = 'nav-toolbar-dropdown';
-        const rect = button.getBoundingClientRect();
-        dropdown.style.position = 'fixed';
-        dropdown.style.top = (rect.bottom + 6) + 'px';
-        dropdown.style.right = Math.max(8, window.innerWidth - rect.right) + 'px';
-        dropdown.style.zIndex = '20060';
+        dropdown.style.position = 'absolute';
+        dropdown.style.top = button.offsetTop + button.offsetHeight + 'px';
+        dropdown.style.right = '10px';
+        dropdown.style.zIndex = '1000';
         
         document.body.appendChild(dropdown);
         
@@ -1017,19 +913,10 @@
     /**
      * Load notifications count
      */
-    function navFetch(url) {
-        if (window.MnFetch && typeof window.MnFetch.coalesce === 'function') {
-            return window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: 20000 });
-        }
-        return fetch(url, { credentials: 'same-origin' });
-    }
-
     async function loadNotificationsCount() {
         try {
-            if (typeof document !== 'undefined' && document.hidden) return;
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            if (!userId) return;
-            const response = await navFetch(`${NAV_CONFIG.apiBase}/api/notifications/count?user_id=${encodeURIComponent(userId)}`);
+            const response = await fetch(`${NAV_CONFIG.apiBase}/api/notifications/count?user_id=${userId}`);
             const count = response.ok ? ((await response.json()).count || 0) : 0;
             const badge = document.getElementById('navToolbarNotificationsBadge');
             if (badge) {
@@ -1040,7 +927,7 @@
                     badge.style.display = 'none';
                 }
             }
-        } catch (error) {
+        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
             console.error('Error loading notifications count:', error);
         }
     }
@@ -1051,14 +938,13 @@
     async function loadNotifications() {
         try {
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            if (!userId) return [];
-            const response = await navFetch(`${NAV_CONFIG.apiBase}/api/notifications?user_id=${encodeURIComponent(userId)}`);
+            const response = await fetch(`${NAV_CONFIG.apiBase}/api/notifications?user_id=${userId}`);
             
             if (response.ok) {
                 const data = await response.json();
                 return data.notifications || [];
             }
-        } catch (error) {
+        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
             console.error('Error loading notifications:', error);
         }
         return [];
@@ -1101,22 +987,13 @@
     };
     
     window.logout = function() {
-        if (!confirm('Sign out of this browser?')) return;
-        var goHome = function () { window.location.href = '/'; };
-        if (window.MnUserAuth && typeof window.MnUserAuth.logout === 'function') {
-            window.MnUserAuth.logout().then(goHome).catch(goHome);
-            return;
-        }
-        fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' }).catch(function() { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'navigation-toolbar.js', context: 'catch' }); }});
-        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
-            window.MnUserId.clear();
-        } else {
+        if (confirm('Logout?')) {
+            fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' }).catch(function() { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'navigation-toolbar.js', context: 'catch' }); }});
             localStorage.removeItem('game_user_id');
             localStorage.removeItem('user_id');
-            localStorage.removeItem('mn_user_id');
             localStorage.removeItem('user_token');
+            window.location.href = '/';
         }
-        goHome();
     };
 
     // Auto-refresh on navigation (for SPA-like behavior)
@@ -1127,12 +1004,12 @@
     // Refresh currency periodically
     setInterval(loadCurrency, 120000); // Every 2 minutes (reduced from 30 seconds)
     
-    // Refresh notifications count periodically (coalesced; skip when tab hidden)
-    setInterval(loadNotificationsCount, 120000);
+    // Refresh notifications count periodically
+    setInterval(loadNotificationsCount, 60000); // Every minute
 
     // Global MN2 bar + live activity stream on all toolbar pages
     (function loadMn2Global() {
-        ['mn2-site-bridge.js?v=20261213a', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
+        ['mn2-site-bridge.js?v=20260614d', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
             if (document.querySelector('script[src*="' + src.split('?')[0] + '"]')) return;
             var s = document.createElement('script');
             s.src = '/static/js/' + src;
@@ -1141,22 +1018,14 @@
         });
     })();
 
-    // Calm reader shell only on /compendium/* — floating Library / Progress launchers removed site-wide.
+    // Calm library launcher on non-compendium pages; full reader shell on /compendium/*
     (function loadCalmReader() {
         var path = window.location.pathname || '';
         var onComp = /\/compendium(\/|$)/.test(path);
-        // Strip any leftover floating launchers injected by older scripts.
-        ['cr-launcher', 'hypnotic-points-widget', 'hypnotic-particle-canvas', 'accuracy-grade-badge', 'progression-main-widget'].forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el && el.parentNode) el.parentNode.removeChild(el);
-        });
-        document.querySelectorAll('.ability-unlock-notification').forEach(function (el) {
-            if (el.parentNode) el.parentNode.removeChild(el);
-        });
-        if (!onComp) return;
-        if (document.querySelector('script[src*="calm-reader.js"]')) return;
+        var src = onComp ? 'calm-reader.js?v=20260617' : 'reader-launcher.js?v=20260617';
+        if (document.querySelector('script[src*="' + src.split('?')[0] + '"]')) return;
         var s = document.createElement('script');
-        s.src = '/static/js/calm-reader.js?v=20261128noprogress';
+        s.src = '/static/js/' + src;
         s.defer = true;
         document.body.appendChild(s);
     })();
@@ -1165,7 +1034,7 @@
     (function loadPageLengthGuard() {
         if (document.querySelector('script[src*="page-length-guard"]')) return;
         var s = document.createElement('script');
-        s.src = '/static/js/page-length-guard.js?v=20261122';
+        s.src = '/static/js/page-length-guard.js?v=20261010';
         s.defer = true;
         document.body.appendChild(s);
     })();
