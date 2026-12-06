@@ -300,6 +300,16 @@ def casino_slots_room_redirect():
     )
 
 
+@all_page_bp.route('/casino/tables/', methods=['GET'])
+@all_page_bp.route('/casino/tables', methods=['GET'])
+def casino_tables_room_redirect():
+    """SEO / share deep-link into Tables room (OG HTML then client jump)."""
+    return _serve_casino_subdir(
+        'tables',
+        '/casino/?tab=tables&utm_source=seo&utm_medium=room_og&utm_campaign=casino_traffic#casino-blackjack',
+    )
+
+
 @all_page_bp.route('/casino/small-games/', methods=['GET'])
 @all_page_bp.route('/casino/small-games', methods=['GET'])
 def casino_small_games_room_redirect():
@@ -646,6 +656,7 @@ _SITEMAP_PATHS = (
     '/casino/',
     '/casino/go/',
     '/casino/slots/',
+    '/casino/tables/',
     '/casino/small-games/',
     '/casino/crash/',
     '/r/',
@@ -685,7 +696,8 @@ def sitemap_xml():
         loc = base + (path if path != '/' else '/')
         high = (
             '/hosting/', '/generator/', '/camgirls/', '/exchange/', '/casino/',
-            '/casino/go/', '/casino/slots/', '/casino/small-games/', '/casino/crash/',
+            '/casino/go/', '/casino/slots/', '/casino/tables/', '/casino/small-games/',
+            '/casino/crash/',
             '/r/', '/discord-play/', '/podcast/', '/shop/',
         )
         priority = '1.0' if path == '/' else ('0.9' if path in high else '0.7')
