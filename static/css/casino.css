@@ -3173,3 +3173,37 @@
     font-size: 0.88rem;
     font-weight: 600;
 }
+
+.casino-slot-meter {
+    margin: 0.35rem 0;
+    padding: 0.35rem 0.65rem;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: linear-gradient(90deg, rgba(34, 211, 238, 0.2), rgba(168, 85, 247, 0.18));
+    border: 1px solid color-mix(in srgb, var(--slot-theme) 35%, transparent);
+}
+
+.casino-slot-buy-btn {
+    min-height: 2.75rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--slot-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--slot-accent) 22%, rgba(0, 0, 0, 0.35));
+    color: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.casino-slot-buy-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.casino-slot-clip-link {
+    display: inline-block;
+    margin-top: 0.4rem;
+    color: var(--slot-theme);
+    font-weight: 600;
+    text-decoration: underline;
+}

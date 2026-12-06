@@ -540,6 +540,30 @@ def casino_play_slot():
             slot_id=slot_id,
             bet=data.get("bet"),
             currency=_currency_from_body(data),
+            buy_bonus=bool(data.get("buy_bonus")),
+            hold_spin_continue=bool(data.get("hold_spin_continue")),
+            race_id=(data.get("race_id") or "").strip() or None,
+        )
+        return jsonify(result), 200 if result.get("success") else 400
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@casino_bp.route("/api/casino/play/slot/race", methods=["POST"])
+def casino_play_slot_race_create():
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = _resolve_casino_user_id(from_body=True, from_query=True)
+        opponent_id = (data.get("opponent_id") or data.get("opponent") or "").strip()
+        slot_id = (data.get("slot_id") or data.get("game") or "").strip()
+        if not slot_id:
+            return jsonify({"success": False, "error": "slot_id required"}), 400
+        result = casino_service.create_slot_race(
+            user_id=user_id,
+            opponent_id=opponent_id,
+            slot_id=slot_id,
+            target=float(data.get("target") or 25),
+            currency=_currency_from_body(data),
         )
         return jsonify(result), 200 if result.get("success") else 400
     except Exception as exc:

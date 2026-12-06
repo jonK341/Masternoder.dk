@@ -247,11 +247,15 @@ MANIFESTS = {
         "backend/routes/star_map_routes.py",
         "backend/routes/debugger_agent_tasks_routes.py",
         "data/star_map_25.json",
+        "data/starmap25_system_packages.json",
+        "data/starmap25_creature_collections.json",
         "data/starmap25_agent_projects.json",
         "data/starmap25_ai_proof_docs.json",
         "data/starmap25_walkthrough.json",
+        "backend/services/starmap25_package_service.py",
         "docs/STARMAP_25_50_PROJECTS.md",
         "docs/STARMAP25_UPGRADE_FINISH.md",
+        "docs/plans/2026-11-26-1330-feature-starmap25-system-package-atlas-plan.md",
         "uwsgi.ini",
         ".uwsgi_touch_reload",
     ],
@@ -502,6 +506,7 @@ MANIFESTS = {
         "backend/services/engines/hilo.py",
         "backend/services/engines/roulette.py",
         "backend/services/engines/slots.py",
+        "backend/services/engines/slot_features.py",
         "backend/services/engines/cards.py",
         "data/casino_config.json",
         "data/casino_shop_catalog.json",
@@ -1450,10 +1455,24 @@ def run(files, upload_only=False, restart_services=None, manifest_name=None, man
             except Exception:
                 pass
             try:
-                with open(local, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read()
-                with sftp.file(remote, "w") as rf:
-                    rf.write(content)
+                # Binary-safe upload: text mode + UTF-8 replace corrupts ico/gif/png/webp.
+                _bin_ext = (
+                    ".ico", ".gif", ".png", ".jpg", ".jpeg", ".webp", ".svgz",
+                    ".woff", ".woff2", ".ttf", ".otf", ".eot", ".mp4", ".webm",
+                    ".mp3", ".wav", ".pdf", ".zip", ".gz", ".tgz", ".bz2",
+                    ".7z", ".wasm", ".bin", ".sqlite", ".db",
+                )
+                use_binary = local.lower().endswith(_bin_ext)
+                if use_binary:
+                    with open(local, "rb") as f:
+                        content = f.read()
+                    with sftp.file(remote, "wb") as rf:
+                        rf.write(content)
+                else:
+                    with open(local, "r", encoding="utf-8", errors="replace") as f:
+                        content = f.read()
+                    with sftp.file(remote, "w") as rf:
+                        rf.write(content)
                 print(f"  [OK] {local}")
                 deployed += 1
             except Exception as e:

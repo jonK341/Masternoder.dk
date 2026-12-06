@@ -3778,6 +3778,13 @@
             (slot.has_free_spins ? '<span class="casino-slot-tag">FREE SPINS</span>' : '') +
             (slot.has_mult ? '<span class="casino-slot-tag">MULT</span>' : '') +
             (slot.has_bonus_game ? '<span class="casino-slot-tag">BONUS</span>' : '') +
+            (slot.has_cascades ? '<span class="casino-slot-tag">CASCADE</span>' : '') +
+            (slot.has_hold_spin ? '<span class="casino-slot-tag">HOLD</span>' : '') +
+            (slot.has_expanding_wilds ? '<span class="casino-slot-tag">EXPAND</span>' : '') +
+            (slot.has_mystery ? '<span class="casino-slot-tag">MYSTERY</span>' : '') +
+            (slot.has_buy_bonus ? '<span class="casino-slot-tag">BUY</span>' : '') +
+            (slot.has_jackpot_ladder ? '<span class="casino-slot-tag">LADDER</span>' : '') +
+            (slot.skin_pack ? '<span class="casino-slot-tag">SKIN</span>' : '') +
             (slot.platform === 'v2' || String(sid).indexOf('_v2') > 0 ? '<span class="casino-slot-tag">v2</span>' : '') +
             (slot.payline_count > 1 ? '<span class="casino-slot-tag">' + slot.payline_count + ' LINES</span>' : '') +
             (slot.jackpot_symbol ? '<span class="casino-slot-tag jackpot">JACKPOT ' + (slot.jackpot_multiplier || '') + '×</span>' : '') +
@@ -3795,9 +3802,13 @@
             '<div class="casino-slot-bonus-chests"></div>' +
             '<div class="casino-slot-bonus-summary" aria-live="polite"></div>' +
             '</div></div>' +
+            '<div id="slot-meter-' + dom + '" class="casino-slot-meter hidden" aria-live="polite"></div>' +
             '<div class="casino-controls">' +
             '<input id="slot-bet-' + dom + '" type="number" min="5" max="500" value="25" aria-label="' + (slot.label || sid) + ' bet">' +
             '<button type="button" class="casino-slot-spin-btn" data-slot-id="' + sid + '"><span class="casino-slot-spin-label">Spin</span></button>' +
+            (slot.has_buy_bonus
+                ? '<button type="button" class="casino-slot-buy-btn" data-slot-id="' + sid + '">Buy ' + (slot.buy_bonus_cost_mult || 50) + '×</button>'
+                : '') +
             '</div>' +
             '<div id="slot-result-' + dom + '" class="casino-result"></div>' +
             '</article>';
@@ -3835,6 +3846,11 @@
         grid.querySelectorAll('.casino-slot-spin-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 playSlot(btn.getAttribute('data-slot-id'));
+            });
+        });
+        grid.querySelectorAll('.casino-slot-buy-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                playSlot(btn.getAttribute('data-slot-id'), { buyBonus: true });
             });
         });
     }
@@ -3881,19 +3897,22 @@
         }
     }
 
-    async function playSlot(slotId) {
+    async function playSlot(slotId, opts) {
         if (!slotId) return;
+        opts = opts || {};
         var meta = getSlotMeta(slotId);
         var dom = slotDomId(slotId);
         var reelsId = 'slot-reels-' + dom;
         var resultId = 'slot-result-' + dom;
         var betInput = $('slot-bet-' + dom);
         var btn = document.querySelector('.casino-slot-spin-btn[data-slot-id="' + slotId + '"]');
+        var buyBtn = document.querySelector('.casino-slot-buy-btn[data-slot-id="' + slotId + '"]');
         var machineEl = document.querySelector('.casino-slot-machine[data-slot-id="' + slotId + '"]');
         if (btn) {
             btn.disabled = true;
             btn.classList.add('spinning');
         }
+        if (buyBtn) buyBtn.disabled = true;
         spinPlaceholder(reelsId, meta.reels || 3);
         var reelEl = $(reelsId);
         if (reelEl && !prefersReducedMotion()) {
@@ -3901,13 +3920,18 @@
         }
         playSound('spin');
 
+        var payload = betPayload({
+            slot_id: slotId,
+            bet: parseFloat(betInput ? betInput.value : 25),
+        });
+        if (opts.buyBonus) payload.buy_bonus = true;
+        if (opts.holdContinue) payload.hold_spin_continue = true;
+        if (opts.raceId) payload.race_id = opts.raceId;
+
         const data = await api('/api/casino/play/slot', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(betPayload({
-                slot_id: slotId,
-                bet: parseFloat(betInput ? betInput.value : 25),
-            })),
+            body: JSON.stringify(payload),
         });
 
         if (data.success && data.details) {
@@ -3959,14 +3983,50 @@
                 await runSlotBonusRound(slotId, data.bonus_round);
             }
         }
+        var feats = (data.details && data.details.features) || data.features || {};
+        var meterEl = $('slot-meter-' + dom);
+        if (meterEl && feats.collect_meter) {
+            var mv = feats.collect_meter;
+            meterEl.classList.remove('hidden');
+            meterEl.textContent = 'Meter ' + (mv.value || 0) + '/' + (mv.capacity || 10)
+                + (mv.filled ? ' · FULL +' + (mv.award_spins || 0) + ' FS' : '');
+        }
+        if (feats.cascades && Number(feats.cascades.steps || 0) > 0 && machineEl) {
+            machineEl.classList.add('is-win');
+            spawnSlotParticles(machineEl, 'confetti', 'big');
+        }
+        if (feats.expanding_wilds && (feats.expanding_wilds.expanded_reels || []).length && machineEl) {
+            pulseSlotCabinet(machineEl, 'scatter');
+        }
+        if (data.clip && data.clip.url) {
+            data.clip_note = 'Clip ready';
+        }
         setResult($(resultId), data);
+        if (data.clip && (data.clip.url || data.clip.png_url)) {
+            var resEl = $(resultId);
+            if (resEl) {
+                var a = document.createElement('a');
+                a.href = data.clip.url || data.clip.png_url;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.className = 'casino-slot-clip-link';
+                a.textContent = 'Save win clip';
+                resEl.appendChild(a);
+            }
+        }
         showDoubleOffer(data);
         await afterPlay();
         if (btn) {
             btn.disabled = false;
             btn.classList.remove('spinning');
         }
+        if (buyBtn) buyBtn.disabled = false;
         if (machineEl) machineEl.classList.remove('is-spinning');
+        var hold = feats.hold_spin || {};
+        if (data.success && (hold.triggered || hold.active) && Number(data.hold_spins_remaining || hold.remaining || 0) > 0) {
+            setTimeout(function () { playSlot(slotId, { holdContinue: true }); }, 700);
+            return;
+        }
         if (data.success && Number(data.free_spins_remaining || 0) > 0) {
             setTimeout(function () { playSlot(slotId); }, 650);
         }

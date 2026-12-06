@@ -115,13 +115,53 @@ def test_list_slots_includes_v2_flagships():
 
     data = casino_service.list_slot_machines()
     ids = {s["id"] for s in data.get("slots") or []}
-    for sid in ("slot_classic_v2", "slot_diamond_v2", "slot_mega_v2", "slot_pharaoh_v2", "slot_neon_v2"):
+    for sid in (
+        "slot_classic_v2",
+        "slot_diamond_v2",
+        "slot_mega_v2",
+        "slot_pharaoh_v2",
+        "slot_neon_v2",
+        "slot_cyberpunk_v2",
+        "slot_dragon_v2",
+        "slot_viking_v2",
+        "slot_pirate_king_v2",
+        "slot_horror_v2",
+        "slot_ocean_v2",
+        "slot_space_v2",
+        "slot_jungle_v2",
+        "slot_steampunk_v2",
+        "slot_magic_v2",
+        "slot_ninja_v2",
+        "slot_western_v2",
+        "slot_ice_v2",
+        "slot_music_v2",
+        "slot_abyss_v2",
+        "slot_anime_v2",
+        "slot_battle_v2",
+        "slot_candy_v2",
+        "slot_circus_v2",
+        "slot_city_v2",
+        "slot_cosmic_v2",
+        "slot_desert_v2",
+        "slot_fairy_ring_v2",
+        "slot_farm_v2",
+        "slot_forest_v2",
+        "slot_lava_v2",
+        "slot_robot_v2",
+        "slot_sphinx_v2",
+        "slot_sports_v2",
+        "slot_treasure_v2",
+    ):
         assert sid in ids
     v2 = [s for s in data["slots"] if s["id"] == "slot_diamond_v2"][0]
     assert v2.get("platform") == "v2"
     assert v2.get("has_free_spins") is True
     assert v2.get("has_bonus_game") is True
     assert v2.get("has_mult") is True
+    # Every legacy slot_* machine should have a matching *_v2 twin in catalog.
+    legacy = [s["id"] for s in data["slots"] if s["id"].startswith("slot_") and not s["id"].endswith("_v2")]
+    for lid in legacy:
+        assert lid + "_v2" in ids, f"missing v2 upgrade for {lid}"
 
 
 def test_reel_multiplier_product_and_parse():
