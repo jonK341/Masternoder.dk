@@ -210,9 +210,35 @@ def run_micro_transaction_burst(
                     out["on_chain"] += 1
                     out["txids"].append(res["chain_txid"])
                     _bump_user_count(state, user_id, 1)
+                    try:
+                        from backend.services.mn2_limb_head_bridge import notify_mesh_hire
+
+                        notify_mesh_hire(
+                            caller_id="platform_mn2",
+                            provider_id=f"user:{user_id}",
+                            amount_mn2=float(part_amt),
+                            service=f"micro:{action}",
+                            txid=str(res.get("chain_txid")),
+                            payload=str(res.get("reference") or ""),
+                        )
+                    except Exception:
+                        pass
                 elif res.get("success") and not res.get("duplicate"):
                     out["in_app_only"] += 1
                     _bump_user_count(state, user_id, 1)
+                    try:
+                        from backend.services.mn2_limb_head_bridge import notify_place_job
+
+                        notify_place_job(
+                            buyer_id="platform_mn2",
+                            agent_id=f"user:{user_id}",
+                            amount_mn2=float(part_amt),
+                            title=f"micro:{action}",
+                            txid=f"ledger:{res.get('reference') or f'micro:{user_id}:{slot}'}",
+                            description="in-app micro reward",
+                        )
+                    except Exception:
+                        pass
                 elif res.get("duplicate"):
                     out["skipped"] += 1
                 else:

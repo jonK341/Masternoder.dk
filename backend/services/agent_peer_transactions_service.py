@@ -347,8 +347,8 @@ def _send_peer_tx(
             agent_id=from_agent["agent_id"],
             action="agent_peer_send",
             skill="mn2_peer_mesh",
-            xp=2,
-            points=amount,
+            xp_gained=2,
+            points_gained=amount,
             metadata=meta,
         )
         agent_db_service.record_agent_activity(
@@ -356,12 +356,29 @@ def _send_peer_tx(
             agent_id=to_agent["agent_id"],
             action="agent_peer_receive",
             skill="mn2_peer_mesh",
-            xp=2,
-            points=amount,
+            xp_gained=2,
+            points_gained=amount,
             metadata=meta,
         )
     except Exception:
         pass
+
+    limb_mesh: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_mesh_hire
+
+        limb_mesh = notify_mesh_hire(
+            caller_id=from_agent["agent_id"],
+            provider_id=to_agent["agent_id"],
+            amount_mn2=amount,
+            service="agent_peer_mesh",
+            txid=txid,
+            caller_address=str(from_agent.get("address") or ""),
+            provider_address=str(to_agent.get("address") or ""),
+            payload=ref,
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_mesh = {"ok": False, "error": str(ex)}
 
     return {
         "success": True,
@@ -370,6 +387,7 @@ def _send_peer_tx(
         "from_agent": from_agent["agent_id"],
         "to_agent": to_agent["agent_id"],
         "amount": amount,
+        "limb_mesh": limb_mesh,
     }
 
 

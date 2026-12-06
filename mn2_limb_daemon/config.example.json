@@ -1,0 +1,67 @@
+{
+  "bind_host": "127.0.0.1",
+  "bind_port": 8765,
+  "tick_interval_seconds": 20,
+  "auto_tick": true,
+  "auto_progress": true,
+  "ops_secret": "",
+  "mn2_rpc_url": "http://127.0.0.1:9332",
+  "mn2_rpc_user": "",
+  "mn2_rpc_password": "",
+  "mn2_wallet_passphrase": "",
+  "mn2_wallet_unlock_seconds": 60,
+  "limbs": {
+    "place": {
+      "enabled": true,
+      "mode": "onchain",
+      "max_jobs_per_tick": 1,
+      "auto_settle": true,
+      "auto_progress": true,
+      "auto_amount_mn2": 0.1,
+      "self_fund": true
+    },
+    "mesh": {
+      "enabled": true,
+      "mode": "onchain",
+      "max_calls_per_tick": 1,
+      "auto_pay": true,
+      "auto_progress": true,
+      "auto_amount_mn2": 0.05
+    },
+    "reputation": {
+      "enabled": true,
+      "mode": "onchain",
+      "min_stake_mn2": 1.0,
+      "capacity_per_mn2": 1,
+      "auto_confirm_stakes": true,
+      "auto_progress": true,
+      "auto_amount_mn2": 1.0
+    },
+    "referral": {
+      "enabled": true,
+      "mode": "onchain",
+      "default_commission_mn2": 0.5,
+      "auto_pay": true,
+      "auto_progress": true,
+      "auto_amount_mn2": 0.05,
+      "max_pays_per_tick": 1
+    },
+    "sinks": {
+      "enabled": true,
+      "mode": "onchain",
+      "auto_progress": true,
+      "auto_amount_mn2": 0.05,
+      "shop_address": "",
+      "casino_address": ""
+    }
+  },
+  "health": {
+    "dust_mn2": 0.0001
+  },
+  "policy": {
+    "only_real_economic_events": true,
+    "forbid_circular_wash": true,
+    "max_events_per_minute": 25,
+    "note": "Head counts only meaningful economic events from daemon mechanics (jobs, mesh, stake, referral, shop/casino sinks) — never wash volume."
+  }
+}
