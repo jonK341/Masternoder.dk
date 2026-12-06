@@ -364,3 +364,41 @@ def notify_spend_and_referral(
         qualify_ref=txid or sku or kind,
     )
     return sink, ref
+
+
+def notify_battle_outcome(
+    *,
+    player_id: str,
+    game: str,
+    bet_mn2: float,
+    outcome: str,
+    payout_mn2: float = 0.0,
+    opponent_id: str = "",
+    route: str = "auto",
+    bet_id: str = "",
+    details: Optional[Dict[str, Any]] = None,
+    txid: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Settle a casino/battle skill-game outcome on the limb head battle bridge."""
+    pid = (player_id or "").strip()
+    amount = float(bet_mn2 or 0)
+    if not pid or amount <= 0:
+        return {"ok": False, "skipped": True, "reason": "invalid_args"}
+    body: Dict[str, Any] = {
+        "player_id": pid,
+        "game": (game or "casino").strip() or "casino",
+        "bet_mn2": amount,
+        "outcome": (outcome or "loss").strip().lower() or "loss",
+        "payout_mn2": float(payout_mn2 or 0),
+        "route": (route or "auto").strip().lower() or "auto",
+        "currency": "mn2",
+    }
+    if opponent_id:
+        body["opponent_id"] = str(opponent_id).strip()
+    if bet_id:
+        body["bet_id"] = str(bet_id).strip()
+    if details and isinstance(details, dict):
+        body["details"] = details
+    if txid:
+        body["txid"] = str(txid)
+    return _post_json("/api/tools/battle/settle", body)

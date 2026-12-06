@@ -78,6 +78,49 @@ export PYTHONPATH=/path/to/Masternoder.dk
 
 Copy `config.example.json` → `config.json`. Set `mn2_rpc_*` (or `.rpc.env`) for onchain mode. Optional: `ops_secret` + header `X-Ops-Secret`.
 
+## Core tools (installed)
+
+Fee router · entitlements (free/pro/operator) · paid upgrades (hands/feet/…) · peer directory · wallet wizard · rate limit · CLI.
+
+```powershell
+python -m mn2_limb_daemon tools
+python -m mn2_limb_daemon fee 1.0
+python -m mn2_limb_daemon upgrades list
+python -m mn2_limb_daemon upgrades buy hands_basic
+python -m mn2_limb_daemon missions list
+python -m mn2_limb_daemon missions claim welcome_mesh --agent alice
+python -m mn2_limb_daemon escrow open --buyer u1 --agent a1 --amount 0.1 --buyer-address B… --agent-address A…
+python -m mn2_limb_daemon escrow fund esc_… --self-fund
+python -m mn2_limb_daemon escrow approve esc_… --party buyer --action-type release
+python -m mn2_limb_daemon escrow approve esc_… --party agent --action-type release
+python -m mn2_limb_daemon escrow release esc_…
+python -m mn2_limb_daemon packs register --name Ace --secret supersecret12 --pay-address J…
+python -m mn2_limb_daemon packs publish --publisher pub_… --secret supersecret12 --title "Ace Hands" --price 2
+python -m mn2_limb_daemon packs buy pack_… --buyer alice
+python -m mn2_limb_daemon passport issue --agent alice --name Alice --address J…
+python -m mn2_limb_daemon passport verify ppt_…
+python -m mn2_limb_daemon passport link ppt_… --limb mesh --event job_complete --ref job_1
+python -m mn2_limb_daemon relay register --name RemoteHead
+python -m mn2_limb_daemon relay post --client rcl_… --secret … --limb mesh --from-agent remote --to-agent operator
+python -m mn2_limb_daemon battle house --player alice --game battle_outcome --bet 0.1 --outcome loss
+python -m mn2_limb_daemon battle duel --player alice --opponent bob --bet 0.1 --winner alice
+python -m mn2_limb_daemon cron list
+python -m mn2_limb_daemon cron create --title "Hourly ping" --job-action heartbeat --every hourly
+python -m mn2_limb_daemon watchtower register --name Observer
+python -m mn2_limb_daemon watchtower attest --watcher wch_… --secret … --subject job_… --verdict delivered
+python -m mn2_limb_daemon treasury quote 1.0
+python -m mn2_limb_daemon treasury distribute 0.1 --source fees
+python -m mn2_limb_daemon mobile
+python -m mn2_limb_daemon mobile tui
+python -m mn2_limb_daemon mobile action fee_quote --amount 0.05
+python -m mn2_limb_daemon wallet probe
+python -m mn2_limb_daemon ideas
+```
+
+Windows launcher: `.\mn2_limb_daemon\scripts\start.ps1` (menu) or `-Action mobile|treasury|watchtower|…`.
+
+HTTP: `GET /api/tools`, `…/scheduler`, `…/watchtower`, `…/treasury`, `…/mobile`, …
+
 ## Policy
 
 Head counts only real economic events from mechanics.  

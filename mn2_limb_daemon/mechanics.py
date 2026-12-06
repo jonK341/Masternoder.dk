@@ -82,6 +82,38 @@ def mechanics_catalog() -> dict[str, Any]:
                 "sink_terms↔sinks. See GET /api/contracts."
             ),
         },
+        "tools": {
+            "installed": [
+                "fee_router",
+                "entitlements",
+                "upgrades",
+                "mission_board",
+                "escrow",
+                "pack_marketplace",
+                "agent_passport",
+                "live_relay",
+                "battle_bridge",
+                "scheduler_cron",
+                "watchtower",
+                "treasury_splits",
+                "peers",
+                "wallet_wizard",
+                "rate_limit",
+                "cli",
+            ],
+            "api": "/api/tools",
+            "missions": "/api/tools/missions",
+            "escrow": "/api/tools/escrow",
+            "packs": "/api/tools/packs",
+            "passport": "/api/tools/passport",
+            "relay": "/api/tools/relay",
+            "battle": "/api/tools/battle",
+            "scheduler": "/api/tools/scheduler",
+            "watchtower": "/api/tools/watchtower",
+            "treasury": "/api/tools/treasury",
+            "cli": "python -m mn2_limb_daemon tools|…|watchtower|treasury",
+            "note": "Community monetization: fees, upgrades, missions, escrow, packs, passport, relay, battle, cron, watchtower, treasury, peers.",
+        },
         "note": (
             "Enable limbs in config and set auto_tick=true on the server so "
             "the head runs mechanics unattended. Front pages stay separate."

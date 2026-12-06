@@ -23,11 +23,13 @@ from mn2_limb_daemon.contracts.store import ContractStore
 from mn2_limb_daemon.head.config import load_config, save_config
 from mn2_limb_daemon.head.state import HeadState
 from mn2_limb_daemon.head import mechanics_api
+from mn2_limb_daemon.head import tools_api
 from mn2_limb_daemon.limbs.mesh import MeshLimb
 from mn2_limb_daemon.limbs.place import PlaceLimb
 from mn2_limb_daemon.limbs.reputation import ReputationLimb
 from mn2_limb_daemon.mechanics import mechanics_catalog
 from mn2_limb_daemon.rpc.client import Mn2RpcClient, RpcError
+from mn2_limb_daemon.tools import ToolsCore
 
 UI_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -179,6 +181,31 @@ UI_HTML = """<!DOCTYPE html>
       </div>
       <pre id="health-json" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:180px;overflow:auto;"></pre>
       <div id="mechanics-list" class="muted"></div>
+    </section>
+    <section class="wide">
+      <h2>Tools — installed stack</h2>
+      <p class="muted">Daemon core tools (missions → mobile). Catalog: <span id="tools-count">0</span> · tier: <span id="tools-tier">—</span></p>
+      <div class="row" id="tools-pills"></div>
+      <pre id="tools-json" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:160px;overflow:auto;"></pre>
+      <h2 style="margin-top:1rem">Mobile companion</h2>
+      <p class="muted">Phone-friendly snapshot + one-tap operator demos.</p>
+      <div class="row">
+        <label>Amount <input id="mobile-amount" type="number" min="0.001" step="0.01" value="0.05" style="width:5rem"/></label>
+        <button id="btn-mobile-snap">Snapshot</button>
+        <button class="secondary" id="btn-mobile-tui">TUI text</button>
+        <button class="secondary" id="btn-mobile-wallet">Wallet</button>
+        <button class="secondary" id="btn-mobile-fee">Fee quote</button>
+        <button class="secondary" id="btn-mobile-treasury">Treasury quote</button>
+        <button class="secondary" id="btn-mobile-missions">Missions</button>
+        <button class="secondary" id="btn-mobile-cron">Cron due</button>
+        <button class="secondary" id="btn-mobile-passport">Passports</button>
+        <button class="secondary" id="btn-mobile-relay">Relay</button>
+        <button class="secondary" id="btn-mobile-battle">Battle</button>
+        <button class="secondary" id="btn-mobile-watch">Watchtower</button>
+        <button class="secondary" id="btn-mobile-ideas">Ideas</button>
+        <button class="secondary" id="btn-tools-refresh">Refresh tools</button>
+      </div>
+      <pre id="mobile-out" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:220px;overflow:auto;"></pre>
     </section>
   </main>
   <script>
@@ -424,8 +451,71 @@ UI_HTML = """<!DOCTYPE html>
         log('stop requested');
       } catch (e) { log('error: ' + e.message); }
     };
-    refresh().then(() => refreshHealth()).catch(e => log(e.message));
-    setInterval(() => refresh().then(() => refreshHealth()).catch(() => {}), 5000);
+    function renderTools(cat) {
+      const installed = cat.installed || [];
+      document.getElementById('tools-count').textContent = installed.length;
+      document.getElementById('tools-tier').textContent =
+        (cat.entitlements && (cat.entitlements.tier || (cat.entitlements.current && cat.entitlements.current.tier))) || '—';
+      const pills = document.getElementById('tools-pills');
+      pills.innerHTML = '';
+      installed.forEach(t => {
+        const span = document.createElement('span');
+        span.className = 'pill on';
+        span.textContent = t.id || t;
+        span.title = t.description || t.label || '';
+        pills.appendChild(span);
+      });
+      const slim = {
+        missions: cat.missions,
+        escrow: cat.escrow,
+        packs: cat.packs,
+        passport: cat.passport,
+        relay: cat.relay,
+        battle: cat.battle,
+        scheduler: cat.scheduler,
+        watchtower: cat.watchtower,
+        treasury: cat.treasury,
+        mobile: cat.mobile,
+        fee: cat.fee,
+        wallet: cat.wallet
+      };
+      document.getElementById('tools-json').textContent = JSON.stringify(slim, null, 2);
+    }
+    async function refreshTools() {
+      const cat = await api('/api/tools');
+      renderTools(cat);
+    }
+    async function mobileAction(action) {
+      const amount = parseFloat(document.getElementById('mobile-amount').value || '0.05');
+      const r = await api('/api/tools/mobile/action', {
+        method: 'POST',
+        body: JSON.stringify({ action, amount_mn2: amount })
+      });
+      document.getElementById('mobile-out').textContent = JSON.stringify(r, null, 2);
+      log('mobile ' + action);
+      return r;
+    }
+    document.getElementById('btn-tools-refresh').onclick = () => refreshTools().catch(e => log(e.message));
+    document.getElementById('btn-mobile-snap').onclick = () => mobileAction('snapshot').catch(e => log(e.message));
+    document.getElementById('btn-mobile-tui').onclick = async () => {
+      try {
+        const r = await api('/api/tools/mobile/tui');
+        document.getElementById('mobile-out').textContent = r.text || '';
+        log('mobile tui');
+      } catch (e) { log('error: ' + e.message); }
+    };
+    document.getElementById('btn-mobile-wallet').onclick = () => mobileAction('wallet_probe').catch(e => log(e.message));
+    document.getElementById('btn-mobile-fee').onclick = () => mobileAction('fee_quote').catch(e => log(e.message));
+    document.getElementById('btn-mobile-treasury').onclick = () => mobileAction('treasury_quote').catch(e => log(e.message));
+    document.getElementById('btn-mobile-missions').onclick = () => mobileAction('missions').catch(e => log(e.message));
+    document.getElementById('btn-mobile-cron').onclick = () => mobileAction('cron_due').catch(e => log(e.message));
+    document.getElementById('btn-mobile-passport').onclick = () => mobileAction('passport_list').catch(e => log(e.message));
+    document.getElementById('btn-mobile-relay').onclick = () => mobileAction('relay_status').catch(e => log(e.message));
+    document.getElementById('btn-mobile-battle').onclick = () => mobileAction('battle_status').catch(e => log(e.message));
+    document.getElementById('btn-mobile-watch').onclick = () => mobileAction('watchtower_status').catch(e => log(e.message));
+    document.getElementById('btn-mobile-ideas').onclick = () => mobileAction('ideas').catch(e => log(e.message));
+    refresh().then(() => refreshHealth()).then(() => refreshTools()).catch(e => log(e.message));
+    setInterval(() => refresh().then(() => refreshHealth()).then(() => refreshTools()).catch(() => {}), 5000);
   </script>
 </body>
 </html>
@@ -449,6 +539,7 @@ class ControllerApp:
         self._last_progress_limb: str | None = None
         data_dir = Path(__file__).resolve().parent.parent / "data"
         self.contracts = ContractStore(data_dir / "limb_contracts.json")
+        self.tools = ToolsCore(data_dir / "tools", self.config)
         self._check_rpc(rewire_on_change=False)
 
     def _place(self) -> PlaceLimb | None:
@@ -765,6 +856,97 @@ class ControllerApp:
                 return {"ok": False, "limb": name, "error": str(exc)}
         return None
 
+    def _scheduler_handlers(self) -> dict[str, Any]:
+        """Bind limb actions for cron jobs (referral flush, stake heartbeat)."""
+        handlers: dict[str, Any] = {}
+
+        def referral_flush(schedule: dict[str, Any]) -> dict[str, Any]:
+            referral = self.state.limbs.get("referral")
+            if referral is None or not hasattr(referral, "tick"):
+                return {"ok": True, "handled": False, "note": "referral_limb_missing"}
+            params = schedule.get("params") or {}
+            # Limb tick pays pending when auto_pay is on.
+            out = referral.tick()
+            return {
+                "ok": True,
+                "handled": True,
+                "action": "referral_flush",
+                "limb": out,
+                "max_pays": params.get("max_pays"),
+                "txid": f"ledger:cron:referral_flush:{schedule.get('schedule_id')}",
+            }
+
+        def stake_topup(schedule: dict[str, Any]) -> dict[str, Any]:
+            params = schedule.get("params") or {}
+            mode = str(params.get("mode") or "heartbeat")
+            amount = float(params.get("amount_mn2") or 0)
+            # Default is ledger heartbeat only — never auto-spend vault MN2.
+            txid = f"ledger:cron:stake_{mode}:{schedule.get('schedule_id')}:{int(time.time())}"
+            if amount > 0 and mode == "stake":
+                reputation = self.state.limbs.get("reputation")
+                if reputation is not None and hasattr(reputation, "open_stake"):
+                    try:
+                        opened = reputation.open_stake(
+                            agent_id=str(params.get("agent_id") or schedule.get("owner_id") or "cron"),
+                            agent_address=str(params.get("agent_address") or "cron_addr"),
+                            amount_mn2=amount,
+                        )
+                        return {
+                            "ok": True,
+                            "handled": True,
+                            "action": "stake_topup",
+                            "stake": opened,
+                            "txid": (opened.get("stake") or opened).get("stake_txid")
+                            or (opened.get("stake") or opened).get("txid")
+                            or txid,
+                        }
+                    except Exception as exc:  # noqa: BLE001
+                        return {"ok": False, "handled": True, "error": str(exc)[:200], "txid": txid}
+            if hasattr(self.state, "record_limb_event"):
+                try:
+                    self.state.record_limb_event(
+                        kind="cron_stake_heartbeat",
+                        limb="reputation",
+                        amount_mn2=max(0.0, amount),
+                        from_agent=str(schedule.get("owner_id") or "cron"),
+                        to_agent="reputation",
+                        txid=txid,
+                        note=f"cron stake {mode}",
+                    )
+                except ValueError:
+                    pass
+            return {
+                "ok": True,
+                "handled": True,
+                "action": "stake_topup",
+                "mode": mode,
+                "amount_mn2": amount,
+                "txid": txid,
+            }
+
+        def heartbeat(schedule: dict[str, Any]) -> dict[str, Any]:
+            txid = f"ledger:cron:heartbeat:{schedule.get('schedule_id')}:{int(time.time())}"
+            return {"ok": True, "handled": True, "action": "heartbeat", "txid": txid}
+
+        def mission_nudge(schedule: dict[str, Any]) -> dict[str, Any]:
+            if getattr(self, "tools", None) is None:
+                return {"ok": True, "handled": False, "note": "tools_missing"}
+            board = self.tools.missions.list_board()
+            open_count = len(board.get("missions") or [])
+            return {
+                "ok": True,
+                "handled": True,
+                "action": "mission_nudge",
+                "open_missions": open_count,
+                "txid": f"ledger:cron:mission_nudge:{schedule.get('schedule_id')}",
+            }
+
+        handlers["referral_flush"] = referral_flush
+        handlers["stake_topup"] = stake_topup
+        handlers["heartbeat"] = heartbeat
+        handlers["mission_nudge"] = mission_nudge
+        return handlers
+
     def run_tick(self) -> dict[str, Any]:
         with self.state.lock:
             results = self.state.limbs.tick_enabled()
@@ -781,6 +963,24 @@ class ControllerApp:
             }
             if progress is not None:
                 payload["progress"] = progress
+            if getattr(self, "tools", None) is not None and getattr(self.tools, "scheduler", None) is not None:
+                try:
+                    cron = self.tools.scheduler.run_due(handlers=self._scheduler_handlers())
+                    payload["scheduler"] = {
+                        "ok": cron.get("ok"),
+                        "count": cron.get("count"),
+                        "ran": [
+                            {
+                                "schedule_id": (r.get("schedule") or r.get("run") or {}).get("schedule_id")
+                                or r.get("schedule_id"),
+                                "ok": r.get("ok"),
+                                "action": ((r.get("run") or {}).get("action")),
+                            }
+                            for r in (cron.get("ran") or [])
+                        ],
+                    }
+                except Exception as exc:  # noqa: BLE001
+                    payload["scheduler"] = {"ok": False, "error": str(exc)[:200]}
             return payload
 
     def status_payload(self) -> dict[str, Any]:
@@ -800,6 +1000,24 @@ class ControllerApp:
         dust = float((self.config.get("health") or {}).get("dust_mn2") or 0.0001)
         summary["network_health"] = self.state.health(dust_mn2=dust)
         summary["mechanics"] = mechanics_catalog()
+        if getattr(self, "tools", None) is not None:
+            summary["tools"] = {
+                "installed": [t["id"] for t in self.tools.catalog().get("installed") or []],
+                "entitlements": self.tools.entitlements.current().get("tier"),
+                "upgrades_owned": self.tools.upgrades.owned_ids(),
+                "missions": self.tools.missions.status(),
+                "escrow": self.tools.escrow.status(),
+                "packs": self.tools.packs.status(),
+                "passport": self.tools.passport.status(),
+                "relay": self.tools.relay.status(),
+                "battle": self.tools.battle.status(),
+                "scheduler": self.tools.scheduler.status(),
+                "watchtower": self.tools.watchtower.status(),
+                "treasury": self.tools.treasury.status(),
+                "mobile": self.tools.mobile.status(),
+                "fee": self.tools.fee.status(),
+                "rate_limit": self.tools.rate_limit.status(),
+            }
         return summary
 
     def _place_error(self, exc: Exception) -> tuple[int, dict[str, Any]]:
@@ -938,7 +1156,9 @@ class ControllerApp:
                         code, payload = app._place_error(exc)
                         self._json(code, payload)
                 else:
-                    routed = mechanics_api.handle_get(app, path)
+                    routed = tools_api.handle_get(app, path)
+                    if routed is None:
+                        routed = mechanics_api.handle_get(app, path)
                     if routed is not None:
                         self._json(routed[0], routed[1])
                     else:
@@ -980,6 +1200,8 @@ class ControllerApp:
                 elif path == "/api/config":
                     app.config.update(body)
                     app._wire_limbs()
+                    if getattr(app, "tools", None) is not None:
+                        app.tools.reconfigure(app.config)
                     save_config(app.config)
                     self._json(200, {"ok": True, "saved": True})
                 elif path.startswith("/api/limbs/") and path.endswith("/enable"):
@@ -1237,7 +1459,9 @@ class ControllerApp:
                         code, payload = app._place_error(exc)
                         self._json(code, payload)
                 else:
-                    routed = mechanics_api.handle_post(app, path, body)
+                    routed = tools_api.handle_post(app, path, body)
+                    if routed is None:
+                        routed = mechanics_api.handle_post(app, path, body)
                     if routed is not None:
                         self._json(routed[0], routed[1])
                     else:

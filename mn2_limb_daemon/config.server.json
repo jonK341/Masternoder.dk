@@ -75,6 +75,108 @@
       "note": "MN2 has no OP_RETURN; settlement txid + terms_hash is the on-chain proof. Set mode=escrow to allocate getnewaddress for jobs/bonds, or mode=anchor to dust-send when no txid."
     }
   },
+  "tools": {
+    "fee": {
+      "enabled": true,
+      "fee_bps": 100,
+      "min_fee_mn2": 0.001,
+      "max_fee_mn2": 1.0,
+      "treasury_address": "JNKzUoRpc7nhnPKZkzxJe4Vkmaz82o8jiX",
+      "free_kinds": ["dry_run", "health"]
+    },
+    "entitlements": {
+      "enabled": true,
+      "default_tier": "operator",
+      "owner_id": "masternoder"
+    },
+    "upgrades": {
+      "enabled": true,
+      "pay_mode": "ledger"
+    },
+    "missions": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "auto_pay_on_approve": true,
+      "require_pay_address": true
+    },
+    "escrow": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "require_both_approvals": true,
+      "allow_operator_force": true,
+      "try_multisig": true
+    },
+    "packs": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "require_signature": true
+    },
+    "passport": {
+      "enabled": true,
+      "issue_fee_mn2": 0.0,
+      "anchor_on_issue": false,
+      "anchor_amount_mn2": 0.0001,
+      "issuer": "masternoder"
+    },
+    "relay": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "price_per_event_mn2": 0.001,
+      "price_per_kb_mn2": 0.0005,
+      "max_posts_per_minute": 30,
+      "max_payload_bytes": 65536,
+      "require_secret": true,
+      "operator_id": "masternoder"
+    },
+    "battle": {
+      "enabled": true,
+      "default_route": "auto",
+      "house_id": "casino_house",
+      "min_bet_mn2": 0.0,
+      "pay_mode": "ledger",
+      "forward_to_limbs": true
+    },
+    "scheduler": {
+      "enabled": true,
+      "run_on_tick": true,
+      "seed_defaults": true,
+      "create_fee_mn2": 0.01,
+      "max_schedules": 100
+    },
+    "watchtower": {
+      "enabled": true,
+      "attest_fee_mn2": 0.001,
+      "require_secret": true,
+      "min_attestations_for_recommend": 1
+    },
+    "treasury": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "min_amount_mn2": 0.001,
+      "recipients": [
+        {"id": "shop", "label": "Shop treasury", "weight": 40},
+        {"id": "casino", "label": "Casino treasury", "weight": 30},
+        {"id": "ops", "label": "Ops", "weight": 20},
+        {"id": "dev", "label": "Dev", "weight": 10}
+      ]
+    },
+    "mobile": {
+      "enabled": true,
+      "default_demo_amount": 0.05
+    },
+    "peers": {
+      "enabled": true,
+      "max_peers": 200
+    },
+    "wallet": {
+      "enabled": true
+    },
+    "rate_limit": {
+      "enabled": true,
+      "max_per_minute": 60,
+      "window_seconds": 60
+    }
+  },
   "policy": {
     "only_real_economic_events": true,
     "forbid_circular_wash": true,

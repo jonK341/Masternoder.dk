@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -330,6 +331,11 @@ def get_public_config() -> Dict[str, Any]:
             ):
                 if game.get(field) is not None:
                     row[field] = game.get(field)
+            row["art_pack"] = _slot_art_pack(
+                key,
+                symbols=list(game.get("symbols") or []),
+                symbol_display=game.get("symbol_display") if isinstance(game.get("symbol_display"), dict) else {},
+            )
             row["has_wild"] = bool(game.get("wild_symbols"))
             row["has_scatter"] = bool(game.get("scatter_symbol"))
             row["has_free_spins"] = bool(game.get("free_spins"))
@@ -743,6 +749,22 @@ def _finalize_bet(
             from backend.services.exchange_casino_leaderboard_service import record_highroller_net
 
             record_highroller_net(user_id, net)
+        except Exception:
+            pass
+        try:
+            from backend.services.mn2_limb_head_bridge import notify_battle_outcome
+
+            notify_battle_outcome(
+                player_id=user_id,
+                game=game,
+                bet_mn2=bet,
+                outcome=outcome,
+                payout_mn2=payout,
+                bet_id=row["bet_id"],
+                details=details if isinstance(details, dict) else {},
+                txid=f"ledger:casino:{row['bet_id']}",
+                route="sinks",
+            )
         except Exception:
             pass
         if net > 0 and outcome in ("win", "jackpot", "payout"):
@@ -5252,7 +5274,39 @@ def cashout_mines_round(user_id: str, round_id: str) -> Dict[str, Any]:
     return result
 
 
-def _base_slot_catalog() -> List[Dict[str, Any]]:
+def _slot_art_theme_key(slot_id: str) -> str:
+    sid = str(slot_id or "")
+    return sid[:-3] if sid.endswith("_v2") else sid
+
+
+def _slot_art_pack(
+    slot_id: str,
+    symbols: Optional[List[Any]] = None,
+    symbol_display: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Public URLs for cabinet background + per-symbol tiles."""
+    theme = _slot_art_theme_key(slot_id)
+    base = f"/static/img/casino/slots/{theme}"
+
+    def _safe(sym: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9_-]+", "_", str(sym)).strip("_") or "sym"
+
+    sym_set = set()
+    for s in symbols or []:
+        sym_set.add(str(s))
+    for s in (symbol_display or {}).keys():
+        sym_set.add(str(s))
+    for s in ("wild", "scatter", "mystery", "cash", "hold", "2x", "3x", "5x", "10x", "?"):
+        sym_set.add(s)
+    return {
+        "theme": theme,
+        "bg": f"{base}/bg.svg",
+        "symbols_dir": f"{base}/symbols",
+        "symbols": {s: f"{base}/symbols/{_safe(s)}.svg" for s in sorted(sym_set)},
+    }
+
+
+def _base_slot_catalog(*, lite: bool = False) -> List[Dict[str, Any]]:
     """Slot metadata from raw config (feature flags) without seasonal merge."""
     cfg = _load_config()
     games = cfg.get("games") if isinstance(cfg.get("games"), dict) else {}
@@ -5260,7 +5314,13 @@ def _base_slot_catalog() -> List[Dict[str, Any]]:
     for key, game in sorted(games.items()):
         if not str(key).startswith("slot_") or not isinstance(game, dict):
             continue
-        slots.append({
+        symbols = list(game.get("symbols") or [])
+        symbol_display = game.get("symbol_display") if isinstance(game.get("symbol_display"), dict) else {}
+        art = _slot_art_pack(key, symbols=symbols, symbol_display=symbol_display)
+        if lite:
+            # Lobby cards only need a bg URL — drop the per-symbol map.
+            art = {"theme": art.get("theme"), "bg": art.get("bg"), "symbols_dir": art.get("symbols_dir")}
+        row: Dict[str, Any] = {
             "id": key,
             "label": game.get("label") or key,
             "icon": game.get("icon") or "🎰",
@@ -5268,7 +5328,6 @@ def _base_slot_catalog() -> List[Dict[str, Any]]:
             "rtp_estimate": game.get("rtp_estimate"),
             "reels": int(game.get("reels") or 3),
             "rows": int(game.get("rows") or 1),
-            "symbol_display": game.get("symbol_display") or {},
             "has_wild": bool(game.get("wild_symbols")),
             "has_scatter": bool(game.get("scatter_symbol")),
             "has_free_spins": bool(game.get("has_free_spins") or game.get("free_spins")),
@@ -5292,7 +5351,6 @@ def _base_slot_catalog() -> List[Dict[str, Any]]:
             "has_clip_replay": bool((game.get("clip_replay") or {}).get("enabled", True)) if isinstance(game.get("clip_replay"), dict) else True,
             "has_duel_race": bool((game.get("duel_race") or {}).get("enabled")) if isinstance(game.get("duel_race"), dict) else False,
             "buy_bonus_cost_mult": float((game.get("buy_bonus") or {}).get("cost_mult") or 50) if isinstance(game.get("buy_bonus"), dict) else None,
-            "strips": game.get("strips") if isinstance(game.get("strips"), list) else None,
             "scatter_symbol": game.get("scatter_symbol"),
             "jackpot_symbol": game.get("jackpot_symbol"),
             "jackpot_multiplier": game.get("jackpot_multiplier"),
@@ -5304,13 +5362,19 @@ def _base_slot_catalog() -> List[Dict[str, Any]]:
             "math_mode": game.get("math_mode"),
             "platform": game.get("platform") or ("v2" if str(key).endswith("_v2") else "v1"),
             "payline_count": len(game.get("paylines") or []) if isinstance(game.get("paylines"), list) else 1,
-        })
+            "art_pack": art,
+        }
+        if not lite:
+            row["symbol_display"] = symbol_display
+            row["strips"] = game.get("strips") if isinstance(game.get("strips"), list) else None
+            row["art_pack"] = _slot_art_pack(key, symbols=symbols, symbol_display=symbol_display)
+        slots.append(row)
     return slots
 
 
-def list_slot_machines() -> Dict[str, Any]:
+def list_slot_machines(*, lite: bool = True) -> Dict[str, Any]:
     """Public metadata for all configured slot machines (merges seasonal overlays)."""
-    slots = _base_slot_catalog()
+    slots = _base_slot_catalog(lite=lite)
     seasonal = get_seasonal_slots()
     seasonal_map = {
         s["id"]: s for s in (seasonal.get("slots") or []) if isinstance(s, dict) and s.get("id")
@@ -5329,7 +5393,63 @@ def list_slot_machines() -> Dict[str, Any]:
         row["seasonal"] = True
         row["seasonal_window"] = overlay.get("seasonal_window")
         row["seasonal_label"] = overlay.get("seasonal_label")
-    return {"success": True, "slots": slots, "count": len(slots)}
+    return {"success": True, "slots": slots, "count": len(slots), "lite": bool(lite)}
+
+
+def get_slot_machine(slot_id: str) -> Dict[str, Any]:
+    """Full cabinet payload for one machine (strips + symbol art)."""
+    sid = (slot_id or "").strip()
+    if sid and not sid.startswith("slot_"):
+        sid = "slot_" + sid
+    rows = list_slot_machines(lite=False).get("slots") or []
+    for row in rows:
+        if row.get("id") == sid:
+            return {"success": True, "slot": row}
+    return {"success": False, "error": f"Unknown slot: {sid}"}
+
+
+def get_slot_highscores(limit: int = 12, days: int = 7, currency: str = "coins") -> Dict[str, Any]:
+    """Top slot wins for the lobby highscore board."""
+    currency = _normalize_currency(currency)
+    safe_limit = max(1, min(int(limit or 12), 40))
+    safe_days = max(1, min(int(days or 7), 30))
+    rows: List[Dict[str, Any]] = []
+    try:
+        from backend.services import casino_ledger
+
+        raw = casino_ledger.top_big_wins(days=safe_days, limit=80, currency=currency)
+        for row in raw or []:
+            game = str(row.get("game") or "")
+            if not game.startswith("slot_"):
+                continue
+            rows.append({
+                "user_id": row.get("user_id"),
+                "game": game,
+                "bet": row.get("bet"),
+                "payout": row.get("payout"),
+                "net": row.get("net"),
+                "multiplier": row.get("multiplier"),
+                "created_at": row.get("created_at"),
+                "currency": row.get("currency") or currency,
+            })
+            if len(rows) >= safe_limit:
+                break
+    except Exception:
+        rows = []
+
+    # Attach labels/icons from catalog when available.
+    labels = {s["id"]: s for s in (_base_slot_catalog(lite=True) or [])}
+    for row in rows:
+        meta = labels.get(str(row.get("game") or "")) or {}
+        row["label"] = meta.get("label") or row.get("game")
+        row["icon"] = meta.get("icon") or "🎰"
+    return {
+        "success": True,
+        "period_days": safe_days,
+        "currency": currency,
+        "highscores": rows,
+        "count": len(rows),
+    }
 
 
 # ---------------------------------------------------------------------------

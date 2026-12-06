@@ -325,7 +325,22 @@ def handle_post(app: Any, path: str, body: dict[str, Any]) -> tuple[int, dict[st
         if place is None:
             return 500, {"ok": False, "error": "place_missing"}
         try:
-            return 200, place.dispute_job(job_id, reason=str(body.get("reason") or ""))
+            result = place.dispute_job(job_id, reason=str(body.get("reason") or ""))
+            # Open a watchtower evidence case when tools are available.
+            tools = getattr(app, "tools", None)
+            if tools is not None and getattr(tools, "watchtower", None) is not None:
+                try:
+                    case = tools.watchtower.open_case(
+                        subject_id=job_id,
+                        subject_kind="place_job",
+                        opener_id=str(body.get("opener_id") or body.get("buyer_id") or ""),
+                        reason=str(body.get("reason") or "place_dispute"),
+                    )
+                    result["watchtower_case"] = case.get("case")
+                    result["watchtower_recommendation"] = case.get("recommendation")
+                except Exception as wt_exc:  # noqa: BLE001
+                    result["watchtower_error"] = str(wt_exc)[:200]
+            return 200, result
         except Exception as exc:  # noqa: BLE001
             return app._place_error(exc)
     if path.startswith("/api/place/jobs/") and path.endswith("/resolve"):
