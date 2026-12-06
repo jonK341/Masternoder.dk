@@ -159,10 +159,15 @@ def record_pack_purchase(user_id: str, pack_id: str) -> None:
 
 
 def apply_pack_bonuses(user_id: str, pack: Dict[str, Any]) -> Dict[str, Any]:
-    """Credit bonus USD/coins after base deposit capture."""
+    """Credit bonus USD/coins after base deposit capture. Surfaces failures explicitly."""
     bonus_usd = float(pack.get("bonus_usd") or 0)
     bonus_coins = int(pack.get("bonus_coins") or 0)
-    out: Dict[str, Any] = {"bonus_usd": 0.0, "bonus_coins": 0}
+    out: Dict[str, Any] = {
+        "bonus_usd": 0.0,
+        "bonus_coins": 0,
+        "bonus_errors": [],
+        "bonus_ok": True,
+    }
     if bonus_usd > 0:
         try:
             from backend.services.casino_service import _apply_balance_delta
@@ -175,8 +180,9 @@ def apply_pack_bonuses(user_id: str, pack: Dict[str, Any]) -> Dict[str, Any]:
                 {"pack_id": pack.get("id"), "phase": "bonus"},
             )
             out["bonus_usd"] = bonus_usd
-        except Exception:
-            pass
+        except Exception as exc:
+            out["bonus_ok"] = False
+            out["bonus_errors"].append(f"bonus_usd:{exc}")
     if bonus_coins > 0:
         try:
             from backend.services.casino_service import _apply_coin_delta
@@ -188,6 +194,7 @@ def apply_pack_bonuses(user_id: str, pack: Dict[str, Any]) -> Dict[str, Any]:
                 {"pack_id": pack.get("id")},
             )
             out["bonus_coins"] = bonus_coins
-        except Exception:
-            pass
+        except Exception as exc:
+            out["bonus_ok"] = False
+            out["bonus_errors"].append(f"bonus_coins:{exc}")
     return out

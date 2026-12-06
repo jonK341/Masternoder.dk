@@ -154,3 +154,106 @@ def test_paypal_capture_rejects_amount_mismatch(tmp_path, monkeypatch):
     data = resp.get_json()
     assert resp.status_code == 400
     assert data.get("code") == "AMOUNT_MISMATCH"
+
+
+def test_paypal_capture_rejects_amount_before_capture_via_preview(tmp_path, monkeypatch):
+    """Order amount must be validated before calling capture when preview is available."""
+    app = _fund_app(tmp_path, monkeypatch)
+    import backend.services.casino_service as casino
+
+    casino._save_paypal_deposits({
+        "pending": {
+            "ord-fund-pre": {
+                "user_id": "fund-pre",
+                "pack_id": "casino_usd_5",
+                "amount_usd": 5.0,
+                "created_at": "2026-11-22T00:00:00+00:00",
+            }
+        },
+        "captured": {},
+        "pack_purchases": {},
+    })
+
+    capture_mock = MagicMock(return_value={"success": True, "amount": 5.0, "currency": "USD", "capture_id": "cap"})
+    with app.test_client() as client:
+        with patch(
+            "backend.services.paypal_service.get_checkout_order",
+            return_value={
+                "success": True,
+                "raw": {
+                    "purchase_units": [
+                        {"amount": {"value": "25.00", "currency_code": "USD"}}
+                    ]
+                },
+            },
+        ):
+            with patch("backend.services.paypal_service.capture_order", capture_mock):
+                resp = client.post(
+                    "/api/casino/paypal/capture",
+                    json={
+                        "user_id": "fund-pre",
+                        "order_id": "ord-fund-pre",
+                        "pack_id": "casino_usd_5",
+                    },
+                )
+    data = resp.get_json()
+    assert resp.status_code == 400
+    assert data.get("code") == "AMOUNT_MISMATCH"
+    capture_mock.assert_not_called()
+
+
+def test_paypal_capture_happy_path_credits_balance(tmp_path, monkeypatch):
+    app = _fund_app(tmp_path, monkeypatch)
+    import backend.services.casino_service as casino
+
+    casino._save_paypal_deposits({
+        "pending": {
+            "ord-fund-ok": {
+                "user_id": "fund-ok",
+                "pack_id": "casino_usd_5",
+                "amount_usd": 5.0,
+                "created_at": "2026-11-22T00:00:00+00:00",
+            }
+        },
+        "captured": {},
+        "pack_purchases": {},
+    })
+    mock_points = MagicMock()
+    mock_points.get_all_points.return_value = {"points": {"casino_fiat_balance": 5.0}}
+    mock_points.add_points.return_value = {"success": True}
+
+    with app.test_client() as client:
+        with patch("backend.services.unified_points_database.unified_points_db", mock_points):
+            with patch(
+                "backend.services.paypal_service.get_checkout_order",
+                return_value={
+                    "success": True,
+                    "raw": {
+                        "purchase_units": [
+                            {"amount": {"value": "5.00", "currency_code": "USD"}}
+                        ]
+                    },
+                },
+            ):
+                with patch(
+                    "backend.services.paypal_service.capture_order",
+                    return_value={
+                        "success": True,
+                        "amount": 5.0,
+                        "currency": "USD",
+                        "capture_id": "cap-ok",
+                    },
+                ):
+                    resp = client.post(
+                        "/api/casino/paypal/capture",
+                        json={
+                            "user_id": "fund-ok",
+                            "order_id": "ord-fund-ok",
+                            "pack_id": "casino_usd_5",
+                        },
+                    )
+    data = resp.get_json()
+    assert resp.status_code == 200
+    assert data["success"] is True
+    assert data["amount_usd"] == 5.0
+    assert mock_points.add_points.called

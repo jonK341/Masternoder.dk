@@ -64,7 +64,7 @@
             <div class="casino-fund-play-head">
                 <div>
                     <h2 id="casino-fund-title">Fund &amp; Play</h2>
-                    <p class="casino-fund-play-sub">Deposit once. Stake in USD. Winnings stay in your casino balance.</p>
+                    <p class="casino-fund-play-sub">Deposit once. Stake in USD. Withdraw winnings to PayPal when enabled.</p>
                 </div>
                 <div id="casino-fund-balances" class="casino-fund-balances" aria-live="polite">
                     <span data-fund="coins">Coins …</span>
@@ -95,12 +95,23 @@
             <div class="casino-fund-rail-tabs" role="tablist" aria-label="Funding rail">
                 <button type="button" class="casino-fund-rail-btn active" data-fund-rail="paypal" id="casino-fund-rail-paypal" role="tab" aria-selected="true">Deposit with PayPal</button>
                 <button type="button" class="casino-fund-rail-btn" data-fund-rail="mn2" id="casino-fund-rail-mn2" role="tab" aria-selected="false">Buy in with MN2</button>
+                <button type="button" class="casino-fund-rail-btn" data-fund-rail="withdraw" id="casino-fund-rail-withdraw" role="tab" aria-selected="false">Withdraw USD</button>
                 <button type="button" class="casino-fund-rail-btn casino-fund-rail-btn--tertiary" data-fund-rail="coins" id="casino-fund-rail-coins" role="tab" aria-selected="false">Play free with coins</button>
             </div>
             <div id="casino-paypal-deposit" class="casino-paypal-deposit casino-fund-panel" data-fund-panel="paypal">
                 <h3>PayPal deposit packs</h3>
                 <p class="casino-deposit-strip-note">Starter bonuses credit extra USD + coins. Password verify may be required.</p>
                 <div id="casino-deposit-packs" class="casino-deposit-packs">Loading packs…</div>
+            </div>
+            <div id="casino-withdraw-panel" class="casino-paypal-deposit casino-fund-panel hidden" data-fund-panel="withdraw">
+                <h3>Withdraw USD to PayPal</h3>
+                <p class="casino-deposit-strip-note" id="casino-withdraw-note">Winnings leave via PayPal Payouts. Ops must enable withdraw; password verify required.</p>
+                <div class="casino-controls casino-withdraw-controls">
+                    <input id="casino-withdraw-amount" type="number" min="5" step="0.01" placeholder="Amount USD" aria-label="Withdraw amount USD">
+                    <input id="casino-withdraw-email" type="email" placeholder="PayPal email" aria-label="PayPal email">
+                    <button type="button" id="casino-withdraw-submit">Withdraw</button>
+                </div>
+                <p id="casino-withdraw-status" class="casino-deposit-strip-note" aria-live="polite"></p>
             </div>
             <div id="casino-mn2-buyin" class="casino-paypal-deposit casino-fund-panel hidden" data-fund-panel="mn2">
                 <h3>MN2 buy-in packs</h3>
@@ -147,11 +158,12 @@
                     <div id="casino-slot-of-day" class="casino-slot-of-day hidden" aria-live="polite"></div>
                     <div id="casino-seasonal-badge" class="casino-seasonal-badge hidden" aria-live="polite"></div>
                     <h2 class="casino-featured-title">Hot tables</h2>
-                    <p class="casino-featured-sub">Six money games after you fund — USD · MN2 · coins. Full roster under All games.</p>
+                    <p class="casino-featured-sub">Six money games after you fund — USD · MN2 · coins. Card tables live in Tables.</p>
                 </div>
                 <div id="casino-featured-grid" class="casino-featured-grid" aria-live="polite">Loading hot tables…</div>
                 <p class="casino-hot-foot">
-                    <button type="button" class="casino-hot-link" data-goto-tab="all-games">Browse all games</button>
+                    <button type="button" class="casino-hot-link" data-goto-tab="tables">Open Tables room</button>
+                    <button type="button" class="casino-hot-link" data-goto-tab="all-games">Browse floor</button>
                     <button type="button" class="casino-hot-link casino-hot-link--muted" data-goto-tab="free-play">Free play with coins</button>
                 </p>
             </section>
@@ -159,9 +171,17 @@
             <section id="casino-tab-all-games" class="casino-tab-panel" role="tabpanel" aria-labelledby="casino-tab-btn-all-games" hidden>
                 <div class="casino-catalog-hero">
                     <h2>Floor tables</h2>
-                    <p>Crash, plinko, cards, and live tables — swipe one frame at a time.</p>
+                    <p>Crash, plinko, mines, and more — swipe one frame at a time. Cards are in Tables.</p>
                 </div>
                 <div id="casino-all-games-grid" class="casino-catalog-grid" aria-live="polite"></div>
+            </section>
+
+            <section id="casino-tab-tables" class="casino-tab-panel" role="tabpanel" aria-labelledby="casino-tab-btn-tables" hidden>
+                <div class="casino-catalog-hero">
+                    <h2>Tables room</h2>
+                    <p>Blackjack, baccarat, video poker, and roulette — dedicated card and wheel stages.</p>
+                </div>
+                <div id="casino-tables-room-host" class="casino-room-host" aria-live="polite"></div>
             </section>
 
             <section id="casino-tab-slots" class="casino-tab-panel" role="tabpanel" aria-labelledby="casino-tab-btn-slots" hidden>
@@ -328,7 +348,7 @@
                 <div id="keno-result" class="casino-result"></div>
             </article>
 
-            <article class="casino-card casino-card-wide casino-roulette-card" data-casino-game="roulette" data-casino-category="money" data-casino-label="🎯 Roulette">
+            <article class="casino-card casino-card-wide casino-roulette-card" data-casino-game="roulette" data-casino-category="money" data-casino-room="tables" data-casino-lobby="tables" data-casino-label="🎯 Roulette">
                 <h2>🎯 Roulette</h2>
                 <p>European single-zero roulette. Bet a colour, a range, a dozen, a column, or a single number (pays 36×). Provably fair.</p>
                 <div class="casino-roulette-stage">
@@ -386,11 +406,12 @@
                 <div id="hilo-result" class="casino-result"></div>
             </article>
 
-            <article class="casino-card casino-card-wide casino-blackjack-card" data-casino-game="blackjack" data-casino-category="money" data-casino-lobby="tables" data-casino-label="🃏 Blackjack">
+            <article class="casino-card casino-card-wide casino-blackjack-card casino-table-stage" data-casino-game="blackjack" data-casino-category="money" data-casino-room="tables" data-casino-lobby="tables" data-casino-label="🃏 Blackjack">
                 <h2>🃏 Blackjack</h2>
                 <p>Beat the dealer to 21. Hit, stand, or double down. Natural blackjack pays 3:2.</p>
-                <div id="bj-player" class="casino-bj-hand">—</div>
-                <div id="bj-dealer" class="casino-bj-hand">Dealer: —</div>
+                <div class="casino-table-felt" aria-hidden="true"></div>
+                <div id="bj-dealer" class="casino-bj-hand casino-bj-hand--dealer"><span class="casino-bj-label">Dealer</span><div class="casino-bj-cards">—</div></div>
+                <div id="bj-player" class="casino-bj-hand casino-bj-hand--player"><span class="casino-bj-label">You</span><div class="casino-bj-cards">—</div></div>
                 <div class="casino-controls">
                     <input id="bj-bet" type="number" min="5" max="500" value="25" aria-label="Blackjack bet">
                     <button id="bj-deal" type="button">Deal</button>
@@ -399,11 +420,21 @@
                     <button id="bj-double" type="button" disabled>Double</button>
                 </div>
                 <div id="bj-result" class="casino-result"></div>
+                <div class="casino-post-settle" data-game="blackjack">
+                    <button type="button" class="casino-post-settle-btn" data-post="again">Play again</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="stake">Change stake</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="lobby">Back to lobby</button>
+                </div>
             </article>
 
-            <article class="casino-card" data-casino-game="baccarat" data-casino-category="money" data-casino-lobby="tables" data-casino-label="🎴 Baccarat">
+            <article class="casino-card casino-card-wide casino-table-stage" data-casino-game="baccarat" data-casino-category="money" data-casino-room="tables" data-casino-lobby="tables" data-casino-label="🎴 Baccarat">
                 <h2>🎴 Baccarat</h2>
                 <p>Bet Player, Banker, or Tie. Fast punto banco with standard third-card rules.</p>
+                <div class="casino-table-felt" aria-hidden="true"></div>
+                <div id="baccarat-board" class="casino-baccarat-board">
+                    <div class="casino-baccarat-side" data-side="player"><span>Player</span><div id="baccarat-player-cards" class="casino-bj-cards">—</div></div>
+                    <div class="casino-baccarat-side" data-side="banker"><span>Banker</span><div id="baccarat-banker-cards" class="casino-bj-cards">—</div></div>
+                </div>
                 <div class="casino-controls">
                     <input id="baccarat-bet" type="number" min="5" max="500" value="25" aria-label="Baccarat bet">
                     <select id="baccarat-side" aria-label="Baccarat side">
@@ -414,11 +445,17 @@
                     <button id="baccarat-play" type="button">Deal</button>
                 </div>
                 <div id="baccarat-result" class="casino-result"></div>
+                <div class="casino-post-settle" data-game="baccarat">
+                    <button type="button" class="casino-post-settle-btn" data-post="again">Play again</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="stake">Change stake</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="lobby">Back to lobby</button>
+                </div>
             </article>
 
-            <article class="casino-card casino-card-wide" data-casino-game="video-poker" data-casino-category="money" data-casino-lobby="tables" data-casino-label="🎴 Video Poker">
+            <article class="casino-card casino-card-wide casino-table-stage" data-casino-game="video-poker" data-casino-category="money" data-casino-room="tables" data-casino-lobby="tables" data-casino-label="🎴 Video Poker">
                 <h2>🎴 Video Poker</h2>
                 <p>Jacks or Better — hold the cards you want, then draw. Max paytable on a royal flush.</p>
+                <div class="casino-table-felt" aria-hidden="true"></div>
                 <div id="vp-ladder" class="casino-vp-ladder" aria-live="polite">Loading ladder tier…</div>
                 <div id="vp-hand" class="casino-vp-hand">—</div>
                 <div class="casino-controls">
@@ -428,6 +465,11 @@
                 </div>
                 <div id="vp-hold" class="casino-vp-hold"></div>
                 <div id="vp-result" class="casino-result"></div>
+                <div class="casino-post-settle" data-game="video-poker">
+                    <button type="button" class="casino-post-settle-btn" data-post="again">Play again</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="stake">Change stake</button>
+                    <button type="button" class="casino-post-settle-btn" data-post="lobby">Back to lobby</button>
+                </div>
             </article>
 
             <article class="casino-card" data-casino-game="pvp-duel" data-casino-category="money" data-casino-lobby="arcade" data-casino-room="small" data-casino-label="⚔️ PvP Duel">

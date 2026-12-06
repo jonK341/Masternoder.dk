@@ -244,6 +244,51 @@ def _paypal_deposits(cutoff: datetime) -> Dict[str, Any]:
     }
 
 
+def _paypal_withdrawals(cutoff: datetime) -> Dict[str, Any]:
+    count = 0
+    usd = 0.0
+    path = os.path.join(_log_dir(), "casino_paypal_withdrawals.json")
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for row in (data.get("completed") or {}).values():
+                if not isinstance(row, dict):
+                    continue
+                ts = _parse_ts(row.get("completed_at") or row.get("created_at") or row.get("at"))
+                if ts is None or ts < cutoff:
+                    continue
+                count += 1
+                usd += float(row.get("amount_usd") or 0)
+        except Exception:
+            pass
+    # Also count cashflow jsonl events (symmetric to mn2_buyins)
+    cf = _cashflow_path()
+    if os.path.isfile(cf):
+        try:
+            with open(cf, "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(row, dict) or str(row.get("type") or "") != "paypal_withdraw":
+                        continue
+                    ts = _parse_ts(row.get("at") or row.get("created_at") or row.get("ts"))
+                    if ts is None or ts < cutoff:
+                        continue
+                    # Prefer dedicated file counts when present; jsonl fills gaps
+                    if count == 0:
+                        count += 1
+                        usd += float(row.get("amount_usd") or 0)
+        except OSError:
+            pass
+    return {"count": count, "amount_usd": round(usd, 2)}
+
+
 def _mn2_buyins(cutoff: datetime) -> Dict[str, Any]:
     count = 0
     price_mn2 = 0.0
@@ -370,6 +415,7 @@ def summarize(since_hours: int = 24, venue: str = "all") -> Dict[str, Any]:
                 total_house[c] = round(v, 8)
 
     paypal = _paypal_deposits(cutoff) if venue in ("all", "casino") else {"count": 0, "amount_usd": 0.0, "bonus_usd": 0.0}
+    paypal_out = _paypal_withdrawals(cutoff) if venue in ("all", "casino") else {"count": 0, "amount_usd": 0.0}
     mn2_buyins = _mn2_buyins(cutoff) if venue in ("all", "casino") else {"count": 0, "price_mn2": 0.0, "casino_usd_credit": 0.0}
     exchange_bridge = _exchange_to_casino(cutoff) if venue in ("all", "casino") else {
         "count": 0, "amount_usd": 0.0, "casino_coins": 0,
@@ -381,6 +427,7 @@ def summarize(since_hours: int = 24, venue: str = "all") -> Dict[str, Any]:
         "rake_usd": round(float(usd_rail.get("rake") or 0), 2),
         "rebates_usd": round(float(usd_rail.get("rebates") or 0), 2),
         "paypal_deposits_usd": paypal.get("amount_usd") or 0.0,
+        "paypal_withdrawals_usd": paypal_out.get("amount_usd") or 0.0,
         "mn2_buyin_credit_usd": mn2_buyins.get("casino_usd_credit") or 0.0,
         "exchange_cashout_usd": exchange_bridge.get("amount_usd") or 0.0,
         "note": "USD-only financial slice. Coins and MN2 stay on their rails.",
@@ -389,7 +436,8 @@ def summarize(since_hours: int = 24, venue: str = "all") -> Dict[str, Any]:
         float(financial["house_edge_usd"])
         + float(financial["rake_usd"])
         - float(financial["rebates_usd"])
-        + float(financial["paypal_deposits_usd"]),
+        + float(financial["paypal_deposits_usd"])
+        - float(financial["paypal_withdrawals_usd"]),
         2,
     )
 
@@ -404,6 +452,7 @@ def summarize(since_hours: int = 24, venue: str = "all") -> Dict[str, Any]:
         "combined_house": total_house,
         "cashflow": {
             "paypal_deposits": paypal,
+            "paypal_withdrawals": paypal_out,
             "mn2_buyins": mn2_buyins,
             "exchange_to_casino": exchange_bridge,
         },

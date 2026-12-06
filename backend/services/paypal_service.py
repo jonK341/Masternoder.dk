@@ -644,6 +644,69 @@ def ensure_pro_subscription_plan(
     }
 
 
+def order_amount_currency(order_payload: Dict[str, Any]) -> tuple:
+    """Extract (amount, currency) from a checkout order or capture payload."""
+    raw = order_payload.get("raw") if isinstance(order_payload.get("raw"), dict) else order_payload
+    if not isinstance(raw, dict):
+        raw = {}
+    purchase = _first_purchase_unit(raw)
+    amount = purchase.get("amount") if isinstance(purchase.get("amount"), dict) else {}
+    if not amount.get("value"):
+        capture = _first_capture(purchase)
+        amount = capture.get("amount") if isinstance(capture.get("amount"), dict) else {}
+    try:
+        value = float(amount.get("value") or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    currency = str(amount.get("currency_code") or "").upper()
+    return value, currency
+
+
+def refund_capture(
+    capture_id: str,
+    *,
+    amount_usd: Optional[float] = None,
+    currency: str = "USD",
+    note: str = "Casino deposit mismatch refund",
+) -> Dict:
+    """Refund a completed capture (used when deposit amount/currency fails validation)."""
+    if not requests:
+        return {"success": False, "error": "requests library required"}
+    cid = str(capture_id or "").strip()
+    if not cid:
+        return {"success": False, "error": "missing capture_id"}
+    token = get_access_token()
+    if not token:
+        return {"success": False, "error": "PayPal authentication failed"}
+    body: Dict[str, Any] = {"note_to_payer": (note or "")[:255]}
+    if amount_usd is not None:
+        amt = round(float(amount_usd), 2)
+        if amt < 0.01:
+            return {"success": False, "error": "amount_too_small"}
+        body["amount"] = {"value": f"{amt:.2f}", "currency_code": str(currency or "USD").upper()}
+    base = _get_base_url()
+    r = requests.post(
+        f"{base}/v2/payments/captures/{cid}/refund",
+        headers=_api_headers(token, request_id=f"ref-{cid}"),
+        json=body,
+        timeout=30,
+    )
+    if r.status_code not in (200, 201):
+        return {"success": False, "error": r.text or str(r.status_code), "status_code": r.status_code}
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        "success": True,
+        "refund_id": data.get("id"),
+        "status": data.get("status"),
+        "capture_id": cid,
+    }
+
+
 def create_payout(
     receiver_email: str,
     amount_usd: float,
