@@ -546,6 +546,27 @@ def casino_play_slot():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+@casino_bp.route("/api/casino/play/slot/bonus/pick", methods=["POST"])
+def casino_play_slot_bonus_pick():
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = _resolve_casino_user_id(from_body=True, from_query=True)
+        bonus_id = (data.get("bonus_id") or "").strip()
+        if not bonus_id:
+            return jsonify({"success": False, "error": "bonus_id required"}), 400
+        if "chest_index" not in data and "chest" not in data:
+            return jsonify({"success": False, "error": "chest_index required"}), 400
+        chest_index = data.get("chest_index", data.get("chest"))
+        result = casino_service.pick_slot_bonus(
+            user_id=user_id,
+            bonus_id=bonus_id,
+            chest_index=chest_index,
+        )
+        return jsonify(result), 200 if result.get("success") else 400
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
 @casino_bp.route("/api/casino/play/crash", methods=["POST"])
 def casino_crash_start():
     try:
@@ -2018,6 +2039,31 @@ def casino_paypal_capture():
             user_id=user_id,
             order_id=order_id,
             pack_id=(data.get("pack_id") or request.args.get("pack_id") or "").strip() or None,
+        )
+        return jsonify(result), 200 if result.get("success") else 400
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@casino_bp.route("/api/casino/withdraw/config", methods=["GET"])
+def casino_withdraw_config():
+    try:
+        user_id = _resolve_casino_user_id(from_body=False, from_query=True)
+        return jsonify(casino_service.get_withdraw_config(user_id)), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@casino_bp.route("/api/casino/withdraw", methods=["POST"])
+def casino_withdraw():
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = _resolve_casino_user_id(from_body=True, from_query=True)
+        result = casino_service.request_fiat_withdraw(
+            user_id=user_id,
+            amount_usd=data.get("amount_usd") or data.get("amount") or 0,
+            paypal_email=(data.get("paypal_email") or data.get("email") or "").strip(),
+            idempotency_key=(data.get("idempotency_key") or data.get("request_id") or "").strip() or None,
         )
         return jsonify(result), 200 if result.get("success") else 400
     except Exception as exc:

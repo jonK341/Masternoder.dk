@@ -518,7 +518,8 @@
         coins: 'free-play',
         contests: 'compete',
     };
-    var HOT_TABLE_IDS = ['dice', 'keno', 'slots', 'coin-flip', 'crash', 'roulette'];
+    var HOT_TABLE_IDS = ['blackjack', 'keno', 'slots', 'coin-flip', 'crash', 'roulette'];
+    var TABLE_GAME_IDS = { blackjack: 1, baccarat: 1, 'video-poker': 1, roulette: 1 };
     var cockpitHydrated = false;
 
     function normalizeDeepLinkTab(tab) {
@@ -533,11 +534,29 @@
         }
         var params = new URLSearchParams(window.location.search);
         var game = params.get('game');
-        if (game && document.getElementById('casino-tab-' + game)) return game;
+        if (game) {
+            if (document.getElementById('casino-tab-' + game)) return game;
+            if (document.getElementById('casino-frame-' + game) || document.querySelector('[data-casino-game="' + game + '"]')) {
+                pendingGameFrameScroll = game;
+                return tabForRoom(roomForGame(game, document.querySelector('[data-casino-game="' + game + '"]')));
+            }
+        }
         var tab = normalizeDeepLinkTab(params.get('tab'));
         if (tab && document.getElementById('casino-tab-' + tab)) return tab;
-        var hash = (window.location.hash || '').replace(/^#tab-/, '');
-        if (hash && document.getElementById('casino-tab-' + hash)) return hash;
+        var hashRaw = (window.location.hash || '').replace(/^#/, '');
+        if (hashRaw.indexOf('tab-') === 0) {
+            var hashTab = hashRaw.replace(/^tab-/, '');
+            if (hashTab && document.getElementById('casino-tab-' + hashTab)) return hashTab;
+        }
+        if (hashRaw.indexOf('casino-') === 0) {
+            var gameFromHash = hashRaw.replace(/^casino-/, '');
+            if (gameFromHash && (document.getElementById('casino-frame-' + gameFromHash) ||
+                document.querySelector('[data-casino-game="' + gameFromHash + '"]'))) {
+                pendingGameFrameScroll = gameFromHash;
+                return tabForRoom(roomForGame(gameFromHash, document.querySelector('[data-casino-game="' + gameFromHash + '"]')));
+            }
+        }
+        if (hashRaw && document.getElementById('casino-tab-' + hashRaw)) return hashRaw;
         return null;
     }
 
@@ -611,7 +630,7 @@
             panel.classList.toggle('active', match);
             panel.hidden = !match;
         });
-        if ((activeMainTab === 'all-games' || activeMainTab === 'slots' || activeMainTab === 'small-games') && pendingGameFrameScroll) {
+        if ((activeMainTab === 'all-games' || activeMainTab === 'slots' || activeMainTab === 'small-games' || activeMainTab === 'tables') && pendingGameFrameScroll) {
             var gid = pendingGameFrameScroll;
             pendingGameFrameScroll = '';
             setTimeout(function () { scrollToGameFrame(gid); }, 40);
@@ -709,10 +728,12 @@
 
     function roomForGame(gameId, card) {
         var room = (card && card.getAttribute('data-casino-room')) || '';
+        if (!room && card && card.getAttribute('data-casino-lobby') === 'tables') room = 'tables';
         if (room) return room;
         var row = (window.__casinoGameCatalog || []).find(function (r) { return r.id === gameId; });
         if (row && row.room) return row.room;
         if (gameId === 'slots') return 'slots';
+        if (TABLE_GAME_IDS[gameId]) return 'tables';
         var small = {
             'free-flip': 1, 'coin-flip': 1, dice: 1, rps: 1, mystery: 1,
             scratch: 1, 'counter-pick': 1, 'rps-meta': 1, 'battle-outcome': 1, 'pvp-duel': 1
@@ -723,6 +744,7 @@
 
     function tabForRoom(room) {
         if (room === 'slots') return 'slots';
+        if (room === 'tables') return 'tables';
         if (room === 'small') return 'small-games';
         if (room === 'free') return 'free-play';
         return 'all-games';
@@ -730,6 +752,7 @@
 
     function openGameTable(gameId) {
         if (!gameId) return;
+        try { localStorage.setItem('casino_last_game', gameId); } catch (e) { /* optional */ }
         var frame = document.getElementById('casino-frame-' + gameId);
         var room = roomForGame(gameId, frame && frame.querySelector('.casino-card'));
         var tab = tabForRoom(room);
@@ -767,7 +790,7 @@
                 card.innerHTML =
                     '<span class="casino-catalog-label">' + row.label + '</span>' +
                     '<span class="casino-catalog-cat">' +
-                    (row.room === 'slots' ? 'Slots' : row.room === 'small' ? 'Small' : (row.category === 'free' ? 'Free play' : 'Floor')) +
+                    (row.room === 'slots' ? 'Slots' : row.room === 'tables' ? 'Tables' : row.room === 'small' ? 'Small' : (row.category === 'free' ? 'Free play' : 'Floor')) +
                     '</span>';
                 card.addEventListener('click', function () { openGameTable(row.id); });
                 grid.appendChild(card);
@@ -806,6 +829,7 @@
         nav.innerHTML = '';
         addTabBtn('home', 'Hot tables', activeMainTab === 'home');
         addTabBtn('all-games', 'Floor', activeMainTab === 'all-games');
+        addTabBtn('tables', 'Tables', activeMainTab === 'tables');
         addTabBtn('slots', 'Slots', activeMainTab === 'slots');
         addTabBtn('small-games', 'Small games', activeMainTab === 'small-games');
         addTabBtn('free-play', 'Free play', activeMainTab === 'free-play');
@@ -815,6 +839,7 @@
             var cards = grid.querySelectorAll('.casino-card[data-casino-game]');
             var strips = {
                 floor: { panel: $('casino-tab-all-games'), hostId: 'casino-game-strip-floor', label: 'Floor table frames' },
+                tables: { panel: $('casino-tab-tables'), hostId: 'casino-game-strip-tables', label: 'Tables room frames' },
                 slots: { panel: $('casino-tab-slots'), hostId: 'casino-game-strip-slots', label: 'Slots room frames' },
                 small: { panel: $('casino-tab-small-games'), hostId: 'casino-game-strip-small', label: 'Small game frames' },
             };
@@ -823,9 +848,11 @@
                 hint.className = 'casino-game-strip-hint';
                 hint.textContent = room === 'slots'
                     ? 'Slots room — swipe cabinets sideways.'
-                    : (room === 'small'
-                        ? 'Small games room — one quick game per frame.'
-                        : 'Floor tables — swipe sideways, one frame each.');
+                    : (room === 'tables'
+                        ? 'Tables room — blackjack, baccarat, video poker, roulette.'
+                        : (room === 'small'
+                            ? 'Small games room — one quick game per frame.'
+                            : 'Floor tables — swipe sideways, one frame each.'));
                 var strip = document.createElement('div');
                 strip.id = strips[room].hostId;
                 strip.className = 'casino-game-strip';
@@ -840,7 +867,7 @@
                 var room = card.getAttribute('data-casino-room') || roomForGame(gameId, card);
                 catalog.push({ id: gameId, label: label, category: category, room: room });
                 var frame = document.createElement('div');
-                frame.className = 'casino-game-frame' + (room === 'slots' ? ' casino-game-frame--slots' : '');
+                frame.className = 'casino-game-frame' + (room === 'slots' || room === 'tables' ? ' casino-game-frame--slots' : '');
                 frame.id = 'casino-frame-' + gameId;
                 frame.setAttribute('data-casino-game', gameId);
                 frame.setAttribute('data-casino-room', room);
@@ -856,6 +883,14 @@
                     if (slotsHost) {
                         slotsHost.appendChild(meta.hint);
                         slotsHost.appendChild(meta.strip);
+                        return;
+                    }
+                }
+                if (room === 'tables') {
+                    var tablesHost = $('casino-tables-room-host');
+                    if (tablesHost) {
+                        tablesHost.appendChild(meta.hint);
+                        tablesHost.appendChild(meta.strip);
                         return;
                     }
                 }
@@ -987,6 +1022,26 @@
                 el.textContent = 'CRASH: rocket busted @ ' + Number(data.bust || 0).toFixed(2) +
                     '× before you cashed out — net ' + formatNet(data.net) + ' ' + currencyLabel(data.currency);
             }
+        } else if (data.game === 'blackjack') {
+            var bjHand = (details.player || data.player || []).join(' ');
+            var bjDealer = (details.dealer || data.dealer || []).join(' ');
+            el.textContent = (data.outcome || 'draw').toUpperCase() +
+                ': you ' + (bjHand || '?') + ' (' + (details.player_value != null ? details.player_value : data.player_value || '?') + ')' +
+                ' vs dealer ' + (bjDealer || '?') +
+                (details.dealer_value != null || data.dealer_value != null ? ' (' + (details.dealer_value != null ? details.dealer_value : data.dealer_value) + ')' : '') +
+                ' — net ' + formatNet(data.net) + ' ' + currencyLabel(data.currency);
+        } else if (data.game === 'baccarat') {
+            el.textContent = (data.outcome || 'draw').toUpperCase() +
+                ': bet ' + (details.side || details.choice || '?') +
+                ' · player ' + (details.player_value != null ? details.player_value : '?') +
+                ' vs banker ' + (details.banker_value != null ? details.banker_value : '?') +
+                (details.winner ? ' · winner ' + details.winner : '') +
+                ' — net ' + formatNet(data.net) + ' ' + currencyLabel(data.currency);
+        } else if (data.game === 'video_poker' || data.game === 'video-poker') {
+            el.textContent = (data.outcome || 'draw').toUpperCase() +
+                ': ' + (details.hand_name || details.hand || details.rank || 'hand') +
+                ' ' + ((details.cards || details.hand_cards || []).join(' ') || '') +
+                ' — net ' + formatNet(data.net) + ' ' + currencyLabel(data.currency);
         } else if (data.game && String(data.game).indexOf('slot_') === 0) {
             var det = data.details || {};
             var reelsTxt = (det.reels || []).map(function (s) {
@@ -1037,10 +1092,75 @@
             /* keep stake hint aligned when funding USD */
         } else if (next === 'mn2' && realMoneyEnabled) {
             /* MN2 buy-in credits USD; stake tip stays optional */
+        } else if (next === 'withdraw') {
+            refreshWithdrawPanel();
         } else if (next === 'coins') {
             setActiveCurrency('coins');
         }
         applyCurrencyUi();
+    }
+
+    async function refreshWithdrawPanel() {
+        var note = $('casino-withdraw-note');
+        var status = $('casino-withdraw-status');
+        var submit = $('casino-withdraw-submit');
+        var data = await api('/api/casino/withdraw/config?user_id=' + encodeURIComponent(userId));
+        if (!data || !data.success) {
+            if (note) note.textContent = 'Withdraw unavailable.';
+            if (submit) submit.disabled = true;
+            return;
+        }
+        if (!data.enabled) {
+            if (note) {
+                note.textContent = 'Withdraw is disabled by ops (real_money.withdraw_enabled). Winnings stay in your casino USD balance until enabled.';
+            }
+            if (submit) submit.disabled = true;
+            if (status) status.textContent = 'Balance $' + Number(data.fiat_balance || 0).toFixed(2);
+            return;
+        }
+        if (note) {
+            note.textContent = 'Min $' + Number(data.min_usd || 5).toFixed(2) +
+                ' · max $' + Number(data.max_usd || 500).toFixed(2) +
+                ' · daily remaining $' + Number(data.daily_remaining_usd || 0).toFixed(2) +
+                '. Winnings leave via PayPal.';
+        }
+        if (submit) submit.disabled = false;
+        if (status) status.textContent = 'Available $' + Number(data.fiat_balance || 0).toFixed(2);
+        var amt = $('casino-withdraw-amount');
+        if (amt && data.min_usd) amt.min = data.min_usd;
+    }
+
+    async function submitWithdraw() {
+        var amount = parseFloat(($('casino-withdraw-amount') || {}).value || 0);
+        var email = (($('casino-withdraw-email') || {}).value || '').trim();
+        var status = $('casino-withdraw-status');
+        var body = {
+            user_id: userId,
+            amount_usd: amount,
+            paypal_email: email,
+            idempotency_key: 'wd-' + userId + '-' + amount.toFixed(2) + '-' + Date.now()
+        };
+        if (securityTokenValid()) body.verification_token = securityToken;
+        var data = await api('/api/casino/withdraw', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (data.code === 'PASSWORD_VERIFICATION_REQUIRED' || data.code === 'SECURITY_VERIFICATION_REQUIRED') {
+            var secBar = $('casino-security-bar');
+            if (secBar) secBar.classList.remove('hidden');
+            alert(data.error || 'Verify your password before withdrawing.');
+            return;
+        }
+        if (!data.success) {
+            if (status) status.textContent = data.error || 'Withdraw failed';
+            alert(data.error || 'Withdraw failed');
+            return;
+        }
+        showToast('Withdraw sent: $' + Number(data.amount_usd || amount).toFixed(2));
+        if (status) status.textContent = 'Sent $' + Number(data.amount_usd || 0).toFixed(2) + ' — balance $' + Number(data.fiat_balance || 0).toFixed(2);
+        await refreshBalance();
+        await refreshWithdrawPanel();
     }
 
     async function refreshDepositPacks() {
@@ -1151,6 +1271,7 @@
         setFundRail('paypal');
         await refreshBalance();
         await refreshMn2BuyinPacks();
+        afterFundSuccess('usd');
     }
 
     async function startPayPalDeposit(packId) {
@@ -1203,6 +1324,9 @@
         });
         if (data.success) {
             showToast('PayPal deposit complete! USD balance: $' + Number(data.fiat_balance || 0).toFixed(2));
+            if (data.warning || data.bonus_ok === false) {
+                showToast(data.warning || 'Deposit credited; pack bonus may have failed');
+            }
             trackMetaStandard('Purchase', {
                 value: Number(data.amount_usd || data.credited_usd || 0) || undefined,
                 currency: 'USD',
@@ -1213,10 +1337,32 @@
                 sessionStorage.removeItem('casino_paypal_order');
                 sessionStorage.removeItem('casino_paypal_pack');
             } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'catch' }); }}
+            afterFundSuccess('usd');
         } else {
             alert(data.error || 'PayPal capture failed');
         }
         window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    function afterFundSuccess(currency) {
+        try {
+            setActiveCurrency(currency || 'usd');
+            var lastGame = '';
+            try { lastGame = localStorage.getItem('casino_last_game') || ''; } catch (e) { /* optional */ }
+            if (lastGame && document.getElementById('casino-frame-' + lastGame)) {
+                openGameTable(lastGame);
+                return;
+            }
+            switchMainTab('home');
+            try {
+                var home = document.getElementById('casino-tab-home');
+                if (home) home.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (e) { /* optional */ }
+        } catch (e) {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'afterFundSuccess' });
+            }
+        }
     }
 
     async function refreshBalance() {
@@ -3223,13 +3369,52 @@
         return pos;
     }
 
-    function renderSlotReels(containerId, reels, symbolDisplay, winPositions, nearMissPositions, scatterPos) {
+    function reelSymbolPool(meta, symbolDisplay, strips, reelIndex) {
+        var pool = [];
+        if (strips && strips[reelIndex] && strips[reelIndex].length) {
+            pool = strips[reelIndex].slice();
+        } else if (meta && meta.strips && meta.strips[reelIndex] && meta.strips[reelIndex].length) {
+            pool = meta.strips[reelIndex].slice();
+        } else {
+            var keys = Object.keys(symbolDisplay || {});
+            pool = keys.length ? keys : ['7', 'bar', 'cherry', 'bell', 'lemon'];
+        }
+        return pool;
+    }
+
+    function buildReelStrip(symbols, symbolDisplay, finalSym, scrollLen) {
+        var strip = document.createElement('div');
+        strip.className = 'casino-slot-reel-strip';
+        var len = Math.max(12, scrollLen || 16);
+        var i;
+        for (i = 0; i < len; i++) {
+            var cell = document.createElement('span');
+            cell.className = 'casino-slot-reel-cell';
+            var sym = symbols[i % symbols.length];
+            cell.textContent = displaySymbol(sym, symbolDisplay);
+            cell.setAttribute('data-sym', sym);
+            strip.appendChild(cell);
+        }
+        var finalCell = document.createElement('span');
+        finalCell.className = 'casino-slot-reel-cell is-final';
+        finalCell.textContent = finalSym === '?' ? '❓' : displaySymbol(finalSym, symbolDisplay);
+        finalCell.setAttribute('data-sym', finalSym || '?');
+        strip.appendChild(finalCell);
+        return strip;
+    }
+
+    function renderSlotReels(containerId, reels, symbolDisplay, winPositions, nearMissPositions, scatterPos, opts) {
         const el = $(containerId);
         if (!el) return;
+        opts = opts || {};
         var wins = winPositions || [];
         var near = nearMissPositions || [];
         var scat = scatterPos || [];
         var count = (reels && reels.length) ? reels.length : 3;
+        var machineEl = el.closest('.casino-slot-machine');
+        var meta = opts.meta || (machineEl ? getSlotMeta(machineEl.getAttribute('data-slot-id')) : {});
+        var strips = opts.strips || meta.strips || null;
+        var multPositions = opts.multPositions || [];
         el.classList.remove('reels-3', 'reels-4', 'reels-5');
         el.classList.add('reels-' + Math.min(5, Math.max(3, count)));
         el.innerHTML = '';
@@ -3239,13 +3424,26 @@
             if (wins.indexOf(idx) >= 0) reel.classList.add('win');
             if (near.indexOf(idx) >= 0) reel.classList.add('near-miss');
             if (scat.indexOf(idx) >= 0) reel.classList.add('scatter-hit');
-            const track = document.createElement('div');
-            track.className = 'casino-slot-reel-track';
-            const inner = document.createElement('span');
-            inner.className = 'casino-slot-reel-symbol';
-            inner.textContent = sym === '?' ? '❓' : displaySymbol(sym, symbolDisplay);
-            track.appendChild(inner);
-            reel.appendChild(track);
+            var pool = reelSymbolPool(meta, symbolDisplay, strips, idx);
+            var strip = buildReelStrip(pool, symbolDisplay, sym, 14);
+            // Park strip so final cell is centered in the window
+            var cellH = 4.4;
+            try {
+                var cs = getComputedStyle(reel);
+                var raw = cs.getPropertyValue('--reel-cell') || '4.4rem';
+                cellH = parseFloat(raw) || 4.4;
+            } catch (e) { /* keep default */ }
+            var cells = strip.children.length;
+            strip.style.transform = 'translate3d(0, ' + (-(cells - 1) * cellH) + 'rem, 0)';
+            reel.appendChild(strip);
+            multPositions.forEach(function (mp) {
+                if (mp && Number(mp.reel) === idx && Number(mp.value) > 1) {
+                    var badge = document.createElement('span');
+                    badge.className = 'casino-slot-mult-badge';
+                    badge.textContent = Number(mp.value) + '×';
+                    reel.appendChild(badge);
+                }
+            });
             el.appendChild(reel);
         });
     }
@@ -3323,29 +3521,52 @@
         details = details || {};
         var winPositions = details.win_positions || [];
         var nearMiss = details.near_miss ? computeNearMissPositions(finalReels) : [];
-        var scatPos = details.scatter_bonus ? scatterPositions(finalReels, details.scatter_symbol) : [];
+        var scatPos = (details.scatter_bonus || details.scatter_count)
+            ? scatterPositions(finalReels, details.scatter_symbol)
+            : [];
         var machineEl = el.closest('.casino-slot-machine');
+        var meta = machineEl ? getSlotMeta(machineEl.getAttribute('data-slot-id')) : {};
+        var strips = details.strips || meta.strips || null;
+        var multPositions = details.mult_positions || [];
+        var renderOpts = { meta: meta, strips: strips, multPositions: multPositions };
 
         if (prefersReducedMotion()) {
-            renderSlotReels(containerId, finalReels, symbolDisplay, winPositions, nearMiss, scatPos);
+            renderSlotReels(containerId, finalReels, symbolDisplay, winPositions, nearMiss, scatPos, renderOpts);
             if (winPositions.length) flashWinLine(machineEl);
             return;
         }
 
-        const pool = Object.values(symbolDisplay || {});
-        const flicker = pool.length ? pool : SLOT_FLICKER_DEFAULT;
         const reelCount = (finalReels || []).length || 3;
-        renderSlotReels(containerId, Array(reelCount).fill('?'), symbolDisplay, [], [], []);
+        renderSlotReels(containerId, Array(reelCount).fill('?'), symbolDisplay, [], [], [], {
+            meta: meta,
+            strips: strips,
+        });
         const cols = el.querySelectorAll('.casino-slot-reel');
         if (!cols.length) return;
 
         if (machineEl) machineEl.classList.add('is-spinning');
         var baseDuration = 900 + reelCount * 80;
         var stagger = 280;
-        var stopped = {};
-        var lastTick = 0;
-        var startTime = performance.now();
+        var cellH = 4.4;
+        try {
+            var rawCell = getComputedStyle(cols[0]).getPropertyValue('--reel-cell') || '4.4rem';
+            cellH = parseFloat(rawCell) || 4.4;
+        } catch (e2) { /* default */ }
+
+        cols.forEach(function (col, idx) {
+            col.classList.add('spinning');
+            var strip = col.querySelector('.casino-slot-reel-strip');
+            if (!strip) return;
+            var pool = reelSymbolPool(meta, symbolDisplay, strips, idx);
+            // Rebuild a longer scrolling strip ending on the final symbol
+            var longStrip = buildReelStrip(pool, symbolDisplay, finalReels[idx], 22 + idx * 2);
+            longStrip.classList.add('is-scrolling');
+            col.replaceChild(longStrip, strip);
+        });
+
         var spinSoundAt = 0;
+        var startTime = performance.now();
+        var stopped = {};
 
         await new Promise(function (resolve) {
             function frame(now) {
@@ -3353,17 +3574,21 @@
                 var allDone = true;
                 cols.forEach(function (col, idx) {
                     var stopAt = baseDuration + idx * stagger;
-                    if (stopped[idx]) {
-                        return;
-                    }
+                    if (stopped[idx]) return;
                     allDone = false;
+                    if (now - spinSoundAt > 95 && idx === 0) {
+                        playSound('spin');
+                        spinSoundAt = now;
+                    }
                     if (elapsed >= stopAt) {
                         stopped[idx] = true;
                         col.classList.remove('spinning');
                         col.classList.add('stopping');
-                        var symEl = col.querySelector('.casino-slot-reel-symbol');
-                        if (symEl) {
-                            symEl.textContent = displaySymbol(finalReels[idx], symbolDisplay);
+                        var stripEl = col.querySelector('.casino-slot-reel-strip');
+                        if (stripEl) {
+                            stripEl.classList.remove('is-scrolling');
+                            var n = stripEl.children.length;
+                            stripEl.style.transform = 'translate3d(0, ' + (-(n - 1) * cellH) + 'rem, 0)';
                         }
                         playSound('stop');
                         setTimeout(function (c) {
@@ -3371,31 +3596,16 @@
                             c.classList.add('landed');
                             setTimeout(function (cc) { cc.classList.remove('landed'); }, 320);
                         }, 280, col);
-                        return;
                     }
-                    col.classList.add('spinning');
-                    var tick = Math.floor(elapsed / 55);
-                    if (tick !== lastTick && idx === 0) {
-                        lastTick = tick;
-                        if (now - spinSoundAt > 95) {
-                            playSound('spin');
-                            spinSoundAt = now;
-                        }
-                    }
-                    var symEl = col.querySelector('.casino-slot-reel-symbol');
-                    if (symEl) symEl.textContent = flicker[(tick + idx * 3) % flicker.length];
                 });
-                if (allDone) {
-                    resolve();
-                } else {
-                    requestAnimationFrame(frame);
-                }
+                if (allDone) resolve();
+                else requestAnimationFrame(frame);
             }
             requestAnimationFrame(frame);
         });
 
         if (machineEl) machineEl.classList.remove('is-spinning');
-        renderSlotReels(containerId, finalReels, symbolDisplay, winPositions, nearMiss, scatPos);
+        renderSlotReels(containerId, finalReels, symbolDisplay, winPositions, nearMiss, scatPos, renderOpts);
 
         if (winPositions.length) {
             flashWinLine(machineEl);
@@ -3413,12 +3623,20 @@
 
     function celebrateSlotOutcome(data, slotId) {
         if (!data || !data.success) return;
-        var dom = slotDomId(slotId);
         var machineEl = document.querySelector('.casino-slot-machine[data-slot-id="' + slotId + '"]');
         var det = data.details || {};
         var bet = Number(data.bet || 0);
         var payout = Number(data.payout || 0);
         var multiple = bet > 0 ? payout / bet : Number(det.multiplier || 0);
+
+        if (machineEl) {
+            machineEl.classList.remove('is-win', 'is-bonus');
+            if (data.bonus_round || det.bonus_round) machineEl.classList.add('is-bonus');
+            else if (data.outcome === 'win') {
+                machineEl.classList.add('is-win');
+                setTimeout(function () { machineEl.classList.remove('is-win'); }, 1600);
+            }
+        }
 
         if (det.match === 'jackpot' || det.scatter_bonus) {
             playSound(det.match === 'jackpot' ? 'jackpot' : 'scatter');
@@ -3443,6 +3661,96 @@
         }
     }
 
+    function formatBonusPrize(prize) {
+        if (!prize) return '?';
+        var t = String(prize.type || '').toLowerCase();
+        if (t === 'credits') return (prize.mult || 1) + '× bet';
+        if (t === 'multiplier') return '×' + (prize.value || prize.mult || 2);
+        if (t === 'free_spins' || t === 'freespins') return '+' + (prize.spins || prize.value || 0) + ' FS';
+        return t || 'prize';
+    }
+
+    function runSlotBonusRound(slotId, bonusRound) {
+        return new Promise(function (resolve) {
+            var machineEl = document.querySelector('.casino-slot-machine[data-slot-id="' + slotId + '"]');
+            if (!machineEl || !bonusRound || !bonusRound.bonus_id) {
+                resolve(null);
+                return;
+            }
+            var modal = machineEl.querySelector('.casino-slot-bonus-modal');
+            if (!modal) {
+                resolve(null);
+                return;
+            }
+            var chestsEl = modal.querySelector('.casino-slot-bonus-chests');
+            var summaryEl = modal.querySelector('.casino-slot-bonus-summary');
+            var picksEl = modal.querySelector('.casino-slot-bonus-picks');
+            var chests = Number(bonusRound.chests || 5);
+            var picksLeft = Number(bonusRound.picks_remaining || bonusRound.picks_total || 3);
+            var bonusId = bonusRound.bonus_id;
+            machineEl.classList.add('is-bonus');
+            modal.classList.remove('hidden');
+            if (summaryEl) summaryEl.textContent = '';
+            if (picksEl) picksEl.textContent = picksLeft + ' pick' + (picksLeft === 1 ? '' : 's') + ' left';
+            chestsEl.innerHTML = '';
+            var busy = false;
+            var i;
+            for (i = 0; i < chests; i++) {
+                (function (idx) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'casino-slot-bonus-chest';
+                    btn.setAttribute('aria-label', 'Open chest ' + (idx + 1));
+                    btn.textContent = '🎁';
+                    btn.addEventListener('click', async function () {
+                        if (busy || btn.disabled || picksLeft <= 0) return;
+                        busy = true;
+                        btn.disabled = true;
+                        var res = await api('/api/casino/play/slot/bonus/pick', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(betPayload({
+                                bonus_id: bonusId,
+                                chest_index: idx,
+                            })),
+                        });
+                        if (!res.success) {
+                            btn.disabled = false;
+                            busy = false;
+                            if (summaryEl) summaryEl.textContent = res.error || 'Pick failed';
+                            return;
+                        }
+                        btn.classList.add('is-open');
+                        btn.textContent = formatBonusPrize(res.prize);
+                        picksLeft = Number(res.picks_remaining || 0);
+                        if (picksEl) picksEl.textContent = picksLeft + ' pick' + (picksLeft === 1 ? '' : 's') + ' left';
+                        if (res.settled) {
+                            var parts = [];
+                            if (Number(res.final_payout || 0) > 0) parts.push('+' + res.final_payout);
+                            if (Number(res.free_spins_granted || 0) > 0) parts.push('+' + res.free_spins_granted + ' free spins');
+                            if (summaryEl) {
+                                summaryEl.textContent = parts.length
+                                    ? ('Bonus complete: ' + parts.join(' · '))
+                                    : 'Bonus complete';
+                            }
+                            playSound('jackpot');
+                            spawnSlotParticles(machineEl, 'coins', 'big');
+                            refreshBalance();
+                            setTimeout(function () {
+                                modal.classList.add('hidden');
+                                machineEl.classList.remove('is-bonus');
+                                resolve(res);
+                            }, 1100);
+                            return;
+                        }
+                        busy = false;
+                    });
+                    chestsEl.appendChild(btn);
+                })(i);
+            }
+        });
+    }
+
     function winPositionsFromDetails(det) {
         return det.win_positions || [];
     }
@@ -3458,6 +3766,7 @@
         var reelN = slot.reels || 3;
         var reelCls = 'reels-' + Math.min(5, Math.max(3, reelN));
         return '<article class="casino-slot-machine" data-slot-id="' + sid + '" data-slot="' + sid + '"' + slotThemeStyle(slot) + '>' +
+            '<div class="casino-slot-bg" aria-hidden="true"></div>' +
             '<div class="casino-slot-machine-head">' +
             '<span class="casino-slot-icon">' + (slot.icon || '🎰') + '</span>' +
             '<div><h3>' + (slot.label || sid) + '</h3>' +
@@ -3466,13 +3775,26 @@
             (slot.rtp_estimate ? '<span class="casino-slot-rtp">RTP ~' + slot.rtp_estimate + '%</span>' : '') +
             (slot.has_wild ? '<span class="casino-slot-tag">WILD</span>' : '') +
             (slot.has_scatter ? '<span class="casino-slot-tag">SCATTER</span>' : '') +
+            (slot.has_free_spins ? '<span class="casino-slot-tag">FREE SPINS</span>' : '') +
+            (slot.has_mult ? '<span class="casino-slot-tag">MULT</span>' : '') +
+            (slot.has_bonus_game ? '<span class="casino-slot-tag">BONUS</span>' : '') +
+            (slot.platform === 'v2' || String(sid).indexOf('_v2') > 0 ? '<span class="casino-slot-tag">v2</span>' : '') +
+            (slot.payline_count > 1 ? '<span class="casino-slot-tag">' + slot.payline_count + ' LINES</span>' : '') +
             (slot.jackpot_symbol ? '<span class="casino-slot-tag jackpot">JACKPOT ' + (slot.jackpot_multiplier || '') + '×</span>' : '') +
             '</div></div></div>' +
+            '<div id="slot-fs-' + dom + '" class="casino-slot-fs-banner hidden" aria-live="polite"></div>' +
             '<div class="casino-slot-cabinet">' +
             '<div class="casino-slot-win-line" aria-hidden="true"></div>' +
             '<div id="slot-reels-' + dom + '" class="casino-slot-reels ' + reelCls + '"></div>' +
             '<div class="casino-slot-fx-layer" aria-hidden="true"></div>' +
             '</div>' +
+            '<div class="casino-slot-bonus-modal hidden" id="slot-bonus-' + dom + '" role="dialog" aria-modal="true" aria-label="Bonus pick">' +
+            '<div class="casino-slot-bonus-panel">' +
+            '<h4>Bonus Pick</h4>' +
+            '<p class="casino-slot-bonus-picks">Pick a chest</p>' +
+            '<div class="casino-slot-bonus-chests"></div>' +
+            '<div class="casino-slot-bonus-summary" aria-live="polite"></div>' +
+            '</div></div>' +
             '<div class="casino-controls">' +
             '<input id="slot-bet-' + dom + '" type="number" min="5" max="500" value="25" aria-label="' + (slot.label || sid) + ' bet">' +
             '<button type="button" class="casino-slot-spin-btn" data-slot-id="' + sid + '"><span class="casino-slot-spin-label">Spin</span></button>' +
@@ -3495,6 +3817,10 @@
                 symbol_display: g.symbol_display || {},
                 has_wild: !!(g.has_wild || (g.wild_symbols && g.wild_symbols.length)),
                 has_scatter: !!(g.has_scatter || g.scatter_symbol),
+                has_free_spins: !!(g.has_free_spins || g.free_spins),
+                has_bonus_game: !!(g.has_bonus_game || (g.bonus_game && g.bonus_game.enabled)),
+                has_mult: !!(g.has_mult || g.mult_symbols),
+                strips: g.strips || null,
                 scatter_symbol: g.scatter_symbol,
                 jackpot_symbol: g.jackpot_symbol,
                 jackpot_multiplier: g.jackpot_multiplier,
@@ -3589,8 +3915,49 @@
             if (!det.scatter_symbol && meta.scatter_symbol) det.scatter_symbol = meta.scatter_symbol;
             await animateSlotSpin(reelsId, det.reels || [], det.symbol_display || {}, det);
             celebrateSlotOutcome(data, slotId);
+            var reelEl2 = $(reelsId);
+            if (reelEl2 && (det.paylines_hit || []).length) {
+                reelEl2.classList.add('casino-slot-payline-flash');
+                setTimeout(function () { reelEl2.classList.remove('casino-slot-payline-flash'); }, 900);
+            }
+            var fsBanner = $('slot-fs-' + dom);
+            if (fsBanner) {
+                var rem = Number(data.free_spins_remaining || det.free_spins_remaining || 0);
+                var awarded = Number(data.free_spins_awarded || det.free_spins_awarded || 0);
+                var fsMult = Number(det.fs_multiplier || 1);
+                if (awarded > 0 || rem > 0 || data.free_spin) {
+                    fsBanner.classList.remove('hidden');
+                    var fsParts = [];
+                    if (fsMult > 1) fsParts.push('FS ' + fsMult + '×');
+                    if (awarded > 0) fsParts.push('+' + awarded);
+                    if (rem > 0) fsParts.push(rem + ' left');
+                    fsBanner.textContent = fsParts.join(' · ') || (rem + ' free spin' + (rem === 1 ? '' : 's') + ' left');
+                } else {
+                    fsBanner.classList.add('hidden');
+                    fsBanner.textContent = '';
+                }
+            }
+            if (btn && (data.free_spins_remaining > 0 || data.free_spin)) {
+                var label = btn.querySelector('.casino-slot-spin-label');
+                if (label) label.textContent = data.free_spins_remaining > 0 ? 'Free spin' : 'Spin';
+            } else if (btn) {
+                var label2 = btn.querySelector('.casino-slot-spin-label');
+                if (label2) label2.textContent = 'Spin';
+            }
+            var bonusRound = data.bonus_round || det.bonus_round;
+            if (bonusRound && bonusRound.bonus_id) {
+                if (btn) btn.disabled = true;
+                var bonusRes = await runSlotBonusRound(slotId, bonusRound);
+                if (bonusRes && Number(bonusRes.free_spins_granted || 0) > 0) {
+                    data.free_spins_remaining = Number(data.free_spins_remaining || 0) + Number(bonusRes.free_spins_granted || 0);
+                }
+                bonusRound = null;
+            }
         } else {
             spinPlaceholder(reelsId, meta.reels || 3);
+            if (data && data.code === 'BONUS_ACTIVE' && data.bonus_round) {
+                await runSlotBonusRound(slotId, data.bonus_round);
+            }
         }
         setResult($(resultId), data);
         showDoubleOffer(data);
@@ -3600,6 +3967,9 @@
             btn.classList.remove('spinning');
         }
         if (machineEl) machineEl.classList.remove('is-spinning');
+        if (data.success && Number(data.free_spins_remaining || 0) > 0) {
+            setTimeout(function () { playSlot(slotId); }, 650);
+        }
     }
 
     async function verifyCasinoSecurity() {
@@ -4853,6 +5223,15 @@
         var d = $('bj-deal'); if (d) d.disabled = active;
     }
 
+    function paintHandCards(hostId, cards, valueLabel) {
+        var host = $(hostId);
+        if (!host) return;
+        var cardsEl = host.querySelector('.casino-bj-cards') || host;
+        var text = (cards || []).join(' ');
+        if (valueLabel != null && valueLabel !== '') text += ' (' + valueLabel + ')';
+        cardsEl.textContent = text || '—';
+    }
+
     async function dealBlackjack() {
         var bet = parseFloat(($('bj-bet') || {}).value || 25);
         var data = await api('/api/casino/play/blackjack', {
@@ -4860,11 +5239,11 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(betPayload({ bet: bet })),
         });
-        if (!data.success) { $('bj-result') && ($('bj-result').textContent = data.error || 'Failed'); return; }
-        if (data.bet_id) { setResult($('bj-result'), data); await afterPlay(); return; }
+        if (!data.success) { setResult($('bj-result'), data); return; }
+        if (data.bet_id) { setResult($('bj-result'), Object.assign({}, data, { game: data.game || 'blackjack' })); await afterPlay(); return; }
         bj.roundId = data.round_id;
-        $('bj-player') && ($('bj-player').textContent = (data.player || []).join(' ') + ' (' + (data.player_value || '?') + ')');
-        $('bj-dealer') && ($('bj-dealer').textContent = 'Dealer: ' + (data.dealer_up || '?'));
+        paintHandCards('bj-player', data.player, data.player_value);
+        paintHandCards('bj-dealer', data.dealer_up ? [data.dealer_up] : (data.dealer || []), null);
         setBjControls(true);
         $('bj-result') && ($('bj-result').textContent = '');
     }
@@ -4876,11 +5255,11 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ user_id: userId, round_id: bj.roundId }),
         });
-        if (!data.success) { $('bj-result') && ($('bj-result').textContent = data.error || 'Failed'); return; }
-        if (data.player) $('bj-player') && ($('bj-player').textContent = data.player.join(' ') + (data.player_value != null ? ' (' + data.player_value + ')' : ''));
-        if (data.dealer) $('bj-dealer') && ($('bj-dealer').textContent = 'Dealer: ' + data.dealer.join(' ') + (data.dealer_value != null ? ' (' + data.dealer_value + ')' : ''));
+        if (!data.success) { setResult($('bj-result'), data); return; }
+        if (data.player) paintHandCards('bj-player', data.player, data.player_value);
+        if (data.dealer) paintHandCards('bj-dealer', data.dealer, data.dealer_value);
         if (data.bet_id || data.outcome) {
-            setResult($('bj-result'), data);
+            setResult($('bj-result'), Object.assign({}, data, { game: data.game || 'blackjack' }));
             bj.roundId = null; setBjControls(false);
             try { maybeCelebrate(data); } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'catch' }); } /* optional */ }
             await afterPlay();
@@ -4895,8 +5274,41 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(betPayload({ bet: bet, side: side })),
         });
-        setResult($('baccarat-result'), data);
+        var det = data.details || {};
+        var pCards = det.player_cards || det.player || [];
+        var bCards = det.banker_cards || det.banker || [];
+        var pEl = $('baccarat-player-cards');
+        var bEl = $('baccarat-banker-cards');
+        if (pEl) pEl.textContent = (Array.isArray(pCards) ? pCards.join(' ') : pCards) || '—';
+        if (bEl) bEl.textContent = (Array.isArray(bCards) ? bCards.join(' ') : bCards) || '—';
+        setResult($('baccarat-result'), Object.assign({}, data, { game: data.game || 'baccarat' }));
         if (data.success) { try { maybeCelebrate(data); } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'catch' }); } /* optional */ } await afterPlay(); }
+    }
+
+    function bindPostSettleActions() {
+        document.querySelectorAll('.casino-post-settle-btn').forEach(function (btn) {
+            if (btn.getAttribute('data-bound') === '1') return;
+            btn.setAttribute('data-bound', '1');
+            btn.addEventListener('click', function () {
+                var action = btn.getAttribute('data-post') || 'lobby';
+                var wrap = btn.closest('.casino-post-settle');
+                var game = (wrap && wrap.getAttribute('data-game')) || '';
+                if (action === 'lobby') {
+                    switchMainTab('home');
+                    return;
+                }
+                if (action === 'stake') {
+                    var bar = $('casino-currency-bar');
+                    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    return;
+                }
+                if (action === 'again') {
+                    if (game === 'blackjack') dealBlackjack();
+                    else if (game === 'baccarat') playBaccarat();
+                    else if (game === 'video-poker' && typeof dealVideoPoker === 'function') dealVideoPoker();
+                }
+            });
+        });
     }
 
     function renderVpHold(hand) {
@@ -5237,6 +5649,8 @@
                 setFundRail(btn.getAttribute('data-fund-rail') || 'paypal');
             });
         });
+        bindClick('casino-withdraw-submit', submitWithdraw);
+        bindPostSettleActions();
         setFundRail('paypal');
         bindChange('rps-dist-lane', refreshDistribution);
         bindChange('rps-dist-context', refreshDistribution);

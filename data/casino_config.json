@@ -27,7 +27,7 @@
             "accent": "#ff00aa",
             "glow_color": "rgba(0, 255, 213, 0.45)"
           },
-          "slot_fruit": {
+          "slot_ocean": {
             "label_suffix": " Tropic",
             "icon": "🍹",
             "theme_color": "#ffb347",
@@ -93,14 +93,14 @@
         "starts_at": "2026-04-01",
         "ends_at": "2026-12-31",
         "overlays": {
-          "slot_crypto": {
+          "slot_cyberpunk": {
             "label_suffix": " Halving",
             "icon": "⛏️",
             "theme_color": "#f7931a",
             "accent": "#ffd700",
             "glow_color": "rgba(247, 147, 26, 0.5)"
           },
-          "slot_mn2": {
+          "slot_classic_v2": {
             "label_suffix": " Genesis",
             "icon": "🪙",
             "theme_color": "#ffd700",
@@ -115,10 +115,34 @@
     "enabled": true,
     "max_bets_tracked": 10,
     "milestones": [
-      {"bets": 1, "referrer_coins": 25, "invitee_coins": 10, "badge": "🌱", "label": "First bet"},
-      {"bets": 3, "referrer_coins": 50, "invitee_coins": 15, "badge": "🎯", "label": "Warming up"},
-      {"bets": 5, "referrer_coins": 100, "invitee_coins": 25, "badge": "🔥", "label": "Regular"},
-      {"bets": 10, "referrer_coins": 250, "invitee_coins": 50, "badge": "👑", "label": "Dedicated"}
+      {
+        "bets": 1,
+        "referrer_coins": 25,
+        "invitee_coins": 10,
+        "badge": "🌱",
+        "label": "First bet"
+      },
+      {
+        "bets": 3,
+        "referrer_coins": 50,
+        "invitee_coins": 15,
+        "badge": "🎯",
+        "label": "Warming up"
+      },
+      {
+        "bets": 5,
+        "referrer_coins": 100,
+        "invitee_coins": 25,
+        "badge": "🔥",
+        "label": "Regular"
+      },
+      {
+        "bets": 10,
+        "referrer_coins": 250,
+        "invitee_coins": 50,
+        "badge": "👑",
+        "label": "Dedicated"
+      }
     ],
     "note": "Free coin party rewards only — no RTP or house-edge changes."
   },
@@ -131,13 +155,42 @@
     "daily_share_coins": 20,
     "max_daily_share_claims": 1,
     "party_levels": [
-      {"invites": 1, "label": "Spark", "badge": "✨", "bonus_coins": 30},
-      {"invites": 3, "label": "Crew", "badge": "🎉", "bonus_coins": 80},
-      {"invites": 5, "label": "Hype", "badge": "🚀", "bonus_coins": 150},
-      {"invites": 10, "label": "Legend", "badge": "👑", "bonus_coins": 400},
-      {"invites": 25, "label": "Mythic Host", "badge": "🌌", "bonus_coins": 1200}
+      {
+        "invites": 1,
+        "label": "Spark",
+        "badge": "✨",
+        "bonus_coins": 30
+      },
+      {
+        "invites": 3,
+        "label": "Crew",
+        "badge": "🎉",
+        "bonus_coins": 80
+      },
+      {
+        "invites": 5,
+        "label": "Hype",
+        "badge": "🚀",
+        "bonus_coins": 150
+      },
+      {
+        "invites": 10,
+        "label": "Legend",
+        "badge": "👑",
+        "bonus_coins": 400
+      },
+      {
+        "invites": 25,
+        "label": "Mythic Host",
+        "badge": "🌌",
+        "bonus_coins": 1200
+      }
     ],
-    "weekly_prizes_coins": [300, 150, 75],
+    "weekly_prizes_coins": [
+      300,
+      150,
+      75
+    ],
     "fun_copy": [
       "Drop your link. Friends land free practice coins.",
       "No wallets needed to start — coins first, fun forever.",
@@ -150,23 +203,47 @@
     "title": "VIP Lounge",
     "subtitle": "Cosmetic perks and daily wheel — house edge unchanged.",
     "frame_previews": [
-      {"id": "frame_gold", "label": "Gold Frame", "icon": "🥇", "preview_color": "#ffd700"},
-      {"id": "frame_platinum", "label": "Platinum Frame", "icon": "💎", "preview_color": "#e5e4e2"},
-      {"id": "frame_neon", "label": "Neon Pulse", "icon": "✨", "preview_color": "#00ffd5"},
-      {"id": "frame_legend", "label": "House Legend", "icon": "👑", "preview_color": "#c084fc"}
+      {
+        "id": "frame_gold",
+        "label": "Gold Frame",
+        "icon": "🥇",
+        "preview_color": "#ffd700"
+      },
+      {
+        "id": "frame_platinum",
+        "label": "Platinum Frame",
+        "icon": "💎",
+        "preview_color": "#e5e4e2"
+      },
+      {
+        "id": "frame_neon",
+        "label": "Neon Pulse",
+        "icon": "✨",
+        "preview_color": "#00ffd5"
+      },
+      {
+        "id": "frame_legend",
+        "label": "House Legend",
+        "icon": "👑",
+        "preview_color": "#c084fc"
+      }
     ],
     "daily_wheel_href": "/casino/?tab=home#casino-daily-wheel",
     "shop_frames_href": "/casino/?tab=compete"
   },
   "featured_games": [
     {
-      "id": "dice",
-      "label": "Lucky dice",
-      "icon": "🎲",
-      "tag": "Hot",
-      "blurb": "Pick a face — quick stakes, high house edge.",
-      "rails": ["usd", "mn2", "coins"],
-      "edge_hint": "~33% edge"
+      "id": "blackjack",
+      "label": "Blackjack",
+      "icon": "🃏",
+      "tag": "Table",
+      "blurb": "Beat the dealer to 21 — hit, stand, or double.",
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
+      "edge_hint": "~0.5% edge"
     },
     {
       "id": "keno",
@@ -174,7 +251,11 @@
       "icon": "🔢",
       "tag": "Quick",
       "blurb": "Spot picks with published ~94% RTP.",
-      "rails": ["usd", "mn2", "coins"],
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
       "edge_hint": "~6% edge"
     },
     {
@@ -183,7 +264,11 @@
       "icon": "🎰",
       "tag": "Jackpots",
       "blurb": "Themed machines — lead with Mega 777.",
-      "rails": ["usd", "mn2", "coins"],
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
       "edge_hint": "Jackpot rail"
     },
     {
@@ -192,7 +277,11 @@
       "icon": "🪙",
       "tag": "Classic",
       "blurb": "Heads or tails — instant 1.9× payout.",
-      "rails": ["usd", "mn2", "coins"],
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
       "edge_hint": "~5% edge"
     },
     {
@@ -201,7 +290,11 @@
       "icon": "🚀",
       "tag": "Live",
       "blurb": "Ride the multiplier — cash out before the bust.",
-      "rails": ["usd", "mn2", "coins"],
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
       "edge_hint": "3% edge"
     },
     {
@@ -210,7 +303,11 @@
       "icon": "🎯",
       "tag": "Table",
       "blurb": "Familiar wheel — stake USD or MN2.",
-      "rails": ["usd", "mn2", "coins"],
+      "rails": [
+        "usd",
+        "mn2",
+        "coins"
+      ],
       "edge_hint": "~2.7% edge"
     }
   ],
@@ -318,7 +415,16 @@
     "og_image": "/static/img/casino/banner-masternoder2-casino.png",
     "pixel_id_env": "META_PIXEL_ID",
     "pixel_id": "",
-    "events": ["PageView", "ViewContent", "CompleteRegistration", "Lead", "Purchase", "CasinoBigWin", "CasinoPlay", "CasinoInviteParty"]
+    "events": [
+      "PageView",
+      "ViewContent",
+      "CompleteRegistration",
+      "Lead",
+      "Purchase",
+      "CasinoBigWin",
+      "CasinoPlay",
+      "CasinoInviteParty"
+    ]
   },
   "marketing": {
     "banner_svg": "/static/img/casino/banner-masternoder2-casino.svg",
@@ -431,16 +537,50 @@
     "paypal_currency": "USD",
     "disclaimer_coins": "Virtual coins only — cosmetic play. Switch to MN2 or USD for real stakes.",
     "disclaimer_mn2": "MN2 bets debit your on-chain wallet balance (mn2_balance). Virtual coin bets stay separate.",
-    "disclaimer_paypal": "USD bets use your PayPal-funded casino balance. Deposit via PayPal, then stake in USD. Winnings stay in USD balance.",
+    "disclaimer_paypal": "USD bets use your PayPal-funded casino balance. Deposit via PayPal, then stake in USD. Withdraw winnings back to PayPal when enabled.",
+    "withdraw_enabled": false,
+    "withdraw_min_usd": 5.0,
+    "withdraw_max_usd": 500.0,
+    "withdraw_daily_cap_usd": 1000.0,
     "paypal_deposit_packs": [
-      {"id": "casino_usd_5", "label": "$5 play balance", "amount_usd": 5.0},
-      {"id": "casino_usd_10", "label": "$10 play balance", "amount_usd": 10.0},
-      {"id": "casino_usd_25", "label": "$25 play balance", "amount_usd": 25.0}
+      {
+        "id": "casino_usd_5",
+        "label": "$5 play balance",
+        "amount_usd": 5.0
+      },
+      {
+        "id": "casino_usd_10",
+        "label": "$10 play balance",
+        "amount_usd": 10.0
+      },
+      {
+        "id": "casino_usd_25",
+        "label": "$25 play balance",
+        "amount_usd": 25.0
+      }
     ],
     "mn2_buyin_packs": [
-      {"id": "casino_mn2_starter", "label": "MN2 starter bankroll", "price_mn2": 25, "casino_usd_credit": 8, "tag": "B6"},
-      {"id": "casino_mn2_grinder", "label": "MN2 grinder pack", "price_mn2": 75, "casino_usd_credit": 25, "tag": "B6"},
-      {"id": "casino_mn2_highroller", "label": "MN2 high-roller pack", "price_mn2": 200, "casino_usd_credit": 70, "tag": "B6"}
+      {
+        "id": "casino_mn2_starter",
+        "label": "MN2 starter bankroll",
+        "price_mn2": 25,
+        "casino_usd_credit": 8,
+        "tag": "B6"
+      },
+      {
+        "id": "casino_mn2_grinder",
+        "label": "MN2 grinder pack",
+        "price_mn2": 75,
+        "casino_usd_credit": 25,
+        "tag": "B6"
+      },
+      {
+        "id": "casino_mn2_highroller",
+        "label": "MN2 high-roller pack",
+        "price_mn2": 200,
+        "casino_usd_credit": 70,
+        "tag": "B6"
+      }
     ]
   },
   "games": {
@@ -2696,6 +2836,1083 @@
           "star": 1.5
         }
       }
+    },
+    "slot_classic_v2": {
+      "label": "Classic Reels v2",
+      "icon": "🎰",
+      "theme_color": "#ffd700",
+      "accent": "#c41e3a",
+      "glow_color": "rgba(255, 215, 0, 0.55)",
+      "volatility": "medium",
+      "rtp_estimate": 96.0,
+      "version": "2",
+      "math_id": "classic-v2-strips",
+      "math_mode": "strips",
+      "reels": 3,
+      "rows": 1,
+      "symbols": [
+        "7",
+        "bar",
+        "cherry",
+        "bell",
+        "lemon",
+        "wild",
+        "scatter",
+        "2x",
+        "3x",
+        "5x"
+      ],
+      "symbol_display": {
+        "7": "7️⃣",
+        "bar": "🎰",
+        "cherry": "🍒",
+        "bell": "🔔",
+        "lemon": "🍋",
+        "wild": "⭐",
+        "scatter": "🎁",
+        "2x": "2️⃣",
+        "3x": "3️⃣",
+        "5x": "5️⃣",
+        "10x": "🔟"
+      },
+      "wild_symbols": [
+        "wild"
+      ],
+      "scatter_symbol": "scatter",
+      "strips": [
+        [
+          "lemon",
+          "cherry",
+          "bar",
+          "lemon",
+          "2x",
+          "bell",
+          "cherry",
+          "wild",
+          "lemon",
+          "bar",
+          "scatter",
+          "cherry",
+          "bell",
+          "lemon",
+          "7"
+        ],
+        [
+          "cherry",
+          "lemon",
+          "bell",
+          "bar",
+          "cherry",
+          "3x",
+          "lemon",
+          "wild",
+          "bell",
+          "cherry",
+          "scatter",
+          "bar",
+          "lemon",
+          "7",
+          "cherry"
+        ],
+        [
+          "bar",
+          "lemon",
+          "cherry",
+          "bell",
+          "lemon",
+          "7",
+          "2x",
+          "wild",
+          "bar",
+          "lemon",
+          "scatter",
+          "bell",
+          "cherry",
+          "7",
+          "lemon"
+        ]
+      ],
+      "free_spins": {
+        "scatter_min": 3,
+        "default_spins": 8,
+        "spins_by_count": {
+          "3": 8,
+          "4": 12,
+          "5": 15
+        },
+        "progressive_multiplier": true,
+        "progressive_cap": 10
+      },
+      "paytable": {
+        "default_three": 5.0,
+        "default_two": 1.3,
+        "three": {
+          "7": 12.0,
+          "bar": 8.0,
+          "cherry": 5.0,
+          "bell": 4.0,
+          "lemon": 3.0
+        },
+        "two": {
+          "7": 2.5,
+          "bar": 1.8,
+          "cherry": 1.4
+        }
+      },
+      "mult_symbols": {
+        "2x": 2.0,
+        "3x": 3.0,
+        "5x": 5.0,
+        "10x": 10.0
+      },
+      "bonus_game": {
+        "enabled": true,
+        "bonus_symbol": "scatter",
+        "bonus_min": 3,
+        "chests": 5,
+        "picks": 3,
+        "prize_table": [
+          {
+            "type": "credits",
+            "mult": 5,
+            "weight": 3
+          },
+          {
+            "type": "credits",
+            "mult": 10,
+            "weight": 2
+          },
+          {
+            "type": "multiplier",
+            "value": 2,
+            "weight": 2
+          },
+          {
+            "type": "free_spins",
+            "spins": 5,
+            "weight": 1
+          }
+        ]
+      }
+    },
+    "slot_diamond_v2": {
+      "label": "Diamond Rush v2",
+      "icon": "💎",
+      "theme_color": "#22d3ee",
+      "accent": "#a855f7",
+      "glow_color": "rgba(34, 211, 238, 0.5)",
+      "volatility": "high",
+      "rtp_estimate": 95.2,
+      "version": "2",
+      "math_id": "diamond-v2-strips",
+      "math_mode": "strips",
+      "reels": 5,
+      "rows": 3,
+      "symbols": [
+        "diamond",
+        "7",
+        "star",
+        "gem",
+        "coin",
+        "wild",
+        "scatter",
+        "2x",
+        "3x",
+        "5x"
+      ],
+      "symbol_display": {
+        "diamond": "💎",
+        "7": "7️⃣",
+        "star": "⭐",
+        "gem": "💠",
+        "coin": "🪙",
+        "wild": "🃏",
+        "scatter": "✨",
+        "2x": "2️⃣",
+        "3x": "3️⃣",
+        "5x": "5️⃣",
+        "10x": "🔟"
+      },
+      "wild_symbols": [
+        "wild"
+      ],
+      "scatter_symbol": "scatter",
+      "paylines": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        [
+          0,
+          1,
+          2,
+          1,
+          0
+        ],
+        [
+          2,
+          1,
+          0,
+          1,
+          2
+        ]
+      ],
+      "strips": [
+        [
+          "coin",
+          "gem",
+          "star",
+          "coin",
+          "2x",
+          "7",
+          "gem",
+          "wild",
+          "coin",
+          "star",
+          "scatter",
+          "gem",
+          "7",
+          "coin",
+          "diamond",
+          "star",
+          "coin",
+          "gem",
+          "7",
+          "coin"
+        ],
+        [
+          "gem",
+          "coin",
+          "7",
+          "star",
+          "gem",
+          "3x",
+          "coin",
+          "wild",
+          "star",
+          "gem",
+          "scatter",
+          "7",
+          "coin",
+          "diamond",
+          "star",
+          "gem",
+          "coin",
+          "7",
+          "star",
+          "gem"
+        ],
+        [
+          "star",
+          "coin",
+          "gem",
+          "7",
+          "star",
+          "diamond",
+          "2x",
+          "wild",
+          "gem",
+          "star",
+          "scatter",
+          "7",
+          "coin",
+          "diamond",
+          "gem",
+          "star",
+          "coin",
+          "7",
+          "gem",
+          "star"
+        ],
+        [
+          "coin",
+          "star",
+          "gem",
+          "coin",
+          "5x",
+          "diamond",
+          "star",
+          "wild",
+          "gem",
+          "coin",
+          "scatter",
+          "7",
+          "star",
+          "diamond",
+          "gem",
+          "coin",
+          "7",
+          "star",
+          "gem",
+          "coin"
+        ],
+        [
+          "gem",
+          "star",
+          "coin",
+          "7",
+          "gem",
+          "2x",
+          "star",
+          "wild",
+          "coin",
+          "gem",
+          "scatter",
+          "7",
+          "star",
+          "diamond",
+          "coin",
+          "gem",
+          "7",
+          "star",
+          "coin",
+          "gem"
+        ]
+      ],
+      "free_spins": {
+        "scatter_min": 3,
+        "default_spins": 10,
+        "spins_by_count": {
+          "3": 10,
+          "4": 15,
+          "5": 20
+        },
+        "progressive_multiplier": true,
+        "progressive_cap": 10
+      },
+      "paytable": {
+        "three": {
+          "diamond": 8.0,
+          "7": 5.0,
+          "star": 3.0,
+          "gem": 2.5,
+          "coin": 1.5
+        },
+        "four": {
+          "diamond": 20.0,
+          "7": 12.0,
+          "star": 8.0,
+          "gem": 5.0,
+          "coin": 3.0
+        },
+        "five": {
+          "diamond": 50.0,
+          "7": 30.0,
+          "star": 18.0,
+          "gem": 12.0,
+          "coin": 8.0
+        }
+      },
+      "mult_symbols": {
+        "2x": 2.0,
+        "3x": 3.0,
+        "5x": 5.0,
+        "10x": 10.0
+      },
+      "bonus_game": {
+        "enabled": true,
+        "bonus_symbol": "scatter",
+        "bonus_min": 3,
+        "chests": 5,
+        "picks": 3,
+        "prize_table": [
+          {
+            "type": "credits",
+            "mult": 5,
+            "weight": 3
+          },
+          {
+            "type": "credits",
+            "mult": 10,
+            "weight": 2
+          },
+          {
+            "type": "multiplier",
+            "value": 2,
+            "weight": 2
+          },
+          {
+            "type": "free_spins",
+            "spins": 5,
+            "weight": 1
+          }
+        ]
+      }
+    },
+    "slot_mega_v2": {
+      "label": "Mega 777 v2",
+      "icon": "7️⃣",
+      "theme_color": "#ef4444",
+      "accent": "#fbbf24",
+      "glow_color": "rgba(239, 68, 68, 0.5)",
+      "volatility": "extreme",
+      "rtp_estimate": 94.5,
+      "version": "2",
+      "math_id": "mega-v2-strips",
+      "math_mode": "strips",
+      "reels": 5,
+      "rows": 3,
+      "symbols": [
+        "7",
+        "bar",
+        "bell",
+        "cherry",
+        "lemon",
+        "wild",
+        "scatter",
+        "2x",
+        "3x",
+        "5x"
+      ],
+      "symbol_display": {
+        "7": "7️⃣",
+        "bar": "🅱️",
+        "bell": "🔔",
+        "cherry": "🍒",
+        "lemon": "🍋",
+        "wild": "⭐",
+        "scatter": "💥",
+        "2x": "2️⃣",
+        "3x": "3️⃣",
+        "5x": "5️⃣",
+        "10x": "🔟"
+      },
+      "wild_symbols": [
+        "wild"
+      ],
+      "scatter_symbol": "scatter",
+      "jackpot_symbol": "7",
+      "jackpot_multiplier": 25.0,
+      "paylines": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          2,
+          2,
+          2,
+          2
+        ]
+      ],
+      "strips": [
+        [
+          "lemon",
+          "cherry",
+          "bell",
+          "bar",
+          "2x",
+          "7",
+          "cherry",
+          "wild",
+          "bell",
+          "bar",
+          "scatter",
+          "lemon",
+          "7",
+          "cherry",
+          "bell",
+          "bar",
+          "lemon",
+          "cherry",
+          "7",
+          "bell"
+        ],
+        [
+          "cherry",
+          "lemon",
+          "bar",
+          "bell",
+          "cherry",
+          "3x",
+          "lemon",
+          "wild",
+          "bar",
+          "bell",
+          "scatter",
+          "cherry",
+          "7",
+          "lemon",
+          "bar",
+          "bell",
+          "cherry",
+          "lemon",
+          "7",
+          "bar"
+        ],
+        [
+          "bell",
+          "bar",
+          "lemon",
+          "cherry",
+          "bell",
+          "7",
+          "2x",
+          "wild",
+          "lemon",
+          "cherry",
+          "scatter",
+          "bell",
+          "7",
+          "bar",
+          "lemon",
+          "cherry",
+          "bell",
+          "bar",
+          "7",
+          "lemon"
+        ],
+        [
+          "bar",
+          "bell",
+          "cherry",
+          "lemon",
+          "5x",
+          "7",
+          "bell",
+          "wild",
+          "cherry",
+          "lemon",
+          "scatter",
+          "bar",
+          "7",
+          "bell",
+          "cherry",
+          "lemon",
+          "bar",
+          "bell",
+          "7",
+          "cherry"
+        ],
+        [
+          "lemon",
+          "bar",
+          "bell",
+          "cherry",
+          "lemon",
+          "2x",
+          "bar",
+          "wild",
+          "bell",
+          "cherry",
+          "scatter",
+          "lemon",
+          "7",
+          "bar",
+          "bell",
+          "cherry",
+          "lemon",
+          "bar",
+          "7",
+          "bell"
+        ]
+      ],
+      "free_spins": {
+        "scatter_min": 3,
+        "default_spins": 12,
+        "spins_by_count": {
+          "3": 12,
+          "4": 18,
+          "5": 25
+        },
+        "progressive_multiplier": true,
+        "progressive_cap": 10
+      },
+      "paytable": {
+        "three": {
+          "7": 10.0,
+          "bar": 6.0,
+          "bell": 4.0,
+          "cherry": 2.5,
+          "lemon": 1.5
+        },
+        "four": {
+          "7": 25.0,
+          "bar": 15.0,
+          "bell": 10.0,
+          "cherry": 6.0,
+          "lemon": 3.0
+        },
+        "five": {
+          "7": 80.0,
+          "bar": 40.0,
+          "bell": 25.0,
+          "cherry": 15.0,
+          "lemon": 8.0
+        }
+      },
+      "mult_symbols": {
+        "2x": 2.0,
+        "3x": 3.0,
+        "5x": 5.0,
+        "10x": 10.0
+      },
+      "bonus_game": {
+        "enabled": true,
+        "bonus_symbol": "scatter",
+        "bonus_min": 3,
+        "chests": 5,
+        "picks": 3,
+        "prize_table": [
+          {
+            "type": "credits",
+            "mult": 5,
+            "weight": 3
+          },
+          {
+            "type": "credits",
+            "mult": 10,
+            "weight": 2
+          },
+          {
+            "type": "multiplier",
+            "value": 2,
+            "weight": 2
+          },
+          {
+            "type": "free_spins",
+            "spins": 5,
+            "weight": 1
+          }
+        ]
+      }
+    },
+    "slot_pharaoh_v2": {
+      "label": "Pharaoh Gold v2",
+      "icon": "👑",
+      "theme_color": "#f59e0b",
+      "accent": "#7c2d12",
+      "glow_color": "rgba(245, 158, 11, 0.5)",
+      "volatility": "high",
+      "rtp_estimate": 95.5,
+      "version": "2",
+      "math_id": "pharaoh-v2-strips",
+      "math_mode": "strips",
+      "reels": 5,
+      "rows": 3,
+      "symbols": [
+        "ankh",
+        "scarab",
+        "eye",
+        "urn",
+        "papyrus",
+        "wild",
+        "scatter",
+        "2x",
+        "3x",
+        "5x"
+      ],
+      "symbol_display": {
+        "ankh": "☥",
+        "scarab": "🪲",
+        "eye": "👁",
+        "urn": "🏺",
+        "papyrus": "📜",
+        "wild": "👑",
+        "scatter": "🏜",
+        "2x": "2️⃣",
+        "3x": "3️⃣",
+        "5x": "5️⃣",
+        "10x": "🔟"
+      },
+      "wild_symbols": [
+        "wild"
+      ],
+      "scatter_symbol": "scatter",
+      "paylines": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        [
+          0,
+          1,
+          2,
+          1,
+          0
+        ]
+      ],
+      "strips": [
+        [
+          "papyrus",
+          "urn",
+          "eye",
+          "scarab",
+          "2x",
+          "ankh",
+          "urn",
+          "wild",
+          "eye",
+          "scarab",
+          "scatter",
+          "papyrus",
+          "ankh",
+          "urn",
+          "eye",
+          "scarab",
+          "papyrus",
+          "urn",
+          "ankh",
+          "eye"
+        ],
+        [
+          "urn",
+          "papyrus",
+          "scarab",
+          "eye",
+          "urn",
+          "3x",
+          "papyrus",
+          "wild",
+          "scarab",
+          "eye",
+          "scatter",
+          "urn",
+          "ankh",
+          "papyrus",
+          "scarab",
+          "eye",
+          "urn",
+          "papyrus",
+          "ankh",
+          "scarab"
+        ],
+        [
+          "eye",
+          "scarab",
+          "papyrus",
+          "urn",
+          "eye",
+          "ankh",
+          "2x",
+          "wild",
+          "papyrus",
+          "urn",
+          "scatter",
+          "eye",
+          "ankh",
+          "scarab",
+          "papyrus",
+          "urn",
+          "eye",
+          "scarab",
+          "ankh",
+          "papyrus"
+        ],
+        [
+          "scarab",
+          "eye",
+          "urn",
+          "papyrus",
+          "5x",
+          "ankh",
+          "eye",
+          "wild",
+          "urn",
+          "papyrus",
+          "scatter",
+          "scarab",
+          "ankh",
+          "eye",
+          "urn",
+          "papyrus",
+          "scarab",
+          "eye",
+          "ankh",
+          "urn"
+        ],
+        [
+          "papyrus",
+          "scarab",
+          "eye",
+          "urn",
+          "papyrus",
+          "2x",
+          "scarab",
+          "wild",
+          "eye",
+          "urn",
+          "scatter",
+          "papyrus",
+          "ankh",
+          "scarab",
+          "eye",
+          "urn",
+          "papyrus",
+          "scarab",
+          "ankh",
+          "eye"
+        ]
+      ],
+      "free_spins": {
+        "scatter_min": 3,
+        "default_spins": 10,
+        "spins_by_count": {
+          "3": 10,
+          "4": 14,
+          "5": 20
+        },
+        "progressive_multiplier": true,
+        "progressive_cap": 10
+      },
+      "paytable": {
+        "three": {
+          "ankh": 9.0,
+          "scarab": 5.0,
+          "eye": 3.5,
+          "urn": 2.5,
+          "papyrus": 1.5
+        },
+        "four": {
+          "ankh": 22.0,
+          "scarab": 12.0,
+          "eye": 8.0,
+          "urn": 5.0,
+          "papyrus": 3.0
+        },
+        "five": {
+          "ankh": 60.0,
+          "scarab": 30.0,
+          "eye": 18.0,
+          "urn": 12.0,
+          "papyrus": 7.0
+        }
+      },
+      "mult_symbols": {
+        "2x": 2.0,
+        "3x": 3.0,
+        "5x": 5.0,
+        "10x": 10.0
+      },
+      "bonus_game": {
+        "enabled": true,
+        "bonus_symbol": "scatter",
+        "bonus_min": 3,
+        "chests": 5,
+        "picks": 3,
+        "prize_table": [
+          {
+            "type": "credits",
+            "mult": 5,
+            "weight": 3
+          },
+          {
+            "type": "credits",
+            "mult": 10,
+            "weight": 2
+          },
+          {
+            "type": "multiplier",
+            "value": 2,
+            "weight": 2
+          },
+          {
+            "type": "free_spins",
+            "spins": 5,
+            "weight": 1
+          }
+        ]
+      }
+    },
+    "slot_neon_v2": {
+      "label": "Neon Nights v2",
+      "icon": "🌃",
+      "theme_color": "#22d3ee",
+      "accent": "#ec4899",
+      "glow_color": "rgba(34, 211, 238, 0.55)",
+      "volatility": "medium",
+      "rtp_estimate": 96.1,
+      "version": "2",
+      "math_id": "neon-v2-strips",
+      "math_mode": "strips",
+      "reels": 3,
+      "rows": 1,
+      "symbols": [
+        "neon",
+        "pulse",
+        "grid",
+        "chip",
+        "byte",
+        "wild",
+        "scatter",
+        "2x",
+        "3x",
+        "5x"
+      ],
+      "symbol_display": {
+        "neon": "💡",
+        "pulse": "📡",
+        "grid": "🟦",
+        "chip": "💾",
+        "byte": "🔢",
+        "wild": "⚡",
+        "scatter": "🌆",
+        "2x": "2️⃣",
+        "3x": "3️⃣",
+        "5x": "5️⃣",
+        "10x": "🔟"
+      },
+      "wild_symbols": [
+        "wild"
+      ],
+      "scatter_symbol": "scatter",
+      "strips": [
+        [
+          "byte",
+          "chip",
+          "grid",
+          "pulse",
+          "2x",
+          "neon",
+          "chip",
+          "wild",
+          "grid",
+          "pulse",
+          "scatter",
+          "byte",
+          "neon",
+          "chip",
+          "grid"
+        ],
+        [
+          "chip",
+          "byte",
+          "pulse",
+          "grid",
+          "chip",
+          "3x",
+          "byte",
+          "wild",
+          "pulse",
+          "grid",
+          "scatter",
+          "chip",
+          "neon",
+          "byte",
+          "pulse"
+        ],
+        [
+          "grid",
+          "pulse",
+          "byte",
+          "chip",
+          "grid",
+          "neon",
+          "2x",
+          "wild",
+          "byte",
+          "chip",
+          "scatter",
+          "grid",
+          "neon",
+          "pulse",
+          "byte"
+        ]
+      ],
+      "free_spins": {
+        "scatter_min": 3,
+        "default_spins": 8,
+        "spins_by_count": {
+          "3": 8,
+          "4": 12
+        },
+        "progressive_multiplier": true,
+        "progressive_cap": 10
+      },
+      "paytable": {
+        "three": {
+          "neon": 15.0,
+          "pulse": 9.0,
+          "grid": 6.0,
+          "chip": 4.0,
+          "byte": 3.0
+        },
+        "two": {
+          "neon": 2.8,
+          "pulse": 2.0,
+          "grid": 1.5
+        }
+      },
+      "mult_symbols": {
+        "2x": 2.0,
+        "3x": 3.0,
+        "5x": 5.0,
+        "10x": 10.0
+      },
+      "bonus_game": {
+        "enabled": true,
+        "bonus_symbol": "scatter",
+        "bonus_min": 3,
+        "chests": 5,
+        "picks": 3,
+        "prize_table": [
+          {
+            "type": "credits",
+            "mult": 5,
+            "weight": 3
+          },
+          {
+            "type": "credits",
+            "mult": 10,
+            "weight": 2
+          },
+          {
+            "type": "multiplier",
+            "value": 2,
+            "weight": 2
+          },
+          {
+            "type": "free_spins",
+            "spins": 5,
+            "weight": 1
+          }
+        ]
+      }
     }
   },
   "progression": {
@@ -3040,9 +4257,24 @@
     "xp_per_bet_coin": 1,
     "xp_per_tier": 100,
     "tiers": [
-      {"tier": 1, "reward_coins": 25, "badge": "casino-rookie", "cosmetic_only": true},
-      {"tier": 3, "reward_coins": 50, "badge": "high-roller-frame", "cosmetic_only": true},
-      {"tier": 5, "reward_coins": 100, "badge": "vip-chrome", "cosmetic_only": true}
+      {
+        "tier": 1,
+        "reward_coins": 25,
+        "badge": "casino-rookie",
+        "cosmetic_only": true
+      },
+      {
+        "tier": 3,
+        "reward_coins": 50,
+        "badge": "high-roller-frame",
+        "cosmetic_only": true
+      },
+      {
+        "tier": 5,
+        "reward_coins": 100,
+        "badge": "vip-chrome",
+        "cosmetic_only": true
+      }
     ]
   },
   "streak_shield": {
@@ -3054,8 +4286,16 @@
   "lab_coupons": {
     "enabled": true,
     "codes": {
-      "LAB-FREEBET": {"type": "free_daily_bet", "uses": 1, "label": "Lab quest free bet"},
-      "LAB-CRASH-CREW": {"type": "crew_invite_boost", "uses": 1, "label": "Lab crew invite token"}
+      "LAB-FREEBET": {
+        "type": "free_daily_bet",
+        "uses": 1,
+        "label": "Lab quest free bet"
+      },
+      "LAB-CRASH-CREW": {
+        "type": "crew_invite_boost",
+        "uses": 1,
+        "label": "Lab crew invite token"
+      }
     }
   },
   "keno_syndicate": {
@@ -3066,8 +4306,16 @@
   },
   "roulette_side_bets": {
     "enabled": true,
-    "hot_numbers": [7, 17, 23],
-    "cold_numbers": [0, 13, 26],
+    "hot_numbers": [
+      7,
+      17,
+      23
+    ],
+    "cold_numbers": [
+      0,
+      13,
+      26
+    ],
     "hot_payout": 8.0,
     "cold_payout": 8.0,
     "max_fraction_of_main": 0.5
@@ -3097,11 +4345,42 @@
     "rank_by": "daily_rank",
     "rtp_published": 99.5,
     "tiers": [
-      {"tier_id": "champion", "label": "Champion table", "min_rank": 1, "max_rank": 1, "paytable_boost": 1.2},
-      {"tier_id": "elite", "label": "Elite table", "min_rank": 2, "max_rank": 5, "paytable_boost": 1.12},
-      {"tier_id": "contender", "label": "Contender table", "min_rank": 6, "max_rank": 20, "paytable_boost": 1.06},
-      {"tier_id": "grinder", "label": "Grinder table", "min_rank": 21, "max_rank": 50, "paytable_boost": 1.03},
-      {"tier_id": "base", "label": "Base table", "default": true, "min_rank": 51, "max_rank": 9999, "paytable_boost": 1.0}
+      {
+        "tier_id": "champion",
+        "label": "Champion table",
+        "min_rank": 1,
+        "max_rank": 1,
+        "paytable_boost": 1.2
+      },
+      {
+        "tier_id": "elite",
+        "label": "Elite table",
+        "min_rank": 2,
+        "max_rank": 5,
+        "paytable_boost": 1.12
+      },
+      {
+        "tier_id": "contender",
+        "label": "Contender table",
+        "min_rank": 6,
+        "max_rank": 20,
+        "paytable_boost": 1.06
+      },
+      {
+        "tier_id": "grinder",
+        "label": "Grinder table",
+        "min_rank": 21,
+        "max_rank": 50,
+        "paytable_boost": 1.03
+      },
+      {
+        "tier_id": "base",
+        "label": "Base table",
+        "default": true,
+        "min_rank": 51,
+        "max_rank": 9999,
+        "paytable_boost": 1.0
+      }
     ]
   },
   "deposit_packs": {
