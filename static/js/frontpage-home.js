@@ -40,6 +40,31 @@
         },
     };
 
+    const DOC_REELS = {
+        doc30: {
+            src: '/static/audio/neonparagraffen/music-biz-30m.mp4',
+            label: 'Music Biz 30m',
+        },
+        '1a': { src: '/static/audio/neonparagraffen/styk-1a.mp4', label: 'Styk 1.A' },
+        '1b': { src: '/static/audio/neonparagraffen/styk-1b.mp4', label: 'Styk 1.B' },
+    };
+    const DOC_LIKE_KEY = 'mn_sound_doc_paper_likes_v1';
+    const SOUND_NEWS = [
+        { title: 'MN2 Economy live', body: 'Spend MasterNoder2 on /economy/, earn through commitment, climb the earnings highscore.' },
+        { title: 'Catalog capital', body: 'Masters and publishing remain the long game for music business.' },
+        { title: 'Live still leads', body: 'Touring cashflow teaches artists how rooms and crews actually work.' },
+        { title: 'Sync pays emotion', body: 'Film, games and brands buy feeling on cue — metadata decides who gets paid.' },
+        { title: 'Podcast + news', body: 'Sound System now links podcast commentary and industry news next to the 128 screen.' },
+    ];
+
+    function formatClock(seconds) {
+        if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+        const whole = Math.floor(seconds);
+        const m = Math.floor(whole / 60);
+        const s = whole % 60;
+        return m + ':' + String(s).padStart(2, '0');
+    }
+
     function createNoiseBuffer(ctx) {
         const seconds = 2;
         const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
@@ -59,6 +84,22 @@
             this.mode = 'focus';
             this.volume = 0.35;
             this.isActive = false;
+            this.docVideo = null;
+            this.docCanvas = null;
+            this.docCtx2d = null;
+            this.docGain = null;
+            this.docSource = null;
+            this.docPlaying = false;
+            this.docReel = null;
+            this.docQueue = false;
+            this.docRaf = 0;
+            this.docStatusText = 'Dokumentar standby.';
+            this.onDocChange = null;
+        }
+
+        _syncDocScreen() {
+            const screen = this.docCanvas && this.docCanvas.parentElement;
+            if (screen) screen.classList.toggle('is-playing', !!this.docPlaying);
         }
 
         ensureContext() {
@@ -84,6 +125,7 @@
 
         stop() {
             this.isActive = false;
+            this.stopDocumentary();
             this.clearBeat();
             this.stopNodes();
             if (this.masterGain) {
@@ -175,14 +217,178 @@
         }
 
         applyVolume() {
-            if (!this.masterGain || !this.ctx) return;
-            const target = this.isActive ? Math.pow(this.volume, 1.35) * 0.085 : 0;
-            try {
-                this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-                this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }
-                this.masterGain.gain.value = target;
+            if (this.masterGain && this.ctx) {
+                const target = this.isActive && !this.docPlaying ? Math.pow(this.volume, 1.35) * 0.085 : 0;
+                try {
+                    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+                    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+                } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    this.masterGain.gain.value = target;
+                }
             }
+            if (this.docGain && this.ctx) {
+                const docTarget = this.docPlaying ? Math.pow(Math.max(this.volume, 0.0001), 0.55) : 0;
+                try {
+                    this.docGain.gain.cancelScheduledValues(this.ctx.currentTime);
+                    this.docGain.gain.setTargetAtTime(docTarget, this.ctx.currentTime, 0.05);
+                } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    this.docGain.gain.value = docTarget;
+                }
+            }
+        }
+
+        bindDocumentary(video, canvas) {
+            this.docVideo = video;
+            this.docCanvas = canvas;
+            this.docCtx2d = canvas.getContext('2d', { alpha: false });
+            video.addEventListener('ended', () => this._docAdvance());
+            video.addEventListener('timeupdate', () => this._docNotify('tick'));
+            video.addEventListener('error', () => {
+                this.docPlaying = false;
+                this.docQueue = false;
+                this.docStatusText = 'Kunne ikke hente dokumentaren.';
+                this.applyVolume();
+                this._syncDocScreen();
+                this._docPaint();
+                if (this.onDocChange) this.onDocChange('state');
+            });
+            this._docPaint();
+        }
+
+        ensureDocGraph() {
+            if (!this.ctx || !this.docVideo || this.docSource) return;
+            this.docGain = this.ctx.createGain();
+            this.docGain.gain.value = 0;
+            this.docGain.connect(this.ctx.destination);
+            this.docSource = this.ctx.createMediaElementSource(this.docVideo);
+            this.docSource.connect(this.docGain);
+        }
+
+        async playDocumentary(which) {
+            if (!this.docVideo || (which !== 'all' && !DOC_REELS[which])) return;
+            const sameSingle = which !== 'all' && this.docPlaying && !this.docQueue && this.docReel === which;
+            const sameAll = which === 'all' && this.docPlaying && this.docQueue;
+            if (sameSingle || sameAll) {
+                this.stopDocumentary();
+                return;
+            }
+            await this.ensureContext();
+            this.ensureDocGraph();
+            this.docQueue = which === 'all';
+            await this._startReel(which === 'all' ? '1a' : which, true);
+        }
+
+        async _startReel(id, fromStart) {
+            const reel = DOC_REELS[id];
+            const video = this.docVideo;
+            if (!reel || !video) return;
+            this.docReel = id;
+            if (video.getAttribute('data-reel') !== id) {
+                video.src = reel.src;
+                video.setAttribute('data-reel', id);
+            }
+            if (fromStart) {
+                try { video.currentTime = 0; } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }}
+            }
+            this.docPlaying = true;
+            this._syncDocScreen();
+            this.applyVolume();
+            await video.play();
+            this._docLoop();
+            this._docNotify('state');
+        }
+
+        _docAdvance() {
+            if (this.docQueue && this.docReel === '1a') {
+                this._startReel('1b', true).catch((err) => {
+                    if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    this.docStatusText = 'Styk 1.B kunne ikke starte.';
+                    this.docPlaying = false;
+                    this._syncDocScreen();
+                    this.applyVolume();
+                    if (this.onDocChange) this.onDocChange('state');
+                });
+                return;
+            }
+            this.stopDocumentary();
+        }
+
+        stopDocumentary() {
+            const wasPlaying = this.docPlaying || this.docReel;
+            this.docPlaying = false;
+            this.docQueue = false;
+            this.docReel = null;
+            if (this.docRaf) cancelAnimationFrame(this.docRaf);
+            this.docRaf = 0;
+            if (this.docVideo) {
+                try { this.docVideo.pause(); } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }}
+            }
+            this.docStatusText = 'Dokumentar standby.';
+            this._syncDocScreen();
+            this.applyVolume();
+            this._docPaint();
+            if (wasPlaying && this.onDocChange) this.onDocChange('state');
+        }
+
+        _docLoop() {
+            if (this.docRaf) cancelAnimationFrame(this.docRaf);
+            const tick = () => {
+                if (!this.docPlaying) return;
+                this._docPaint();
+                this.docRaf = window.requestAnimationFrame(tick);
+            };
+            this.docRaf = window.requestAnimationFrame(tick);
+        }
+
+        _docPaint() {
+            const ctx = this.docCtx2d;
+            const video = this.docVideo;
+            if (!ctx) return;
+            ctx.imageSmoothingEnabled = false;
+            ctx.fillStyle = '#07060f';
+            ctx.fillRect(0, 0, 128, 128);
+            if (video && this.docPlaying && video.readyState >= 2 && video.videoWidth) {
+                const scale = Math.min(128 / video.videoWidth, 128 / video.videoHeight);
+                const dw = Math.max(1, Math.round(video.videoWidth * scale));
+                const dh = Math.max(1, Math.round(video.videoHeight * scale));
+                const dx = Math.floor((128 - dw) / 2);
+                const dy = Math.floor((128 - dh) / 2);
+                ctx.drawImage(video, dx, dy, dw, dh);
+            } else {
+                ctx.fillStyle = '#00ff88';
+                ctx.font = 'bold 11px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('NEON', 64, 54);
+                ctx.fillStyle = '#7fdbff';
+                ctx.font = '8px sans-serif';
+                ctx.fillText('128x128', 64, 70);
+                ctx.fillText('1.A  ·  1.B', 64, 84);
+            }
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+            for (let y = 0; y < 128; y += 2) ctx.fillRect(0, y, 128, 1);
+            if (this.docPlaying && video && video.duration) {
+                const w = Math.round(128 * (video.currentTime / video.duration));
+                ctx.fillStyle = '#00ff88';
+                ctx.fillRect(0, 126, w, 2);
+            }
+            if (this.docPlaying && DOC_REELS[this.docReel]) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+                ctx.fillRect(0, 0, 128, 12);
+                ctx.fillStyle = '#00ff88';
+                ctx.font = '8px sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText(DOC_REELS[this.docReel].label, 4, 9);
+            }
+        }
+
+        _docNotify(kind) {
+            const video = this.docVideo;
+            const reel = DOC_REELS[this.docReel];
+            if (this.docPlaying && reel && video) {
+                const chain = this.docQueue ? ' · begge' : '';
+                this.docStatusText = reel.label + chain + ' · ' + formatClock(video.currentTime) + ' / ' + formatClock(video.duration);
+            }
+            if (this.onDocChange) this.onDocChange(kind || 'tick');
         }
 
         playPing(freq, level) {
@@ -248,6 +454,9 @@
         if (!primaryToggle && !floatToggle) return;
 
         const sound = new FrontpageSoundSystem();
+        const docVideo = document.getElementById('fpDocVideo');
+        const docCanvas = document.getElementById('fpDocScreen');
+        if (docVideo && docCanvas) sound.bindDocumentary(docVideo, docCanvas);
         try {
             const saved = parseInt(localStorage.getItem(SOUND_VOL_KEY), 10);
             if (!Number.isNaN(saved) && saved >= 0 && saved <= 100 && volume) {
@@ -267,9 +476,13 @@
                 floatToggle.textContent = sound.isActive ? `${mode.label} on` : 'Sound offline';
             }
             if (status) {
-                status.textContent = sound.isActive
-                    ? mode.status + ' · Soundbar analog: ' + Math.round(sound.volume * 100) + '%'
-                    : 'Sound offline. Klik start for at aktivere.';
+                if (sound.isActive && sound.docPlaying) {
+                    status.textContent = mode.status + ' · dæmpet mens dokumentaren spiller · ' + Math.round(sound.volume * 100) + '%';
+                } else if (sound.isActive) {
+                    status.textContent = mode.status + ' · Soundbar analog: ' + Math.round(sound.volume * 100) + '%';
+                } else {
+                    status.textContent = 'Sound offline. Klik start for at aktivere.';
+                }
             }
             updateSoundbarUI(sound.volume);
             modeButtons.forEach((button) => {
@@ -324,6 +537,72 @@
                 render();
             });
         });
+        const syncDocChrome = (kind) => {
+            const docStatus = document.getElementById('fpDocStatus');
+            if (docStatus) docStatus.textContent = sound.docStatusText;
+            if (kind === 'tick') return;
+            document.querySelectorAll('[data-doc-reel]').forEach((button) => {
+                const id = button.dataset.docReel;
+                const active = sound.docPlaying && (sound.docQueue ? id === 'all' : id === sound.docReel);
+                button.classList.toggle('is-active', active);
+                button.setAttribute('aria-pressed', String(active));
+            });
+            render();
+        };
+        sound.onDocChange = syncDocChrome;
+
+        const startDoc = async (reel) => {
+            try {
+                await sound.playDocumentary(reel);
+            } catch (err) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
+                sound.docStatusText = 'Dokumentaren kunne ikke starte i denne browser.';
+                sound.docPlaying = false;
+                sound._syncDocScreen();
+                sound.applyVolume();
+                syncDocChrome('state');
+            }
+        };
+
+        document.querySelectorAll('[data-doc-reel]').forEach((button) => {
+            button.addEventListener('click', () => startDoc(button.dataset.docReel));
+        });
+
+        const playBtn = document.getElementById('fpDocPlay');
+        const stopBtn = document.getElementById('fpDocStop');
+        if (playBtn) {
+            playBtn.addEventListener('click', () => {
+                const preferred = sound.docReel || 'doc30';
+                startDoc(preferred);
+            });
+        }
+        if (stopBtn) {
+            stopBtn.addEventListener('click', () => {
+                sound.stopDocumentary();
+                syncDocChrome('state');
+            });
+        }
+
+        const likeBtn = document.getElementById('fpDocLike');
+        const likeCountEl = document.getElementById('fpDocLikeCount');
+        let paperLikes = 0;
+        try {
+            paperLikes = parseInt(localStorage.getItem(DOC_LIKE_KEY) || '0', 10) || 0;
+        } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }}
+        if (likeCountEl) likeCountEl.textContent = String(paperLikes);
+        if (likeBtn) {
+            likeBtn.addEventListener('click', () => {
+                paperLikes += 1;
+                try { localStorage.setItem(DOC_LIKE_KEY, String(paperLikes)); } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'frontpage-home.js', context: 'catch' }); }}
+                if (likeCountEl) likeCountEl.textContent = String(paperLikes);
+                likeBtn.setAttribute('aria-pressed', 'true');
+                sound.playPing(990, 0.018);
+            });
+        }
+
+        const newsEl = document.getElementById('fpSoundNews');
+        if (newsEl) {
+            newsEl.innerHTML = SOUND_NEWS.map((n) => `<li><strong>${n.title}</strong>${n.body}</li>`).join('');
+        }
         document.querySelectorAll('.fp-smart-card, .fp-agent-card, .fp-primary-action, .fp-secondary-action').forEach((el) => {
             el.addEventListener('mouseenter', () => sound.playPing(880, 0.012));
             el.addEventListener('focus', () => sound.playPing(880, 0.012));
@@ -363,6 +642,7 @@
         { href: '/generator', label: 'Generator', icon: '🎬', tags: ['create', 'morning'] },
         { href: '/game', label: 'Game', icon: '🎮', tags: ['play', 'evening'] },
         { href: '/battle', label: 'Battle', icon: '⚔️', tags: ['compete'] },
+        { href: '/economy/', label: 'MN2 Economy', icon: '💹', tags: ['economy', 'evening', 'progress'] },
         { href: '/wallets', label: 'Wallets', icon: '💾', tags: ['economy', 'account'] },
         { href: '/staking-leaderboard', label: 'Staking Rank', icon: '🌱', tags: ['economy', 'progress'] },
         { href: '/staking-teams', label: 'Staking Teams', icon: '🤝', tags: ['economy', 'progress'] },
@@ -377,8 +657,7 @@
         { href: '/podcast', label: 'Podcast', icon: '🎙️', tags: ['read'] },
         { href: '/news', label: 'News', icon: '📰', tags: ['read'] },
         { href: '/compendium/?calm=1', label: 'Library', icon: '📖', tags: ['read'] },
-        { href: '/lab', label: 'Lab', icon: '🔬', tags: ['agents'] },
-        { href: '/debugger', label: 'Debugger', icon: '🔧', tags: ['dev'] },
+        { href: '/ops', label: 'Ops / Lab', icon: '🎛️', tags: ['agents', 'dev'] },
         { href: '/gallery', label: 'Gallery', icon: '🖼️', tags: ['create'] },
         { href: '/starmap25/', label: 'Star Map 25', icon: '🗺️', tags: ['explore'] },
         { href: '/profit/', label: 'Profit Daemon', icon: '⚡', tags: ['economy', 'evening'] },
@@ -440,15 +719,74 @@
             .join('')}</div>`;
     }
 
+    async function loadEconomyMonitor() {
+        const pills = document.getElementById('fp-econ-pills');
+        const board = document.getElementById('fp-econ-board');
+        const feed = document.getElementById('fp-econ-feed');
+        if (!pills && !board && !feed) return;
+        try {
+            const res = await fetch(`${BASE}/api/economy/monitor`).then((r) => r.json());
+            if (pills) {
+                const live = res.viewers_live || 0;
+                const views = res.views_total || 0;
+                const users = res.users_tracked || 0;
+                pills.innerHTML = [
+                    `<span class="fp-econ-pill">Watching ${live}</span>`,
+                    `<span class="fp-econ-pill">Views ${views}</span>`,
+                    `<span class="fp-econ-pill">Players ${users}</span>`,
+                    `<span class="fp-econ-pill">Next: claim · tip · invite</span>`,
+                ].join('');
+            }
+            if (board) {
+                const weekly = res.weekly_highscore || [];
+                const rows = weekly.length ? weekly : (res.highscore || []);
+                const label = weekly.length ? 'week' : 'all-time';
+                if (!rows.length) {
+                    board.innerHTML = '<li class="fp-muted">No earners yet — <a href="/economy/">be first</a>.</li>';
+                } else {
+                    board.innerHTML = `<li class="fp-muted">Top ${label}</li>` + rows.slice(0, 5).map((r) => (
+                        `<li><strong>#${r.rank} ${String(r.display_name || r.user_id || '').replace(/</g, '&lt;')}</strong> — ${Number((weekly.length ? r.weekly_earned_mn2 : r.earned_mn2) || 0).toFixed(4)} MN2 · streak ${r.streak_days || 0}</li>`
+                    )).join('');
+                }
+            }
+            if (feed) {
+                const events = res.activity || [];
+                if (!events.length) {
+                    feed.innerHTML = '<li class="fp-muted">Live feed warming up…</li>';
+                } else {
+                    feed.innerHTML = events.slice(0, 6).map((ev) => {
+                        const who = String(ev.display_name || ev.user_id || 'player').replace(/</g, '&lt;');
+                        const amt = ev.amount_mn2 != null ? ` ${Number(ev.amount_mn2).toFixed(4)} MN2` : '';
+                        return `<li>${String(ev.kind || 'event').replace(/</g, '&lt;')} · ${who}${amt}</li>`;
+                    }).join('');
+                }
+            }
+        } catch (err) {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'economy-monitor' });
+            }
+            if (pills) pills.innerHTML = '<span class="fp-econ-pill off">Economy offline</span>';
+        }
+    }
+
     async function loadNews() {
         const ul = document.getElementById('fp-news-list');
         if (!ul) return;
         ul.innerHTML = '<li class="fp-muted">Henter nyheder…</li>';
         try {
             const [platformRes, profitRes, feedRes] = await Promise.all([
-                fetch(`${BASE}/api/news/platform?limit=5`).then((r) => r.json()).catch(() => ({ if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'frontpage-home.js', context: 'catch' }); } news: [] })),
-                fetch(`${BASE}/api/profit-daemon/news?limit=4`).then((r) => r.json()).catch(() => ({ if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'frontpage-home.js', context: 'catch' }); } news: [] })),
-                fetch(`${BASE}/api/aggregators/intelligence/news?limit=5`).then((r) => r.json()).catch(() => ({ if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'frontpage-home.js', context: 'catch' }); } news: [] })),
+                fetch(`${BASE}/api/news/platform?limit=5`).then((r) => r.json()).catch((err) => {
+                    if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    return { news: [] };
+                }),
+                fetch(`${BASE}/api/profit-daemon/news?limit=4`).then((r) => r.json()).catch((err) => {
+                    if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    return { news: [] };
+                }),
+                fetch(`${BASE}/api/aggregators/intelligence/news?limit=5`).then((r) => r.json()).catch((err) => {
+                    if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
+                    return { news: [] };
+                }),
             ]);
             const profit = (profitRes && profitRes.news) || [];
             const platform = (platformRes && platformRes.news) || [];
@@ -672,8 +1010,10 @@
         };
         runWhenIdle(() => {
             loadNews();
+            loadEconomyMonitor();
             const sm = new StarMap4D('fp-starmap4d');
             sm.load();
         });
+        setInterval(loadEconomyMonitor, 30000);
     });
 })();

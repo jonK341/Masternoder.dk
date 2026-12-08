@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="da" data-agent-skill-sets="enriched">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <script>window._pageLoadStart = performance.now();</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -19,7 +24,6 @@
     <title>AI Video Generator - MasterNoder</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css?v=20260304">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
@@ -229,7 +233,7 @@
         <header class="gen-header">
             <h1><i class="fas fa-film"></i> AI Video Generator</h1>
             <p>Opret videoer og klip med kunstig intelligens · Mission control · Video: <code style="font-size:0.8em;opacity:0.85;">POST /api/generator/create</code></p>
-            <!-- Main nav is the shared navigation toolbar (navigation-toolbar.js) — same as profile/home -->
+            <!-- Main nav is the shared Portals topnav (mn-portal-topnav.js) — same as profile/home -->
         </header>
 
         <section class="gen-stats-strip" id="genStatsStrip" aria-live="polite">
@@ -454,7 +458,7 @@
         </div>
         <p class="gen-footer">
             <strong>Connect:</strong> <a href="/profile">Profile</a> · <a href="/generator">Generator</a> · <a href="/podcast">Podcast</a> · <a href="/agents">Agents</a> · <a href="/agent_support">Agent Support</a> · <a href="/gallery">Gallery</a> · <a href="/aggregator">Aggregator</a> · <a href="/theme_premium">Themes</a> · <a href="/profile#monetization-25-card">Monetization 25 (AI + agents)</a>
-            &nbsp;|&nbsp; <a href="/lab">Lab</a> · <a href="/debugger">Debugger</a>
+            &nbsp;|&nbsp; <a href="/ops">Ops / Lab</a>
             &nbsp;|&nbsp; <a href="https://theresanaiforthat.com/" target="_blank" rel="noopener">Discover more AIs (TAAFT)</a>
         </p>
     </div>
@@ -1747,7 +1751,7 @@
             });
         });
     </script>
-    <script src="/static/js/navigation-toolbar.js?v=20260304" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="generator" defer></script>
     <script src="/static/js/agent-skill-sets.js" defer></script>
 
