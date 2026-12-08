@@ -18,12 +18,12 @@ _AGENT_MAP = {
     "scan": "monitoring_agent",
     "aggregator": "analytics_agent",
     "generator": "content_generator_agent",
-    "casino": "integration_agent",
-    "staking": "integration_agent",
+    "casino": "workflow_agent",
+    "staking": "workflow_agent",
     "reconcile": "security_agent",
     "activity": "ai_intelligence_agent",
     "masternodes": "monitoring_agent",
-    "shop": "integration_agent",
+    "shop": "workflow_agent",
     "micro": "monitoring_agent",
 }
 
@@ -337,6 +337,19 @@ def _settle_battle_crypto(*, dry_run: bool = False, max_claims: int = 50) -> Dic
                     points=amount,
                     metadata={"option_id": option_id, "cron": True},
                 )
+                try:
+                    from backend.services.mn2_limb_head_bridge import notify_place_job
+
+                    notify_place_job(
+                        buyer_id="platform_mn2",
+                        agent_id=_AGENT_MAP.get("battle", "battle_strategy_agent"),
+                        amount_mn2=float(amount),
+                        title=f"battle_crypto:{option_id}",
+                        txid=f"ledger:{ref}",
+                        description=f"battle crypto claim for {user_id}",
+                    )
+                except Exception:
+                    pass
             if claimed_for_user:
                 out["users"] += 1
         if not dry_run and out["claims"]:

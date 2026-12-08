@@ -33,13 +33,14 @@ def _save_settings(data: Dict[str, Any]) -> None:
 
 
 def _real_money_balances(user_id: str) -> Dict[str, float]:
+    """File-fast balances for security/password gates (avoid full unified DB merge)."""
     try:
         from backend.services.unified_points_database import unified_points_db
 
-        pts = unified_points_db.get_all_points(user_id) or {}
-        systems = pts.get("systems") or {}
-        mn2 = float(pts.get("mn2_balance") or systems.get("mn2_balance") or 0)
-        fiat = float(pts.get("casino_fiat_balance") or systems.get("casino_fiat_balance") or 0)
+        store = unified_points_db._load_file_store(user_id) or {}
+        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        mn2 = float(store.get("mn2_balance") or systems.get("mn2_balance") or 0)
+        fiat = float(store.get("casino_fiat_balance") or systems.get("casino_fiat_balance") or 0)
         return {"mn2_balance": mn2, "casino_fiat_balance": fiat, "has_real_money": mn2 > 0 or fiat > 0}
     except Exception:
         return {"mn2_balance": 0.0, "casino_fiat_balance": 0.0, "has_real_money": False}

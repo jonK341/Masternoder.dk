@@ -1,0 +1,7 @@
+config.json
+.rpc.env
+head.pid
+logs/
+data/
+*.pyc
+__pycache__/

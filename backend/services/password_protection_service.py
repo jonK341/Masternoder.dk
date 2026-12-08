@@ -42,10 +42,13 @@ def _check_password(password_hash: str, password: str) -> bool:
 
 
 def _user_game_points(user_id: str) -> float:
+    """File-fast read — password unlock checks must not pay for full DB point merges."""
     try:
         from backend.services.unified_points_database import unified_points_db
-        pts = unified_points_db.get_all_points(user_id) or {}
-        return float(pts.get("game_points", 0) or pts.get("systems", {}).get("game_points", 0) or 0)
+
+        store = unified_points_db._load_file_store(user_id) or {}
+        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        return float(store.get("game_points", 0) or systems.get("game_points", 0) or 0)
     except Exception:
         return 0.0
 
@@ -111,7 +114,7 @@ def get_unlock_progress(user_id: str) -> Dict[str, Any]:
         "investigations_percent": inv_pct,
         "overall_percent": max(points_pct, inv_pct),
         "primary_path": primary_path,
-        "rule_met": can_unlock_password(user_id),
+        "rule_met": game_points >= min_pts or investigations >= min_inv,
     }
 
 
@@ -134,21 +137,32 @@ def get_password_status(user_id: str) -> Dict[str, Any]:
     has_password = bool(user.get("password_hash"))
     unlocked_at = user.get("unlocked_at")
     has_unlocked = bool(unlocked_at) or has_password
-    can_unlock = can_unlock_password(user_id)
-    fast_track_reason = _fast_track_reason(user_id)
+    # Compute once — avoid repeated profile/points reloads inside nested helpers.
+    unlock_progress = get_unlock_progress(user_id)
+    can_unlock = bool(unlock_progress.get("rule_met"))
+    recovery = get_recovery_status(user_id)
+    fast_track_reason = None
+    if recovery.get("has_email"):
+        fast_track_reason = "verified email on profile"
+    elif recovery.get("provider_recovery_supported"):
+        provider = recovery.get("provider") or "social"
+        fast_track_reason = f"linked {provider} account"
+    elif _real_money_account(user_id):
+        fast_track_reason = "real-money balance (MN2 or casino USD)"
+    can_set = bool(has_password or has_unlocked or can_unlock or fast_track_reason)
     return {
         "user_id": user_id,
         "has_unlocked": has_unlocked,
         "has_password": has_password,
         "can_unlock": can_unlock and not has_unlocked,
-        "can_set_password": can_set_password(user_id),
+        "can_set_password": can_set,
         "fast_track": bool(fast_track_reason),
         "fast_track_reason": fast_track_reason,
-        "unlock_progress": get_unlock_progress(user_id),
+        "unlock_progress": unlock_progress,
         "unlock_rule": data.get("unlock_rule", {}),
         "reward_on_set": data.get("reward_on_set", {}),
         "set_at": user.get("set_at"),
-        "recovery": get_recovery_status(user_id),
+        "recovery": recovery,
     }
 
 
@@ -179,8 +193,10 @@ def _linked_provider(user_id: str) -> Optional[str]:
 
 
 def get_recovery_status(user_id: str) -> Dict[str, Any]:
-    email = _profile_email(user_id)
-    provider = _linked_provider(user_id)
+    prefs = _profile_preferences(user_id)
+    social = prefs.get("social_auth") if isinstance(prefs.get("social_auth"), dict) else {}
+    email = (social.get("email") or prefs.get("email") or "").strip().lower() or None
+    provider = (social.get("provider") or "").strip().lower() or None
     return {
         "has_email": bool(email),
         "email_masked": _mask_email(email) if email else None,

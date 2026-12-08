@@ -7,11 +7,11 @@
         var path = (location.pathname || '').replace(/\/$/, '') || '/';
         var map = {
             '/': 'home', '/generator': 'generator', '/gallery': 'gallery', '/aggregator': 'aggregator',
-            '/command-center': 'command-center', '/social': 'social', '/news': 'news', '/lab': 'lab',
+            '/command-center': 'command-center', '/social': 'social', '/news': 'news', '/lab': 'lab', '/ops': 'ops',
             '/explorer': 'explorer', '/shop': 'shop', '/compendium': 'compendium', '/rights-law': 'rights-law',
             '/camgirls': 'camgirls', '/battle': 'battle', '/game': 'game', '/casino': 'casino',
             '/quests': 'quests', '/market': 'market', '/starmap25': 'starmap25', '/profile': 'profile',
-            '/debugger': 'debugger', '/agent_support': 'agent_support', '/hosting': 'hosting', '/podcast': 'podcast'
+            '/debugger': 'debugger', '/ops': 'ops', '/agent_support': 'agent_support', '/hosting': 'hosting', '/podcast': 'podcast'
         };
         siteId = map[path] || '';
     }
@@ -44,6 +44,10 @@
             '<a href="/podcast" class="podcast-portal-link podcast-portal-btn">Open Podcast</a>' +
             '<a href="/podcast#news" class="podcast-portal-link podcast-portal-btn podcast-portal-btn--news">News &amp; komment</a>' +
             '<a href="/podcast#episodes" class="podcast-portal-link podcast-portal-btn podcast-portal-btn--ghost">Listen</a>' +
+            (siteId === 'casino'
+                ? ''
+                : '<a href="/casino/?utm_source=' + encodeURIComponent(siteId || 'podcast_strip') +
+                  '&utm_medium=portal_strip&utm_campaign=casino_traffic" class="podcast-portal-link podcast-portal-btn podcast-portal-btn--casino">Play Casino</a>') +
             '</div>';
 
         if (script && script.parentNode) {

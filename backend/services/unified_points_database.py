@@ -91,7 +91,13 @@ class UnifiedPointsDatabase:
                 json.dump(store, f, indent=2)
             os.replace(tmp, path)
 
+    _ensured_player_levels: set = set()
+
     def _ensure_player_level_row(self, db, user_id: str):
+        # Skip repeat INSERT OR IGNORE on the read path — SQLite write locks stall profile loads.
+        uid = (user_id or "").strip()
+        if uid and uid in UnifiedPointsDatabase._ensured_player_levels:
+            return
         # Production schemas may differ; try the most complete schema first, then fall back.
         try:
             db.session.execute(
@@ -103,6 +109,8 @@ class UnifiedPointsDatabase:
                 ),
                 {"user_id": user_id},
             )
+            if uid:
+                UnifiedPointsDatabase._ensured_player_levels.add(uid)
             return
         except Exception:
             pass
@@ -117,6 +125,8 @@ class UnifiedPointsDatabase:
                 ),
                 {"user_id": user_id},
             )
+            if uid:
+                UnifiedPointsDatabase._ensured_player_levels.add(uid)
             return
         except Exception:
             pass
@@ -126,6 +136,8 @@ class UnifiedPointsDatabase:
                 text("INSERT OR IGNORE INTO player_levels (user_id) VALUES (:user_id)"),
                 {"user_id": user_id},
             )
+            if uid:
+                UnifiedPointsDatabase._ensured_player_levels.add(uid)
         except Exception:
             # If player_levels doesn't exist at all, we'll fall back to snapshots.
             pass
@@ -339,6 +351,17 @@ class UnifiedPointsDatabase:
                     
                     db.session.commit()
                     file_result["db"] = "ok"
+                    try:
+                        from backend.services.platform_events_service import emit_platform_event
+                        emit_platform_event(
+                            "points.credit",
+                            user_id=user_id,
+                            source=source or "unified_points",
+                            reference_id=ref or None,
+                            payload={"point_type": pt, "amount": amt, "balance_after": new_total},
+                        )
+                    except Exception:
+                        pass
                 except Exception:
                     db.session.rollback()
                     file_result["db"] = "skipped"
@@ -416,8 +439,7 @@ class UnifiedPointsDatabase:
             from src.db.models import db
 
             with _unified_points_db_context():
-                self._ensure_player_level_row(db, user_id)
-
+                # Read path: no INSERT/ensure — write locks here made profile aggregated multi-second.
                 level = 1
                 xp_total = 0
                 try:
@@ -539,6 +561,14 @@ class UnifiedPointsDatabase:
             merged_sys[k] = self._float_max(fs.get(k), ds.get(k))
         out["systems"] = merged_sys
         return out
+
+    def get_all_points_fast(self, user_id: str = "default_user") -> Dict:
+        """File-only points for profile/first-paint — skips DB merge and SQLite write locks."""
+        points = dict(self._points_payload_from_file(user_id))
+        gt_boost = self.get_game_time_and_boosters(user_id)
+        points["game_time_remaining_minutes"] = gt_boost.get("game_time_remaining_minutes", 0)
+        points["active_boosters"] = gt_boost.get("active_boosters", [])
+        return {"success": True, "user_id": user_id, "points": points, "fast": True}
 
     def get_all_points(self, user_id: str = "default_user") -> Dict:
         """Return a normalized dict used by frontend unified counters (file + DB merged)."""

@@ -10,8 +10,13 @@ class StatsAchievementsTracker {
         this.userId = this.getUserId();
         this.achievedStats = new Set(); // Track which stats have been achieved
         this.statsCache = {};
-        this.updateInterval = 30000; // 30 seconds (reduced load on server)
+        this.updateInterval = 120000; // 2 minutes — avoid API stampede with nav/hub pollers
+        this.fetchTtlMs = 20000;
+        this.maxConcurrentFetches = 2;
         this.isInitialized = false;
+        this._trackInFlight = false;
+        this._intervalId = null;
+        this._visibilityHandler = null;
     }
 
     getUserId() {
@@ -26,21 +31,39 @@ class StatsAchievementsTracker {
      */
     async initialize() {
         if (this.isInitialized) return;
-        
+        this.isInitialized = true;
+
         try {
-            // Load previously achieved stats from localStorage
+            this.userId = this.getUserId();
             this.loadAchievedStats();
-            
-            // Start tracking
-            await this.trackAllStats();
-            
-            // Set up periodic updates
-            setInterval(() => this.trackAllStats(), this.updateInterval);
-            
-            this.isInitialized = true;
+
+            this._visibilityHandler = () => {
+                if (!document.hidden) this.trackAllStats();
+            };
+            document.addEventListener('visibilitychange', this._visibilityHandler);
+
+            // Defer first burst so critical page/API work can finish first.
+            const start = () => {
+                this.trackAllStats();
+                if (!this._intervalId) {
+                    this._intervalId = setInterval(() => this.trackAllStats(), this.updateInterval);
+                }
+            };
+            if (typeof requestIdleCallback === 'function') {
+                requestIdleCallback(start, { timeout: 4000 });
+            } else {
+                setTimeout(start, 2500);
+            }
+
             console.log('[StatsTracker] Initialized');
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }
-            if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'stats-achievements-tracker.js', context: 'console.error' }); }
+        } catch (error) {
+            this.isInitialized = false;
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(
+                    error instanceof Error ? error : new Error(String(error)),
+                    { source: 'stats-achievements-tracker.js', context: 'initialize' }
+                );
+            }
             console.error('[StatsTracker] Initialization error:', error);
         }
     }
@@ -55,8 +78,7 @@ class StatsAchievementsTracker {
                 const achieved = JSON.parse(stored);
                 this.achievedStats = new Set(achieved);
             }
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }
-            if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'stats-achievements-tracker.js', context: 'console.error' }); }
+        } catch (error) {
             console.error('[StatsTracker] Error loading achieved stats:', error);
         }
     }
@@ -70,8 +92,7 @@ class StatsAchievementsTracker {
                 `stats_achievements_${this.userId}`,
                 JSON.stringify(Array.from(this.achievedStats))
             );
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }
-            if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'stats-achievements-tracker.js', context: 'console.error' }); }
+        } catch (error) {
             console.error('[StatsTracker] Error saving achieved stats:', error);
         }
     }
@@ -80,23 +101,38 @@ class StatsAchievementsTracker {
      * Track all stats and check for achievements
      */
     async trackAllStats() {
+        if (this._trackInFlight) return;
+        if (typeof document !== 'undefined' && document.hidden) return;
+        this.userId = this.getUserId();
+        if (!this.userId) return;
+
+        this._trackInFlight = true;
         try {
-            // Fetch all stats from various endpoints
             const stats = await this.fetchAllStats();
-            
-            // Check each stat category for achievements
             await this.checkStatAchievements(stats);
-            
-            // Cache stats
             this.statsCache = stats;
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }
-            if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'stats-achievements-tracker.js', context: 'console.error' }); }
+        } catch (error) {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(
+                    error instanceof Error ? error : new Error(String(error)),
+                    { source: 'stats-achievements-tracker.js', context: 'trackAllStats' }
+                );
+            }
             console.error('[StatsTracker] Error tracking stats:', error);
+        } finally {
+            this._trackInFlight = false;
         }
     }
 
+    _fetch(url) {
+        if (window.MnFetch && typeof window.MnFetch.coalesce === 'function') {
+            return window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: this.fetchTtlMs });
+        }
+        return fetch(url, { credentials: 'same-origin' });
+    }
+
     /**
-     * Fetch all stats from API endpoints in parallel (faster page load).
+     * Fetch stats with coalescing + limited concurrency (avoids 7-wide parallel storms).
      */
     async fetchAllStats() {
         const stats = {
@@ -116,59 +152,62 @@ class StatsAchievementsTracker {
 
         const uid = encodeURIComponent(this.userId);
         const base = this.baseURL;
+        const endpoints = [
+            { key: 'videos', url: `${base}/stats/summary?user_id=${uid}` },
+            { key: 'game', url: `${base}/game/stats?user_id=${uid}` },
+            { key: 'achievements', url: `${base}/game/achievements?user_id=${uid}` },
+            { key: 'battles', url: `${base}/battle/stats?user_id=${uid}` },
+            { key: 'points', url: `${base}/points/all?user_id=${uid}` },
+            { key: 'trophies', url: `${base}/stats/trophies?user_id=${uid}` },
+            { key: 'milestones', url: `${base}/game/milestones?user_id=${uid}` }
+        ];
 
-        const [videosRes, gameRes, achRes, battleRes, pointsRes, trophiesRes, milestonesRes] = await Promise.allSettled([
-            fetch(`${base}/stats/summary?user_id=${uid}`),
-            fetch(`${base}/game/stats?user_id=${uid}`),
-            fetch(`${base}/game/achievements?user_id=${uid}`),
-            fetch(`${base}/battle/stats?user_id=${uid}`),
-            fetch(`${base}/points/all?user_id=${uid}`),
-            fetch(`${base}/stats/trophies?user_id=${uid}`),
-            fetch(`${base}/game/milestones?user_id=${uid}`)
-        ]);
+        const mapLimit = (window.MnFetch && window.MnFetch.mapLimit)
+            ? window.MnFetch.mapLimit.bind(window.MnFetch)
+            : async (items, _limit, worker) => Promise.allSettled(items.map((item, i) => worker(item, i)));
 
-        if (videosRes.status === 'fulfilled' && videosRes.value.ok) {
+        const settled = await mapLimit(endpoints, this.maxConcurrentFetches, async (ep) => {
+            const res = await this._fetch(ep.url);
+            if (!res.ok) return { key: ep.key, data: null };
+            const data = await res.json();
+            return { key: ep.key, data };
+        });
+
+        for (const result of settled) {
+            if (!result || result.status !== 'fulfilled' || !result.value || !result.value.data) continue;
+            const { key, data } = result.value;
             try {
-                const data = await videosRes.value.json();
-                stats.videos = { total: data.total_videos || 0, completed: data.completed_videos || 0, success_rate: data.success_rate || 0 };
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (gameRes.status === 'fulfilled' && gameRes.value.ok) {
-            try {
-                const data = await gameRes.value.json();
-                stats.game = data.stats || {};
-                stats.xp = data.stats?.xp || {};
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (achRes.status === 'fulfilled' && achRes.value.ok) {
-            try {
-                const data = await achRes.value.json();
-                stats.achievements = { total: data.total_count || 0, earned: data.earned_count || 0, list: data.achievements || [] };
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (battleRes.status === 'fulfilled' && battleRes.value.ok) {
-            try {
-                const data = await battleRes.value.json();
-                stats.battles = data.stats || {};
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (pointsRes.status === 'fulfilled' && pointsRes.value.ok) {
-            try {
-                const data = await pointsRes.value.json();
-                stats.points = data.points || {};
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (trophiesRes.status === 'fulfilled' && trophiesRes.value.ok) {
-            try {
-                const data = await trophiesRes.value.json();
-                stats.trophies = { total: data.allTime?.length || 0, weekly: data.weekly?.length || 0 };
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
-        }
-        if (milestonesRes.status === 'fulfilled' && milestonesRes.value.ok) {
-            try {
-                const data = await milestonesRes.value.json();
-                stats.milestones = { total: data.milestones?.length || 0, reached: data.milestones?.filter(m => m.reached)?.length || 0 };
-            } catch (_) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(_ instanceof Error ? _ : new Error(String(_)), { source: 'stats-achievements-tracker.js', context: 'catch' }); }}
+                if (key === 'videos') {
+                    stats.videos = {
+                        total: data.total_videos || 0,
+                        completed: data.completed_videos || 0,
+                        success_rate: data.success_rate || 0
+                    };
+                } else if (key === 'game') {
+                    stats.game = data.stats || {};
+                    stats.xp = data.stats?.xp || {};
+                } else if (key === 'achievements') {
+                    stats.achievements = {
+                        total: data.total_count || 0,
+                        earned: data.earned_count || 0,
+                        list: data.achievements || []
+                    };
+                } else if (key === 'battles') {
+                    stats.battles = data.stats || data || {};
+                } else if (key === 'points') {
+                    stats.points = data.points || {};
+                } else if (key === 'trophies') {
+                    stats.trophies = {
+                        total: data.allTime?.length || 0,
+                        weekly: data.weekly?.length || 0
+                    };
+                } else if (key === 'milestones') {
+                    stats.milestones = {
+                        total: data.milestones?.length || 0,
+                        reached: data.milestones?.filter(m => m.reached)?.length || 0
+                    };
+                }
+            } catch (_) { /* ignore malformed payload */ }
         }
 
         return stats;

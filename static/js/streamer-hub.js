@@ -89,7 +89,7 @@
 
   function bindChrome() {
     var obsUrl = absoluteUrl("/streamer/?obs=1");
-    var cleanUrl = absoluteUrl("/fleet-progress-monitor/");
+    var cleanUrl = absoluteUrl("/fleet-stream/");
 
     $("streamer-copy-obs") &&
       $("streamer-copy-obs").addEventListener("click", function () {

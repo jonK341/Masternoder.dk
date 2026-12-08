@@ -25,11 +25,12 @@ agent_controller_bp = Blueprint('agent_controller', __name__)
 
 @agent_controller_bp.route('/api/agent-controller/status', methods=['GET'])
 @agent_controller_bp.route('/api/agents/controller/status', methods=['GET'])  # Alternative route
+@agent_controller_bp.route('/api/agents/status', methods=['GET'])  # Common client alias
 def controller_status():
     """Get agent controller status"""
     try:
         result = agent_controller.get_status()
-        return jsonify({'success': True, 'controller': result}), 200
+        return jsonify({'success': True, 'controller': result, 'status': result}), 200
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

@@ -6,6 +6,9 @@
     </linearGradient>
   </defs>
   <rect width="192" height="192" rx="36" fill="url(#mn-g)"/>
+  <g transform="translate(96 96)">
+    <ellipse cx="0" cy="0" rx="78" ry="36" fill="none" stroke="#00D4FF" stroke-width="4" transform="rotate(-35)" opacity="0.95"/>
+  </g>
   <circle cx="96" cy="96" r="56" fill="#0A0E14" stroke="#39FF14" stroke-width="6"/>
   <text x="96" y="112" text-anchor="middle" font-family="system-ui,sans-serif" font-size="52" font-weight="700" fill="#39FF14">MN</text>
 </svg>

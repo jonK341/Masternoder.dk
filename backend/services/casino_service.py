@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -149,6 +150,10 @@ def _payment_config() -> Dict[str, Any]:
         "paypal_currency": str(rm.get("paypal_currency") or "USD"),
         "paypal_deposit_packs": packs,
         "mn2_buyin_packs": mn2_packs,
+        "withdraw_enabled": bool(rm.get("withdraw_enabled")),
+        "withdraw_min_usd": float(rm.get("withdraw_min_usd") or 5.0),
+        "withdraw_max_usd": float(rm.get("withdraw_max_usd") or 500.0),
+        "withdraw_daily_cap_usd": float(rm.get("withdraw_daily_cap_usd") or 1000.0),
         "disclaimer_coins": rm.get("disclaimer_coins") or cfg.get("disclaimer") or "",
         "disclaimer_mn2": rm.get("disclaimer_mn2") or (
             "MN2 bets use your on-chain wallet balance. Virtual coin bets remain separate."
@@ -164,15 +169,37 @@ def _paypal_enabled() -> bool:
     return pay["enabled"] and "paypal" in pay["rails"]
 
 
+def _exchange_stake_map() -> Dict[str, Dict[str, Any]]:
+    """symbol(lower) -> stake meta from exchange catalog."""
+    try:
+        from backend.services.crypto_exchange_service import list_casino_stake_assets
+
+        return {
+            str(a.get("symbol") or "").strip().lower(): a
+            for a in (list_casino_stake_assets() or [])
+            if str(a.get("symbol") or "").strip()
+        }
+    except Exception:
+        return {"mn2": {"symbol": "mn2", "label": "MN2", "min_bet": 0.05, "max_bet": 5.0, "decimals": 8}}
+
+
 def _normalize_currency(currency: Optional[str]) -> str:
     c = (currency or "coins").strip().lower()
     pay = _payment_config()
     if c in ("usd", "paypal", "fiat"):
         if pay["enabled"] and "paypal" in pay["rails"]:
             return "usd"
-    if c == "mn2":
-        if pay["enabled"] and "mn2" in pay["rails"]:
-            return "mn2"
+        return "coins"
+    if c == "coins":
+        return "coins"
+    if not pay["enabled"]:
+        return "coins"
+    # Exchange catalog coins (mn2, btc, eth, usdt, …) as stake rails
+    if c in _exchange_stake_map():
+        if c == "mn2" and "mn2" not in (pay.get("rails") or []):
+            # Keep MN2 gated on the classic rail when listed
+            return "coins"
+        return c
     return "coins"
 
 
@@ -190,11 +217,30 @@ def _user_fiat_balance(user_id: str) -> float:
 
 
 def _user_balance(user_id: str, currency: str) -> float:
-    if currency == "mn2":
-        return _user_mn2_balance(user_id)
+    if currency == "coins":
+        return _user_coins(user_id)
     if currency == "usd":
         return _user_fiat_balance(user_id)
-    return _user_coins(user_id)
+    if currency == "mn2":
+        return _user_mn2_balance(user_id)
+    try:
+        from backend.services.crypto_exchange_service import get_symbol_balance
+
+        return float(get_symbol_balance(user_id, currency.upper()) or 0)
+    except Exception:
+        return 0.0
+
+
+def _asset_decimals(currency: str) -> int:
+    if currency == "usd":
+        return 2
+    if currency == "coins":
+        return 0
+    meta = _exchange_stake_map().get(currency) or {}
+    try:
+        return max(0, min(12, int(meta.get("decimals") or 8)))
+    except (TypeError, ValueError):
+        return 8
 
 
 def _parse_bet_amount(bet: Any, currency: str) -> Optional[float]:
@@ -202,27 +248,26 @@ def _parse_bet_amount(bet: Any, currency: str) -> Optional[float]:
         amount = float(bet)
     except (TypeError, ValueError):
         return None
-    if currency == "mn2":
-        return round(amount, 8)
-    if currency == "usd":
-        return round(amount, 2)
-    return float(int(amount))
+    if currency == "coins":
+        return float(int(amount))
+    return round(amount, _asset_decimals(currency))
 
 
 def _round_payout(amount: float, currency: str) -> float:
-    if currency == "mn2":
-        return round(amount, 8)
-    if currency == "usd":
-        return round(amount, 2)
-    return float(int(round(amount)))
+    if currency == "coins":
+        return float(int(round(amount)))
+    return round(amount, _asset_decimals(currency))
 
 
 def _currency_label(currency: str) -> str:
-    if currency == "mn2":
-        return "MN2"
+    if currency == "coins":
+        return "coins"
     if currency == "usd":
         return "USD"
-    return "coins"
+    meta = _exchange_stake_map().get(currency)
+    if meta and meta.get("label"):
+        return str(meta["label"])
+    return (currency or "").upper() or "coins"
 
 
 def _mn2_config() -> Dict[str, Any]:
@@ -276,14 +321,39 @@ def get_public_config() -> Dict[str, Any]:
             row["payout_multipliers"] = game.get("payout_multipliers")
         if str(key).startswith("slot_"):
             for field in (
-                "icon", "volatility", "rtp_estimate", "reels", "symbol_display",
+                "icon", "volatility", "rtp_estimate", "reels", "rows", "symbol_display",
                 "wild_symbols", "scatter_symbol", "scatter_min", "scatter_multiplier",
                 "jackpot_symbol", "jackpot_multiplier", "paytable", "weights",
+                "theme_color", "accent", "glow_color", "version", "math_id", "math_mode",
+                "free_spins", "paylines", "bonus_game", "mult_symbols", "strips",
+                "expanding_wilds", "mystery", "cascades", "hold_spin", "collect_meter",
+                "buy_bonus", "jackpot_ladder", "clip_replay", "duel_race",
             ):
                 if game.get(field) is not None:
                     row[field] = game.get(field)
+            row["art_pack"] = _slot_art_pack(
+                key,
+                symbols=list(game.get("symbols") or []),
+                symbol_display=game.get("symbol_display") if isinstance(game.get("symbol_display"), dict) else {},
+            )
             row["has_wild"] = bool(game.get("wild_symbols"))
             row["has_scatter"] = bool(game.get("scatter_symbol"))
+            row["has_free_spins"] = bool(game.get("free_spins"))
+            row["has_bonus_game"] = bool(
+                (game.get("bonus_game") or {}).get("enabled")
+                if isinstance(game.get("bonus_game"), dict)
+                else False
+            )
+            row["has_mult"] = bool(game.get("mult_symbols"))
+            row["has_hold_spin"] = bool((game.get("hold_spin") or {}).get("enabled")) if isinstance(game.get("hold_spin"), dict) else False
+            row["has_cascades"] = bool((game.get("cascades") or {}).get("enabled")) if isinstance(game.get("cascades"), dict) else False
+            row["has_expanding_wilds"] = bool((game.get("expanding_wilds") or {}).get("enabled")) if isinstance(game.get("expanding_wilds"), dict) else False
+            row["has_mystery"] = bool((game.get("mystery") or {}).get("enabled")) if isinstance(game.get("mystery"), dict) else False
+            row["has_buy_bonus"] = bool((game.get("buy_bonus") or {}).get("enabled")) if isinstance(game.get("buy_bonus"), dict) else False
+            row["has_collect_meter"] = bool((game.get("collect_meter") or {}).get("enabled")) if isinstance(game.get("collect_meter"), dict) else False
+            row["has_jackpot_ladder"] = bool((game.get("jackpot_ladder") or {}).get("enabled")) if isinstance(game.get("jackpot_ladder"), dict) else False
+            row["buy_bonus_cost_mult"] = float((game.get("buy_bonus") or {}).get("cost_mult") or 50) if isinstance(game.get("buy_bonus"), dict) else None
+            row["platform"] = "v2" if str(game.get("version") or "").startswith("2") or str(key).endswith("_v2") else "v1"
         if key == "crash":
             for field in (
                 "icon", "rtp_estimate", "house_edge", "growth_per_second",
@@ -328,6 +398,7 @@ def get_public_config() -> Dict[str, Any]:
     mn2_cfg = _mn2_config()
     featured = cfg.get("featured_games") if isinstance(cfg.get("featured_games"), list) else []
     social_links = cfg.get("social_links") if isinstance(cfg.get("social_links"), list) else []
+    stake_currencies = _stake_currency_catalog(pay)
     return {
         "currency": cfg.get("currency") or "coins",
         "disclaimer": pay["disclaimer_coins"] if not pay["enabled"] else pay["disclaimer_mn2"],
@@ -337,6 +408,7 @@ def get_public_config() -> Dict[str, Any]:
         "featured_games": featured,
         "social_links": social_links,
         "games": public_games,
+        "stake_currencies": stake_currencies,
         "real_money": {
             "enabled": pay["enabled"],
             "rails": pay["rails"],
@@ -346,10 +418,64 @@ def get_public_config() -> Dict[str, Any]:
             "paypal_max_bet": pay["paypal_max_bet"],
             "paypal_currency": pay["paypal_currency"],
             "paypal_deposit_packs": pay["paypal_deposit_packs"],
+            "withdraw_enabled": pay["withdraw_enabled"],
+            "withdraw_min_usd": pay["withdraw_min_usd"],
+            "withdraw_max_usd": pay["withdraw_max_usd"],
+            "withdraw_daily_cap_usd": pay["withdraw_daily_cap_usd"],
             "ticker": mn2_cfg.get("ticker") or "MN2",
             "coins_per_mn2": float(mn2_cfg.get("coins_per_mn2") or 100),
+            "stake_currencies": stake_currencies,
         },
     }
+
+
+def _stake_currency_catalog(pay: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Coins + USD + every exchange catalog coin for the casino stake bar."""
+    pay = pay or _payment_config()
+    raw = _load_config()
+    rows: List[Dict[str, Any]] = [
+        {
+            "id": "coins",
+            "label": "Coins",
+            "name": "Virtual coins",
+            "kind": "virtual",
+            "min_bet": float(raw.get("min_bet") or 1),
+            "max_bet": float(raw.get("max_bet") or 500),
+            "decimals": 0,
+            "enabled": True,
+        }
+    ]
+    if pay.get("enabled") and "paypal" in (pay.get("rails") or []):
+        rows.append({
+            "id": "usd",
+            "label": "USD",
+            "name": "PayPal USD balance",
+            "kind": "fiat",
+            "min_bet": float(pay.get("paypal_min_bet") or 0.5),
+            "max_bet": float(pay.get("paypal_max_bet") or 25),
+            "decimals": 2,
+            "enabled": True,
+        })
+    if pay.get("enabled"):
+        for asset in _exchange_stake_map().values():
+            sym = str(asset.get("symbol") or "").strip().lower()
+            if not sym or sym == "coins":
+                continue
+            if sym == "mn2" and "mn2" not in (pay.get("rails") or []):
+                continue
+            rows.append({
+                "id": sym,
+                "label": asset.get("label") or sym.upper(),
+                "name": asset.get("name") or sym.upper(),
+                "kind": "exchange",
+                "min_bet": float(asset.get("min_bet") or 0.001),
+                "max_bet": float(asset.get("max_bet") or 1),
+                "decimals": int(asset.get("decimals") or 8),
+                "price_usd": asset.get("price_usd"),
+                "category": asset.get("category") or "",
+                "enabled": True,
+            })
+    return rows
 
 
 def _user_coins(user_id: str) -> float:
@@ -366,6 +492,13 @@ def get_balance(user_id: str) -> Dict[str, Any]:
     try:
         cfg = get_public_config()
         pay = _payment_config()
+        stake_currencies = cfg.get("stake_currencies") or _stake_currency_catalog(pay)
+        exchange_balances: Dict[str, float] = {}
+        for row in stake_currencies:
+            rid = str(row.get("id") or "").strip().lower()
+            if not rid or rid in ("coins", "usd"):
+                continue
+            exchange_balances[rid] = round(_user_balance(user_id, rid), 12)
         return {
             "success": True,
             "user_id": user_id,
@@ -373,6 +506,8 @@ def get_balance(user_id: str) -> Dict[str, Any]:
             "balance": _user_coins(user_id),
             "mn2_balance": _user_mn2_balance(user_id),
             "fiat_balance": _user_fiat_balance(user_id),
+            "exchange_balances": exchange_balances,
+            "stake_currencies": stake_currencies,
             "real_money": {
                 "enabled": pay["enabled"],
                 "rails": pay["rails"],
@@ -381,9 +516,14 @@ def get_balance(user_id: str) -> Dict[str, Any]:
                 "paypal_min_bet": pay["paypal_min_bet"],
                 "paypal_max_bet": pay["paypal_max_bet"],
                 "paypal_deposit_packs": pay["paypal_deposit_packs"],
+                "withdraw_enabled": pay["withdraw_enabled"],
+                "withdraw_min_usd": pay["withdraw_min_usd"],
+                "withdraw_max_usd": pay["withdraw_max_usd"],
+                "withdraw_daily_cap_usd": pay["withdraw_daily_cap_usd"],
                 "disclaimer_mn2": pay["disclaimer_mn2"],
                 "disclaimer_paypal": pay["disclaimer_paypal"],
                 "disclaimer_coins": pay["disclaimer_coins"],
+                "stake_currencies": stake_currencies,
             },
             "active_currency": "coins",
             "bets_today": _count_bets_today(user_id),
@@ -475,11 +615,20 @@ def _validate_bet(user_id: str, bet: float, currency: str = "coins") -> Optional
             return f"Minimum bet is ${pay['paypal_min_bet']:.2f} USD"
         if amount > pay["paypal_max_bet"]:
             return f"Maximum bet is ${pay['paypal_max_bet']:.2f} USD"
-    else:
+    elif currency == "coins":
         if amount < cfg["min_bet"]:
             return f"Minimum bet is {cfg['min_bet']} coins"
         if amount > cfg["max_bet"]:
             return f"Maximum bet is {cfg['max_bet']} coins"
+    else:
+        meta = _exchange_stake_map().get(currency) or {}
+        min_bet = float(meta.get("min_bet") or 0.001)
+        max_bet = float(meta.get("max_bet") or (min_bet * 100))
+        label = _currency_label(currency)
+        if amount < min_bet:
+            return f"Minimum bet is {min_bet} {label}"
+        if amount > max_bet:
+            return f"Maximum bet is {max_bet} {label}"
     daily_cap = int(cfg["max_bets_per_day"])
     try:
         from backend.services.casino_responsible_gaming import profit_agent_daily_cap
@@ -519,9 +668,20 @@ def _apply_balance_delta(
     elif currency == "usd":
         point_type = "casino_fiat_balance"
         source = "casino_paypal"
-    else:
+    elif currency == "coins":
         point_type = "coins"
         source = "casino"
+    else:
+        from backend.services.crypto_exchange_service import adjust_symbol_balance
+
+        adjust_symbol_balance(
+            user_id,
+            currency.upper(),
+            float(delta),
+            source="casino_exchange",
+            meta={"game": game, "currency": currency, **meta},
+        )
+        return
     unified_points_db.add_points(
         user_id=user_id,
         point_type=point_type,
@@ -589,6 +749,22 @@ def _finalize_bet(
             from backend.services.exchange_casino_leaderboard_service import record_highroller_net
 
             record_highroller_net(user_id, net)
+        except Exception:
+            pass
+        try:
+            from backend.services.mn2_limb_head_bridge import notify_battle_outcome
+
+            notify_battle_outcome(
+                player_id=user_id,
+                game=game,
+                bet_mn2=bet,
+                outcome=outcome,
+                payout_mn2=payout,
+                bet_id=row["bet_id"],
+                details=details if isinstance(details, dict) else {},
+                txid=f"ledger:casino:{row['bet_id']}",
+                route="sinks",
+            )
         except Exception:
             pass
         if net > 0 and outcome in ("win", "jackpot", "payout"):
@@ -1190,6 +1366,10 @@ def set_casino_social_preferences(
     *,
     share_wins: Optional[bool] = None,
     country_code: Optional[str] = None,
+    email_win_digest: Optional[bool] = None,
+    digest_email: Optional[str] = None,
+    push_free_daily: Optional[bool] = None,
+    push_jackpot: Optional[bool] = None,
 ) -> Dict[str, Any]:
     from backend.services import casino_social_service
 
@@ -1197,6 +1377,10 @@ def set_casino_social_preferences(
         user_id,
         share_wins=share_wins,
         country_code=country_code,
+        email_win_digest=email_win_digest,
+        digest_email=digest_email,
+        push_free_daily=push_free_daily,
+        push_jackpot=push_jackpot,
     )
 
 
@@ -2366,6 +2550,10 @@ def get_slot_of_the_day() -> Dict[str, Any]:
     if not machines:
         return {"success": True, "enabled": True, "slot": None, "message": "No slots configured"}
 
+    # Prefer v2 machines for Slot of the Day when present
+    v2 = [m for m in machines if str(m.get("platform") or "") == "v2" or str(m.get("id") or "").endswith("_v2")]
+    pool = v2 or machines
+
     override_id = (sod.get("slot_id") or "").strip()
     rotate = sod.get("rotate_daily", True)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -2375,8 +2563,8 @@ def get_slot_of_the_day() -> Dict[str, Any]:
         if not picked:
             return {"success": True, "enabled": True, "slot": None, "error": "slot_id not found"}
     else:
-        idx = sum(ord(c) for c in day) % len(machines)
-        picked = machines[idx]
+        idx = sum(ord(c) for c in day) % len(pool)
+        picked = pool[idx]
 
     games = (cfg.get("games") or {})
     game_cfg = games.get(picked["id"]) if isinstance(games, dict) else {}
@@ -2403,7 +2591,7 @@ def get_seasonal_slots() -> Dict[str, Any]:
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     windows_cfg = seasonal.get("windows") if isinstance(seasonal.get("windows"), list) else []
-    machines = {m["id"]: m for m in (list_slot_machines().get("slots") or []) if m.get("id")}
+    machines = {m["id"]: m for m in _base_slot_catalog() if m.get("id")}
     active_windows: List[Dict[str, Any]] = []
     merged_slots: Dict[str, Dict[str, Any]] = {}
 
@@ -2428,6 +2616,9 @@ def get_seasonal_slots() -> Dict[str, Any]:
         for slot_id, overlay in overlays.items():
             if not isinstance(overlay, dict):
                 continue
+            # Skip broken refs that are not real machines (and not _v2 aliases)
+            if slot_id not in machines and not str(slot_id).endswith("_v2"):
+                continue
             base = machines.get(slot_id) or {"id": slot_id, "label": slot_id, "icon": "🎰"}
             existing = merged_slots.get(slot_id) or dict(base)
             label = (base.get("label") or slot_id) + str(overlay.get("label_suffix") or "")
@@ -2439,6 +2630,7 @@ def get_seasonal_slots() -> Dict[str, Any]:
                 "theme_color": overlay.get("theme_color") or existing.get("theme_color"),
                 "accent": overlay.get("accent") or existing.get("accent"),
                 "glow_color": overlay.get("glow_color") or existing.get("glow_color"),
+                "skin_pack": overlay.get("skin_pack") or existing.get("skin_pack"),
                 "seasonal": True,
                 "seasonal_window": win.get("id"),
                 "seasonal_label": win.get("label"),
@@ -2992,20 +3184,36 @@ def get_deposit_packs(user_id: str = "") -> Dict[str, Any]:
     return get_paypal_deposit_packs(user_id)
 
 
-def get_mn2_buyin_packs() -> Dict[str, Any]:
+def get_mn2_buyin_packs(user_id: str = "") -> Dict[str, Any]:
     """B6 — MN2-priced packs that credit casino USD play balance."""
     pay = _payment_config()
+    uid = (user_id or "").strip()
+    mn2_bal = _user_mn2_balance(uid) if uid else 0.0
+    enabled = bool(pay.get("enabled")) and "mn2" in (pay.get("rails") or [])
     packs = []
     for row in pay.get("mn2_buyin_packs") or []:
         if not isinstance(row, dict) or not row.get("id"):
             continue
+        price = float(row.get("price_mn2") or 0)
+        credit = float(row.get("casino_usd_credit") or 0)
+        can_afford = bool(uid) and mn2_bal + 1e-9 >= price and price > 0
         packs.append({
             "id": str(row["id"]),
             "label": row.get("label") or row["id"],
-            "price_mn2": float(row.get("price_mn2") or 0),
-            "casino_usd_credit": float(row.get("casino_usd_credit") or 0),
+            "price_mn2": price,
+            "casino_usd_credit": credit,
+            "tag": row.get("tag"),
+            "can_afford": can_afford,
+            "available": price > 0 and credit > 0,
         })
-    return {"success": True, "packs": packs, "rail": "mn2"}
+    return {
+        "success": True,
+        "enabled": enabled,
+        "packs": packs,
+        "rail": "mn2",
+        "mn2_balance": round(mn2_bal, 8),
+        "fiat_balance": _user_fiat_balance(uid) if uid else 0.0,
+    }
 
 
 def _mn2_buyin_pack(pack_id: str) -> Optional[Dict[str, Any]]:
@@ -3043,11 +3251,42 @@ def purchase_mn2_buyin_pack(user_id: str, pack_id: str) -> Dict[str, Any]:
         )
     except Exception as e:
         return {"success": False, "error": str(e)}
+    try:
+        from backend.services.house_income_aggregator import append_cashflow_event
+
+        append_cashflow_event({
+            "type": "mn2_buyin",
+            "user_id": uid,
+            "pack_id": pack_id,
+            "price_mn2": price,
+            "casino_usd_credit": credit,
+        })
+    except Exception:
+        pass
+    limb_sink: Dict[str, Any] = {}
+    limb_referral: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_spend_and_referral
+
+        limb_sink, limb_referral = notify_spend_and_referral(
+            user_id=uid,
+            amount_mn2=price,
+            source="casino",
+            sku=pack_id,
+            txid=f"ledger:casino_buyin:{uid}:{pack_id}",
+            qualify_kind="casino_buyin",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_sink = {"ok": False, "error": str(ex)}
     return {
         "success": True,
         "pack_id": pack_id,
         "price_mn2": price,
         "casino_usd_credited": credit,
+        "mn2_balance": _user_mn2_balance(uid),
+        "fiat_balance": _user_fiat_balance(uid),
+        "limb_sink": limb_sink,
+        "limb_referral": limb_referral,
     }
 
 
@@ -3062,6 +3301,249 @@ def _deposit_pack(pack_id: str) -> Optional[Dict[str, Any]]:
         if row.get("id") == pack_id:
             return row
     return None
+
+
+def _withdrawals_path() -> str:
+    log_dir = _log_dir()
+    os.makedirs(log_dir, exist_ok=True)
+    return os.path.join(log_dir, "casino_paypal_withdrawals.json")
+
+
+def _load_withdrawals() -> Dict[str, Any]:
+    path = _withdrawals_path()
+    if not os.path.isfile(path):
+        return {"pending": {}, "completed": {}, "failed": {}}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {"pending": {}, "completed": {}, "failed": {}}
+        data.setdefault("pending", {})
+        data.setdefault("completed", {})
+        data.setdefault("failed", {})
+        return data
+    except Exception:
+        return {"pending": {}, "completed": {}, "failed": {}}
+
+
+def _save_withdrawals(data: Dict[str, Any]) -> None:
+    try:
+        with open(_withdrawals_path(), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        pass
+
+
+def _user_withdrawn_today(user_id: str) -> float:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    total = 0.0
+    data = _load_withdrawals()
+    for row in (data.get("completed") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("user_id") or "") != user_id:
+            continue
+        ts = str(row.get("completed_at") or row.get("created_at") or "")
+        if ts.startswith(today):
+            total += float(row.get("amount_usd") or 0)
+    return round(total, 2)
+
+
+def get_withdraw_config(user_id: str = "") -> Dict[str, Any]:
+    pay = _payment_config()
+    uid = (user_id or "").strip()
+    bal = _user_fiat_balance(uid) if uid else 0.0
+    withdrawn_today = _user_withdrawn_today(uid) if uid else 0.0
+    daily_remaining = max(0.0, float(pay["withdraw_daily_cap_usd"]) - withdrawn_today)
+    enabled = bool(pay.get("withdraw_enabled")) and _paypal_enabled()
+    return {
+        "success": True,
+        "enabled": enabled,
+        "min_usd": pay["withdraw_min_usd"],
+        "max_usd": pay["withdraw_max_usd"],
+        "daily_cap_usd": pay["withdraw_daily_cap_usd"],
+        "withdrawn_today_usd": withdrawn_today,
+        "daily_remaining_usd": round(daily_remaining, 2),
+        "fiat_balance": round(bal, 2),
+        "currency": pay.get("paypal_currency") or "USD",
+    }
+
+
+def request_fiat_withdraw(
+    user_id: str,
+    amount_usd: float,
+    paypal_email: str,
+    *,
+    idempotency_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Debit casino_fiat_balance and send PayPal payout. Fail-closed when disabled."""
+    pay = _payment_config()
+    if not _paypal_enabled() or not pay.get("withdraw_enabled"):
+        return {"success": False, "error": "USD withdraw is not enabled", "code": "WITHDRAW_DISABLED"}
+    uid = (user_id or "").strip()
+    email = (paypal_email or "").strip()
+    if not uid:
+        return {"success": False, "error": "user_id required"}
+    if not email or "@" not in email:
+        return {"success": False, "error": "Valid PayPal email required", "code": "INVALID_EMAIL"}
+    try:
+        amount = round(float(amount_usd or 0), 2)
+    except (TypeError, ValueError):
+        return {"success": False, "error": "Invalid amount"}
+    if amount < float(pay["withdraw_min_usd"]):
+        return {
+            "success": False,
+            "error": f"Minimum withdraw is ${pay['withdraw_min_usd']:.2f}",
+            "code": "BELOW_MIN",
+        }
+    if amount > float(pay["withdraw_max_usd"]):
+        return {
+            "success": False,
+            "error": f"Maximum withdraw is ${pay['withdraw_max_usd']:.2f}",
+            "code": "ABOVE_MAX",
+        }
+    try:
+        from flask import has_request_context, request
+        from backend.services.account_security_service import check_real_money_action
+
+        token = None
+        if has_request_context():
+            data = request.get_json(silent=True) or {}
+            token = data.get("verification_token") or data.get("security_token")
+        sec_err = check_real_money_action(uid, verification_token=token)
+        if sec_err:
+            return {"success": False, "error": sec_err, "code": "SECURITY_VERIFICATION_REQUIRED"}
+    except Exception:
+        pass
+
+    withdrawn_today = _user_withdrawn_today(uid)
+    if withdrawn_today + amount > float(pay["withdraw_daily_cap_usd"]) + 1e-9:
+        return {
+            "success": False,
+            "error": "Daily withdraw cap exceeded",
+            "code": "DAILY_CAP",
+            "withdrawn_today_usd": withdrawn_today,
+            "daily_cap_usd": pay["withdraw_daily_cap_usd"],
+        }
+
+    bal = _user_fiat_balance(uid)
+    if bal + 1e-9 < amount:
+        return {"success": False, "error": "Insufficient USD balance", "code": "INSUFFICIENT_FUNDS"}
+
+    key = (idempotency_key or "").strip() or f"{uid}:{amount:.2f}:{email}:{datetime.now(timezone.utc).strftime('%Y%m%d%H')}"
+    store = _load_withdrawals()
+    if key in (store.get("completed") or {}):
+        prev = store["completed"][key]
+        return {
+            "success": True,
+            "already_processed": True,
+            "withdraw_id": key,
+            "amount_usd": prev.get("amount_usd"),
+            "fiat_balance": _user_fiat_balance(uid),
+            "payout_batch_id": prev.get("payout_batch_id"),
+        }
+    if key in (store.get("pending") or {}):
+        return {"success": False, "error": "Withdraw already in progress", "code": "IN_FLIGHT", "withdraw_id": key}
+
+    store.setdefault("pending", {})[key] = {
+        "user_id": uid,
+        "amount_usd": amount,
+        "paypal_email": email,
+        "created_at": _iso(),
+    }
+    _save_withdrawals(store)
+
+    try:
+        _apply_balance_delta(
+            uid,
+            -amount,
+            "usd",
+            "paypal_withdraw",
+            {"withdraw_id": key, "paypal_email": email},
+        )
+    except Exception as exc:
+        store["pending"].pop(key, None)
+        store.setdefault("failed", {})[key] = {
+            "user_id": uid,
+            "amount_usd": amount,
+            "error": str(exc),
+            "phase": "debit",
+            "failed_at": _iso(),
+        }
+        _save_withdrawals(store)
+        return {"success": False, "error": f"Debit failed: {exc}", "code": "DEBIT_FAILED"}
+
+    try:
+        from backend.services.paypal_service import create_payout
+
+        payout = create_payout(
+            email,
+            amount,
+            currency=str(pay.get("paypal_currency") or "USD"),
+            note="MasterNoder2 Casino USD withdraw",
+            sender_batch_id=f"casino-wd-{key}"[:127],
+        )
+    except Exception as exc:
+        payout = {"success": False, "error": str(exc)}
+
+    if not payout.get("success"):
+        try:
+            _apply_balance_delta(
+                uid,
+                amount,
+                "usd",
+                "paypal_withdraw_refund",
+                {"withdraw_id": key, "phase": "payout_failed_refund"},
+            )
+        except Exception:
+            pass
+        store["pending"].pop(key, None)
+        store.setdefault("failed", {})[key] = {
+            "user_id": uid,
+            "amount_usd": amount,
+            "paypal_email": email,
+            "error": payout.get("error") or "payout_failed",
+            "phase": "payout",
+            "failed_at": _iso(),
+        }
+        _save_withdrawals(store)
+        return {
+            "success": False,
+            "error": payout.get("error") or "PayPal payout failed",
+            "code": "PAYOUT_FAILED",
+            "fiat_balance": _user_fiat_balance(uid),
+        }
+
+    store["pending"].pop(key, None)
+    store.setdefault("completed", {})[key] = {
+        "user_id": uid,
+        "amount_usd": amount,
+        "paypal_email": email,
+        "payout_batch_id": payout.get("payout_batch_id"),
+        "sender_batch_id": payout.get("sender_batch_id"),
+        "completed_at": _iso(),
+    }
+    _save_withdrawals(store)
+    try:
+        from backend.services.house_income_aggregator import append_cashflow_event
+
+        append_cashflow_event({
+            "type": "paypal_withdraw",
+            "user_id": uid,
+            "amount_usd": amount,
+            "withdraw_id": key,
+            "payout_batch_id": payout.get("payout_batch_id"),
+        })
+    except Exception:
+        pass
+    return {
+        "success": True,
+        "withdraw_id": key,
+        "amount_usd": amount,
+        "paypal_email": email,
+        "payout_batch_id": payout.get("payout_batch_id"),
+        "fiat_balance": _user_fiat_balance(uid),
+    }
 
 
 def create_paypal_deposit_order(user_id: str, pack_id: str, base_url: str) -> Dict[str, Any]:
@@ -3140,6 +3622,34 @@ def create_paypal_deposit_order(user_id: str, pack_id: str, base_url: str) -> Di
     }
 
 
+def _record_failed_paypal_deposit(
+    deposits: Dict[str, Any],
+    *,
+    order_id: str,
+    user_id: str,
+    pack_id: str,
+    reason: str,
+    code: str,
+    expected_usd: float,
+    captured_usd: float = 0.0,
+    capture_id: Optional[str] = None,
+    refund: Optional[Dict[str, Any]] = None,
+) -> None:
+    deposits.setdefault("pending", {}).pop(order_id, None)
+    deposits.setdefault("failed", {})[order_id] = {
+        "user_id": user_id,
+        "pack_id": pack_id,
+        "reason": reason,
+        "code": code,
+        "expected_usd": expected_usd,
+        "captured_usd": captured_usd,
+        "capture_id": capture_id,
+        "refund": refund or {},
+        "failed_at": _iso(),
+    }
+    _save_paypal_deposits(deposits)
+
+
 def capture_paypal_deposit(user_id: str, order_id: str, pack_id: Optional[str] = None) -> Dict[str, Any]:
     if not _paypal_enabled():
         return {"success": False, "error": "PayPal casino deposits are not enabled"}
@@ -3156,46 +3666,159 @@ def capture_paypal_deposit(user_id: str, order_id: str, pack_id: Optional[str] =
             "amount_usd": captured.get("amount_usd"),
         }
     pending = (deposits.get("pending") or {}).get(order_id)
-    if pending:
-        pending_uid = str(pending.get("user_id") or "").strip()
-        req = str(user_id or "").strip()
-        if not req or req.lower() == "default_user":
-            user_id = pending_uid or req
-        elif pending_uid and pending_uid != req:
-            return {"success": False, "error": "Order does not belong to this user"}
-    pack = _deposit_pack((pack_id or (pending or {}).get("pack_id") or "").strip())
+    if not pending:
+        return {"success": False, "error": "Unknown or expired deposit order"}
+    pending_uid = str(pending.get("user_id") or "").strip()
+    req = str(user_id or "").strip()
+    if not req or req.lower() == "default_user":
+        user_id = pending_uid or req
+    elif pending_uid and pending_uid != req:
+        return {"success": False, "error": "Order does not belong to this user"}
+    pending_pack_id = str(pending.get("pack_id") or "").strip()
+    req_pack = str(pack_id or "").strip()
+    if req_pack and pending_pack_id and req_pack != pending_pack_id:
+        return {"success": False, "error": "Pack does not match pending order"}
+    resolved_pack_id = pending_pack_id or req_pack
+    pack = _deposit_pack(resolved_pack_id)
     if not pack:
         return {"success": False, "error": "Unknown deposit pack"}
+    expected_amount = round(float(pending.get("amount_usd") or pack.get("amount_usd") or 0), 2)
+    if expected_amount <= 0:
+        return {"success": False, "error": "Invalid pending deposit amount", "code": "INVALID_PENDING_AMOUNT"}
+    expected_ccy = str(_payment_config().get("paypal_currency") or "USD").upper()
+
+    # Prefetch order amount/currency BEFORE capture whenever PayPal exposes them.
     try:
-        from backend.services.paypal_service import capture_order
+        from backend.services.paypal_service import get_checkout_order, order_amount_currency
+
+        preview = get_checkout_order(order_id)
+        if preview.get("success"):
+            pre_amt, pre_ccy = order_amount_currency(preview)
+            if pre_amt > 0 and abs(pre_amt - expected_amount) > 0.01:
+                return {
+                    "success": False,
+                    "error": "Order amount does not match deposit pack",
+                    "code": "AMOUNT_MISMATCH",
+                    "expected_usd": expected_amount,
+                    "order_usd": round(pre_amt, 2),
+                }
+            if pre_ccy and expected_ccy and pre_ccy != expected_ccy:
+                return {
+                    "success": False,
+                    "error": "Order currency does not match deposit pack",
+                    "code": "CURRENCY_MISMATCH",
+                    "expected_currency": expected_ccy,
+                    "order_currency": pre_ccy,
+                }
+    except Exception:
+        pass
+
+    try:
+        from backend.services.paypal_service import capture_order, refund_capture
 
         result = capture_order(order_id)
     except Exception as exc:
         return {"success": False, "error": str(exc)}
     if not result.get("success"):
         return {"success": False, "error": result.get("error", "Capture failed")}
-    amount = round(float(result.get("amount") or pack.get("amount_usd") or 0), 2)
+    amount = round(float(result.get("amount") or 0), 2)
+    currency = str(result.get("currency") or "USD").upper()
+    capture_id = result.get("capture_id")
+    mismatch_code = None
+    mismatch_error = None
     if amount <= 0:
-        return {"success": False, "error": "Invalid captured amount"}
-    _apply_balance_delta(
-        user_id,
-        amount,
-        "usd",
-        "paypal_deposit",
-        {
-            "order_id": order_id,
-            "capture_id": result.get("capture_id"),
-            "pack_id": pack["id"],
-        },
-    )
-    bonus_meta: Dict[str, Any] = {}
+        mismatch_code, mismatch_error = "INVALID_CAPTURED_AMOUNT", "Invalid captured amount"
+    elif abs(amount - expected_amount) > 0.01:
+        mismatch_code, mismatch_error = "AMOUNT_MISMATCH", "Captured amount does not match deposit pack"
+    elif currency and expected_ccy and currency != expected_ccy:
+        mismatch_code, mismatch_error = "CURRENCY_MISMATCH", "Captured currency does not match deposit pack"
+    if mismatch_code:
+        refund_meta: Dict[str, Any] = {}
+        if capture_id:
+            try:
+                refund_meta = refund_capture(
+                    str(capture_id),
+                    amount_usd=amount if amount > 0 else None,
+                    currency=currency or expected_ccy,
+                    note="Casino deposit validation failed — automatic refund",
+                )
+            except Exception as exc:
+                refund_meta = {"success": False, "error": str(exc)}
+        _record_failed_paypal_deposit(
+            deposits,
+            order_id=order_id,
+            user_id=user_id,
+            pack_id=str(pack["id"]),
+            reason=mismatch_error or mismatch_code,
+            code=mismatch_code,
+            expected_usd=expected_amount,
+            captured_usd=amount,
+            capture_id=str(capture_id) if capture_id else None,
+            refund=refund_meta,
+        )
+        return {
+            "success": False,
+            "error": mismatch_error,
+            "code": mismatch_code,
+            "expected_usd": expected_amount,
+            "captured_usd": amount,
+            "refund": refund_meta,
+        }
+    try:
+        _apply_balance_delta(
+            user_id,
+            amount,
+            "usd",
+            "paypal_deposit",
+            {
+                "order_id": order_id,
+                "capture_id": capture_id,
+                "pack_id": pack["id"],
+            },
+        )
+    except Exception as exc:
+        refund_meta = {}
+        if capture_id:
+            try:
+                refund_meta = refund_capture(
+                    str(capture_id),
+                    amount_usd=amount,
+                    currency=currency or expected_ccy,
+                    note="Casino deposit credit failed — automatic refund",
+                )
+            except Exception as refund_exc:
+                refund_meta = {"success": False, "error": str(refund_exc)}
+        _record_failed_paypal_deposit(
+            deposits,
+            order_id=order_id,
+            user_id=user_id,
+            pack_id=str(pack["id"]),
+            reason=str(exc),
+            code="CREDIT_FAILED",
+            expected_usd=expected_amount,
+            captured_usd=amount,
+            capture_id=str(capture_id) if capture_id else None,
+            refund=refund_meta,
+        )
+        return {
+            "success": False,
+            "error": f"Deposit credit failed: {exc}",
+            "code": "CREDIT_FAILED",
+            "refund": refund_meta,
+        }
+    bonus_meta: Dict[str, Any] = {"bonus_usd": 0.0, "bonus_coins": 0, "bonus_ok": True, "bonus_errors": []}
     try:
         from backend.services import casino_deposit_packs_service
 
         bonus_meta = casino_deposit_packs_service.apply_pack_bonuses(user_id, pack)
         casino_deposit_packs_service.record_pack_purchase(user_id, str(pack["id"]))
-    except Exception:
-        pass
+    except Exception as exc:
+        bonus_meta = {
+            "bonus_usd": 0.0,
+            "bonus_coins": 0,
+            "bonus_ok": False,
+            "bonus_errors": [str(exc)],
+        }
     deposits.setdefault("pending", {}).pop(order_id, None)
     deposits.setdefault("captured", {})[order_id] = {
         "user_id": user_id,
@@ -3203,7 +3826,9 @@ def capture_paypal_deposit(user_id: str, order_id: str, pack_id: Optional[str] =
         "amount_usd": amount,
         "bonus_usd": bonus_meta.get("bonus_usd") or 0,
         "bonus_coins": bonus_meta.get("bonus_coins") or 0,
-        "capture_id": result.get("capture_id"),
+        "bonus_ok": bonus_meta.get("bonus_ok", True),
+        "bonus_errors": bonus_meta.get("bonus_errors") or [],
+        "capture_id": capture_id,
         "captured_at": _iso(),
     }
     _save_paypal_deposits(deposits)
@@ -3214,7 +3839,7 @@ def capture_paypal_deposit(user_id: str, order_id: str, pack_id: Optional[str] =
             provider="paypal",
             user_id=user_id,
             order_id=order_id,
-            capture_id=result.get("capture_id"),
+            capture_id=capture_id,
             amount_usd=amount,
             currency=str(result.get("currency") or "USD"),
             item_id=pack["id"],
@@ -3224,15 +3849,20 @@ def capture_paypal_deposit(user_id: str, order_id: str, pack_id: Optional[str] =
         )
     except Exception:
         pass
-    return {
+    out = {
         "success": True,
         "order_id": order_id,
         "amount_usd": amount,
         "bonus_usd": bonus_meta.get("bonus_usd") or 0,
         "bonus_coins": bonus_meta.get("bonus_coins") or 0,
+        "bonus_ok": bonus_meta.get("bonus_ok", True),
         "fiat_balance": _user_fiat_balance(user_id),
-        "capture_id": result.get("capture_id"),
+        "capture_id": capture_id,
     }
+    if bonus_meta.get("bonus_errors"):
+        out["bonus_errors"] = bonus_meta.get("bonus_errors")
+        out["warning"] = "Deposit credited; one or more pack bonuses failed"
+    return out
 
 
 def handle_webhook(event: Dict[str, Any], signature_ok: bool) -> Dict[str, Any]:
@@ -3270,97 +3900,128 @@ def handle_webhook(event: Dict[str, Any], signature_ok: bool) -> Dict[str, Any]:
     )
 
 
-def _slot_payout(reels: list, paytable: dict, bet_amount: float, currency: str, wild_symbols: Optional[list] = None) -> tuple:
-    """Evaluate 3-reel line with optional wild substitution. Returns (outcome, payout, details)."""
-    wilds = set(wild_symbols or [])
+def _slot_fs_path() -> str:
+    os.makedirs(_log_dir(), exist_ok=True)
+    return os.path.join(_log_dir(), "casino_slot_freespins.json")
 
-    def _resolve_symbol(idx: int) -> str:
-        sym = reels[idx]
-        if sym not in wilds:
-            return sym
-        for j in (0, 1, 2):
-            if j != idx and reels[j] not in wilds:
-                return reels[j]
-        return sym
 
-    resolved = [_resolve_symbol(i) for i in range(len(reels))]
-    symbol = resolved[0] if resolved[0] == resolved[1] == resolved[2] else None
-    pair = None
-    pair_pos = None
-    if not symbol:
-        if resolved[0] == resolved[1]:
-            pair, pair_pos = resolved[0], "left"
-        elif resolved[1] == resolved[2]:
-            pair, pair_pos = resolved[1], "right"
-        elif resolved[0] == resolved[2]:
-            pair, pair_pos = resolved[0], "outer"
+def _load_slot_fs() -> Dict[str, Any]:
+    path = _slot_fs_path()
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
-    near_miss = False
-    if not symbol and not pair and len(reels) >= 3:
-        base = [r for r in reels if r not in wilds]
-        if len(set(base)) == 2 and len(base) >= 2:
-            near_miss = True
 
-    details_base = {
-        "reels": reels,
-        "resolved_reels": resolved,
-        "near_miss": near_miss,
+def _save_slot_fs(data: Dict[str, Any]) -> None:
+    try:
+        with open(_slot_fs_path(), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
+def _slot_fs_key(user_id: str, slot_id: str) -> str:
+    return f"{user_id}::{slot_id}"
+
+
+def _slot_bonus_path() -> str:
+    os.makedirs(_log_dir(), exist_ok=True)
+    return os.path.join(_log_dir(), "casino_slot_bonus.json")
+
+
+def _load_slot_bonus() -> Dict[str, Any]:
+    path = _slot_bonus_path()
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_slot_bonus(data: Dict[str, Any]) -> None:
+    try:
+        with open(_slot_bonus_path(), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
+def _slot_mult_map(game_cfg: Dict[str, Any]) -> Dict[str, float]:
+    raw = game_cfg.get("mult_symbols") if isinstance(game_cfg.get("mult_symbols"), dict) else {}
+    out: Dict[str, float] = {}
+    for k, v in (raw or {}).items():
+        try:
+            out[str(k).lower()] = float(v)
+        except (TypeError, ValueError):
+            continue
+    # Common strip tokens (parse without importing mid-function)
+    defaults = {
+        "2x": 2.0, "3x": 3.0, "5x": 5.0, "10x": 10.0,
+        "mult_2": 2.0, "mult_3": 3.0, "mult_5": 5.0, "mult_10": 10.0,
     }
-
-    if symbol:
-        mult = float((paytable.get("three") or {}).get(symbol) or paytable.get("default_three") or 5.0)
-        payout = _round_payout(bet_amount * mult, currency)
-        win_pos = [0, 1, 2]
-        return "win", payout, {**details_base, "match": "three", "symbol": symbol, "multiplier": mult, "win_positions": win_pos}
-    if pair:
-        mult = float((paytable.get("two") or {}).get(pair) or paytable.get("default_two") or 1.2)
-        payout = _round_payout(bet_amount * mult, currency)
-        win_pos = [0, 1] if pair_pos == "left" else ([1, 2] if pair_pos == "right" else [0, 2])
-        return "win", payout, {**details_base, "match": "two", "symbol": pair, "multiplier": mult, "win_positions": win_pos}
-    return "loss", 0, {**details_base, "match": "none", "symbol": None, "multiplier": 0, "win_positions": []}
+    for tok, val in defaults.items():
+        out.setdefault(tok, val)
+    return out
 
 
-def _pick_weighted_symbol(symbols: list, weights: dict) -> str:
-    if weights:
-        pool, wts = [], []
-        for sym in symbols:
-            pool.append(sym)
-            wts.append(float(weights.get(sym) or 1))
-        total = sum(wts) or 1
-        r = random.uniform(0, total)
-        acc = 0
-        for sym, wt in zip(pool, wts):
-            acc += wt
-            if r <= acc:
-                return sym
-    return random.choice(symbols)
+def _slot_feature_state_path(name: str) -> str:
+    os.makedirs(_log_dir(), exist_ok=True)
+    return os.path.join(_log_dir(), name)
 
 
-def _scatter_bonus(reels: list, game_cfg: dict, bet_amount: float, currency: str) -> tuple:
-    scatter = game_cfg.get("scatter_symbol")
-    if not scatter:
-        return 0, {}
-    count = sum(1 for r in reels if r == scatter)
-    min_scatter = int(game_cfg.get("scatter_min") or 3)
-    if count < min_scatter:
-        return 0, {}
-    mult = float(game_cfg.get("scatter_multiplier") or 2.0)
-    bonus = _round_payout(bet_amount * mult, currency)
-    return bonus, {"scatter_count": count, "scatter_bonus": bonus, "scatter_multiplier": mult}
+def _load_json_state(name: str) -> Dict[str, Any]:
+    path = _slot_feature_state_path(name)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
 
-def play_slot(user_id: str, slot_id: str, bet: float, currency: str = "coins") -> Dict[str, Any]:
-    """Unified slot engine — config-driven reels, wilds, scatters, jackpots."""
+def _save_json_state(name: str, data: Dict[str, Any]) -> None:
+    try:
+        with open(_slot_feature_state_path(name), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
+def play_slot(
+    user_id: str,
+    slot_id: str,
+    bet: float,
+    currency: str = "coins",
+    *,
+    buy_bonus: bool = False,
+    hold_spin_continue: bool = False,
+    race_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Unified slot engine — v1 weighted / v2 strips+paylines+free-spins + show features."""
     from backend.services import casino_rng
+    from backend.services.engines import slot_features
     from backend.services.engines import slots as slots_engine
 
     currency = _normalize_currency(currency)
     slot_id = (slot_id or "").strip()
-    cfg = get_public_config()
-    games = cfg.get("games") or {}
-    if slot_id not in games:
+    # Prefer raw config (includes strips / version) over public subset
+    raw_cfg = _load_config()
+    raw_games = raw_cfg.get("games") if isinstance(raw_cfg.get("games"), dict) else {}
+    public_games = get_public_config().get("games") or {}
+    if slot_id not in raw_games and slot_id not in public_games:
         return {"success": False, "error": f"Unknown slot: {slot_id}"}
-    game_cfg = games.get(slot_id) or {}
+    game_cfg = dict(public_games.get(slot_id) or {})
+    game_cfg.update(raw_games.get(slot_id) or {})
 
     symbols = [str(s) for s in (game_cfg.get("symbols") or ["7", "bar", "cherry"])]
     weights = game_cfg.get("weights") or {}
@@ -3368,61 +4029,567 @@ def play_slot(user_id: str, slot_id: str, bet: float, currency: str = "coins") -
     wild_symbols = [str(w) for w in (game_cfg.get("wild_symbols") or [])]
     reel_count = int(game_cfg.get("reels") or 3)
     symbol_display = game_cfg.get("symbol_display") or {}
+    math_mode = str(game_cfg.get("math_mode") or ("strips" if game_cfg.get("strips") else "weighted")).lower()
+    version = str(game_cfg.get("version") or ("2" if str(slot_id).endswith("_v2") else "1"))
+    math_id = str(game_cfg.get("math_id") or f"{slot_id}-v{version}")
+    strips = game_cfg.get("strips") if isinstance(game_cfg.get("strips"), list) else None
+    paylines = game_cfg.get("paylines") if isinstance(game_cfg.get("paylines"), list) else None
+    rows = int(game_cfg.get("rows") or 1)
 
-    err = _validate_bet(user_id, bet, currency)
-    if err:
-        return {"success": False, "error": err}
-    amount = _parse_bet_amount(bet, currency) or 0
+    # Feature configs (v2 opt-in)
+    expand_cfg = game_cfg.get("expanding_wilds") if isinstance(game_cfg.get("expanding_wilds"), dict) else {}
+    mystery_cfg = game_cfg.get("mystery") if isinstance(game_cfg.get("mystery"), dict) else {}
+    cascade_cfg = game_cfg.get("cascades") if isinstance(game_cfg.get("cascades"), dict) else {}
+    hold_cfg = game_cfg.get("hold_spin") if isinstance(game_cfg.get("hold_spin"), dict) else {}
+    meter_cfg = game_cfg.get("collect_meter") if isinstance(game_cfg.get("collect_meter"), dict) else {}
+    ladder_cfg = game_cfg.get("jackpot_ladder") if isinstance(game_cfg.get("jackpot_ladder"), dict) else {}
+    buy_cfg = game_cfg.get("buy_bonus") if isinstance(game_cfg.get("buy_bonus"), dict) else {}
+    clip_cfg = game_cfg.get("clip_replay") if isinstance(game_cfg.get("clip_replay"), dict) else {}
+    feature_fx: Dict[str, Any] = {}
+
+    # Block spins while an unsettled pick-em bonus is open for this user+slot
+    bonus_store = _load_slot_bonus()
+    for _bid, _brow in bonus_store.items():
+        if (
+            isinstance(_brow, dict)
+            and _brow.get("user_id") == user_id
+            and _brow.get("slot_id") == slot_id
+            and not _brow.get("settled")
+        ):
+            return {
+                "success": False,
+                "error": "Finish the bonus round before spinning",
+                "code": "BONUS_ACTIVE",
+                "bonus_round": {
+                    "bonus_id": _bid,
+                    "chests": int(_brow.get("chests") or 0),
+                    "picks_remaining": int(_brow.get("picks_remaining") or 0),
+                    "picks_total": int(_brow.get("picks_total") or 0),
+                },
+            }
+
+    fs_store = _load_slot_fs()
+    fs_key = _slot_fs_key(user_id, slot_id)
+    fs_state = fs_store.get(fs_key) if isinstance(fs_store.get(fs_key), dict) else None
+    is_free_spin = bool(fs_state and int(fs_state.get("remaining") or 0) > 0)
+    is_hold_respin = False
+    hold_key = _slot_fs_key(user_id, slot_id)
+
+    if is_free_spin:
+        amount = float(fs_state.get("bet") or 0)
+        currency = _normalize_currency(str(fs_state.get("currency") or currency))
+        if amount <= 0:
+            fs_store.pop(fs_key, None)
+            _save_slot_fs(fs_store)
+            return {"success": False, "error": "Invalid free-spin state"}
+        if buy_bonus:
+            return {"success": False, "error": "Cannot buy bonus during free spins", "code": "BUY_DURING_FS"}
+    else:
+        base_bet = _parse_bet_amount(bet, currency) or 0
+        if buy_bonus:
+            if not buy_cfg.get("enabled"):
+                return {"success": False, "error": "Buy bonus not available on this machine", "code": "BUY_DISABLED"}
+            cost_mult = float(buy_cfg.get("cost_mult") or 50)
+            amount = slot_features.buy_bonus_cost(base_bet, cost_mult)
+            feature_fx["buy_bonus"] = {"cost_mult": cost_mult, "cost": amount, "base_bet": base_bet}
+        else:
+            amount = base_bet
+        err = _validate_bet(user_id, amount, currency)
+        if err:
+            return {"success": False, "error": err}
 
     proof = casino_rng.draw(user_id)
+    need_floats = max(reel_count, len(strips) if strips else reel_count) + 16
     floats = [proof["float"]]
-    for i in range(1, reel_count):
-        extra = casino_rng.draw(user_id)
-        floats.append(extra["float"])
-    reels = slots_engine.spin_reels(reel_count, symbols, weights, floats)
-    _, mult, match_info = slots_engine.evaluate_line(reels, paytable, wild_symbols=wild_symbols)
-    outcome = "win" if mult > 0 else "loss"
-    payout = _round_payout(amount * mult, currency) if mult > 0 else 0
+    for _i in range(1, need_floats):
+        floats.append(casino_rng.draw(user_id)["float"])
+
+    grid: List[List[str]] = []
+    stops: List[int] = []
+
+    # Hold & Spin continue: respin unlocked cells only
+    hold_store = _load_json_state("casino_slot_holdspin.json")
+    hold_state = hold_store.get(hold_key) if isinstance(hold_store.get(hold_key), dict) else None
+    if hold_spin_continue or (hold_state and int(hold_state.get("remaining") or 0) > 0 and hold_cfg.get("enabled")):
+        if not hold_state or int(hold_state.get("remaining") or 0) <= 0:
+            return {"success": False, "error": "No active Hold & Spin", "code": "HOLD_NONE"}
+        amount = float(hold_state.get("bet") or amount)
+        currency = _normalize_currency(str(hold_state.get("currency") or currency))
+        locked = hold_state.get("locked") if isinstance(hold_state.get("locked"), list) else []
+        base_grid = hold_state.get("grid") if isinstance(hold_state.get("grid"), list) else [[]]
+        if math_mode == "strips" and strips:
+            grid = slot_features.hold_spin_respin_grid(
+                base_grid, locked, strips, rand_floats=floats, blank_symbol="blank",
+            )
+            stops = list(hold_state.get("stops") or [0] * reel_count)
+        else:
+            grid = slot_features.hold_spin_respin_grid(
+                base_grid, locked, [symbols] * reel_count, rand_floats=floats,
+            )
+            stops = []
+        # Refresh locks with any new hold symbols
+        hold_syms = [str(s) for s in (hold_cfg.get("hold_symbols") or ["cash", "hold"])]
+        locked = slot_features.hold_spin_positions(grid, hold_symbols=hold_syms)
+        rem = max(0, int(hold_state.get("remaining") or 0) - 1)
+        # Reset remaining when new lock lands
+        if len(locked) > int(hold_state.get("lock_count") or 0):
+            rem = int(hold_cfg.get("respins") or 3)
+        hold_state = {
+            **hold_state,
+            "grid": grid,
+            "locked": locked,
+            "lock_count": len(locked),
+            "remaining": rem,
+            "stops": stops,
+        }
+        cells = rows * reel_count if rows > 1 else reel_count
+        if rem <= 0 or len(locked) >= cells:
+            # Settle: each hold symbol pays hold_pay_mult × bet
+            pay_each = float(hold_cfg.get("pay_mult_per_symbol") or 1.0)
+            hold_payout = _round_payout(amount * pay_each * len(locked), currency)
+            hold_store.pop(hold_key, None)
+            _save_json_state("casino_slot_holdspin.json", hold_store)
+            feature_fx["hold_spin"] = {"settled": True, "locked": locked, "symbols": len(locked)}
+            if hold_payout > 0:
+                _apply_balance_delta(user_id, hold_payout, currency, slot_id, {"phase": "hold_spin_settle"})
+            return {
+                "success": True,
+                "game": slot_id,
+                "bet": amount,
+                "currency": currency,
+                "outcome": "win" if hold_payout > 0 else "loss",
+                "payout": hold_payout,
+                "net": hold_payout,
+                "hold_spin": True,
+                "details": {
+                    "slot_id": slot_id,
+                    "reels": list(grid[0]) if grid else [],
+                    "grid": grid,
+                    "hold_spin": feature_fx["hold_spin"],
+                    "features": feature_fx,
+                    "symbol_display": symbol_display,
+                    "version": version,
+                    "math_id": math_id,
+                },
+                "balance": _user_balance(user_id, currency),
+                "coins_balance": _user_coins(user_id),
+                "mn2_balance": _user_mn2_balance(user_id),
+                "fiat_balance": _user_fiat_balance(user_id),
+            }
+        hold_store[hold_key] = hold_state
+        _save_json_state("casino_slot_holdspin.json", hold_store)
+        feature_fx["hold_spin"] = {
+            "active": True,
+            "remaining": rem,
+            "locked": locked,
+            "lock_count": len(locked),
+        }
+        reels = list(grid[0]) if grid else []
+        # Hold respins: no stake debit and do not consume free-spin state
+        is_hold_respin = True
+    elif math_mode == "strips" and strips:
+        grid, stops = slots_engine.spin_strips(strips, floats, rows=rows)
+        reels = list(grid[0]) if grid else []
+    else:
+        reels = slots_engine.spin_reels(reel_count, symbols, weights, floats)
+        grid = [reels]
+
+    # Mystery transform → expanding wilds (before pay evaluation)
+    if mystery_cfg.get("enabled"):
+        myst_sym = str(mystery_cfg.get("symbol") or "mystery")
+        cands = mystery_cfg.get("candidates") or [s for s in symbols if s != myst_sym]
+        grid, myst_info = slot_features.apply_mystery_transform(
+            grid,
+            mystery_symbol=myst_sym,
+            candidates=cands,
+            rand_float=floats[-1] if floats else 0.5,
+            enabled=True,
+        )
+        feature_fx["mystery"] = myst_info
+        reels = list(grid[0]) if grid else reels
+
+    if expand_cfg.get("enabled"):
+        grid, exp_info = slot_features.apply_expanding_wilds(
+            grid, wild_symbols=wild_symbols, enabled=True,
+        )
+        feature_fx["expanding_wilds"] = exp_info
+        reels = list(grid[0]) if grid else reels
+
+    line_info: Dict[str, Any]
+    if paylines and grid:
+        line_res = slots_engine.evaluate_paylines(grid, paytable, paylines, wild_symbols=wild_symbols)
+        mult = float(line_res.get("total_multiplier") or 0)
+        best = (line_res.get("lines") or [{}])[0] if line_res.get("lines") else {}
+        line_info = {
+            "reels": reels,
+            "resolved_reels": best.get("resolved_reels") or reels,
+            "match": best.get("match") or ("lines" if mult > 0 else "none"),
+            "symbol": best.get("symbol"),
+            "multiplier": mult,
+            "win_positions": best.get("win_positions") or [],
+            "paylines_hit": line_res.get("lines") or [],
+            "line_count": line_res.get("line_count") or 0,
+            "near_miss": False,
+        }
+    else:
+        _, mult, line_info = slots_engine.evaluate_line(reels, paytable, wild_symbols=wild_symbols)
+
+    # Cascades (add extra line mult after base)
+    cascade_extra = 0.0
+    if cascade_cfg.get("enabled") and strips and mult > 0:
+        max_c = int(cascade_cfg.get("max_cascades") or 5)
+        grid, stops, cascade_extra, cascade_steps = slot_features.run_cascades(
+            grid, strips, stops, paytable, paylines,
+            wild_symbols=wild_symbols,
+            max_cascades=max_c,
+            rand_floats=floats[reel_count:],
+        )
+        reels = list(grid[0]) if grid else reels
+        feature_fx["cascades"] = {"steps": len(cascade_steps), "extra_multiplier": cascade_extra, "trail": cascade_steps}
+        mult = float(mult) + float(cascade_extra)
+        line_info["reels"] = reels
+        line_info["grid"] = grid
+
+    line_mult = float(mult or 0)
+    mult_map = _slot_mult_map(game_cfg)
+    reel_mult_info = slots_engine.reel_multiplier_product(
+        grid if rows > 1 else reels,
+        mult_map=mult_map,
+    )
+    reel_mult = float(reel_mult_info.get("reel_multiplier") or 1.0)
+
+    fs_cfg_block = game_cfg.get("free_spins") if isinstance(game_cfg.get("free_spins"), dict) else {}
+    # Opt-in progressive FS mult (v2 machines set progressive_multiplier: true)
+    fs_progressive = bool(fs_cfg_block.get("progressive_multiplier"))
+    fs_mult_cap = int(fs_cfg_block.get("progressive_cap") or 10)
+    fs_multiplier = 1.0
+    if is_free_spin and fs_state and fs_progressive:
+        fs_multiplier = float(fs_state.get("fs_multiplier") or 1.0)
+
+    total_mult = line_mult * reel_mult * fs_multiplier
+    outcome = "win" if total_mult > 0 else "loss"
+    payout = _round_payout(amount * total_mult, currency) if total_mult > 0 else 0
+    line_info = {
+        **line_info,
+        "line_multiplier": line_mult,
+        "reel_multiplier": reel_mult,
+        "fs_multiplier": fs_multiplier,
+        "total_multiplier": total_mult,
+        "mult_symbols": reel_mult_info.get("mult_symbols") or [],
+        "mult_positions": reel_mult_info.get("mult_positions") or [],
+        "multiplier": total_mult,
+    }
 
     jackpot_sym = game_cfg.get("jackpot_symbol")
     if jackpot_sym and len(reels) >= 3 and all(r == jackpot_sym for r in reels[:3]):
         bonus_mult = float(game_cfg.get("jackpot_multiplier") or 15.0)
-        payout = _round_payout(amount * bonus_mult, currency)
+        payout = _round_payout(amount * bonus_mult * reel_mult * fs_multiplier, currency)
         outcome = "win"
-        match_info = {
-            **match_info,
+        line_info = {
+            **line_info,
             "match": "jackpot",
             "symbol": jackpot_sym,
-            "multiplier": bonus_mult,
-            "win_positions": list(range(reel_count)),
+            "line_multiplier": bonus_mult,
+            "total_multiplier": bonus_mult * reel_mult * fs_multiplier,
+            "multiplier": bonus_mult * reel_mult * fs_multiplier,
+            "win_positions": list(range(len(reels))),
         }
 
     scatter_sym = game_cfg.get("scatter_symbol")
-    if scatter_sym:
+    if scatter_sym and not game_cfg.get("free_spins"):
         sc_count, sc_mult = slots_engine.scatter_bonus(
             reels, scatter_sym, int(game_cfg.get("scatter_min") or 3), float(game_cfg.get("scatter_multiplier") or 2.0)
         )
         if sc_count > 0:
-            scatter_pay = _round_payout(amount * sc_mult, currency)
+            scatter_pay = _round_payout(amount * sc_mult * reel_mult * fs_multiplier, currency)
             payout = _round_payout(payout + scatter_pay, currency)
             if outcome == "loss":
                 outcome = "win"
-            match_info = {**match_info, "scatter_count": sc_count, "scatter_bonus": scatter_pay, "scatter_multiplier": sc_mult}
+            line_info = {
+                **line_info,
+                "scatter_count": sc_count,
+                "scatter_bonus": scatter_pay,
+                "scatter_multiplier": sc_mult,
+            }
 
-    return _finalize_bet(
+    fs_award = {"awarded": 0, "scatter_count": 0}
+    if scatter_sym and game_cfg.get("free_spins"):
+        fs_award = slots_engine.free_spins_award(
+            grid if rows > 1 else reels,
+            scatter_symbol=scatter_sym,
+            scatter_min=int(fs_cfg_block.get("scatter_min") or game_cfg.get("scatter_min") or 3),
+            free_spins_map=fs_cfg_block.get("spins_by_count") if isinstance(fs_cfg_block.get("spins_by_count"), dict) else None,
+            default_spins=int(fs_cfg_block.get("default_spins") or 10),
+        )
+        if fs_award.get("scatter_count"):
+            line_info["scatter_count"] = fs_award["scatter_count"]
+
+    # Pick-em bonus trigger (3+ bonus/scatter signs) — paid spin or FS; blocks auto-FS until closed
+    bonus_round: Optional[Dict[str, Any]] = None
+    bonus_cfg = game_cfg.get("bonus_game") if isinstance(game_cfg.get("bonus_game"), dict) else {}
+    if bonus_cfg.get("enabled"):
+        bonus_sym = str(bonus_cfg.get("bonus_symbol") or scatter_sym or "").strip()
+        bonus_min = int(bonus_cfg.get("bonus_min") or 3)
+        if bonus_sym:
+            bcount = slots_engine.count_symbol(grid if rows > 1 else reels, bonus_sym)
+            if bcount >= bonus_min:
+                bonus_round = _open_slot_bonus_round(
+                    user_id=user_id,
+                    slot_id=slot_id,
+                    bet=amount,
+                    currency=currency,
+                    game_cfg=game_cfg,
+                    bonus_cfg=bonus_cfg,
+                    scatter_count=bcount,
+                    proof=proof,
+                )
+                line_info["bonus_trigger_count"] = bcount
+
+    # Hold & Spin trigger (paid/FS spin, not mid-respin)
+    if hold_cfg.get("enabled") and not is_hold_respin and not feature_fx.get("hold_spin"):
+        hold_syms = [str(s) for s in (hold_cfg.get("hold_symbols") or ["cash", "hold"])]
+        locked = slot_features.hold_spin_positions(grid, hold_symbols=hold_syms)
+        trigger_min = int(hold_cfg.get("trigger_min") or 3)
+        if slot_features.hold_spin_should_trigger(len(locked), trigger_min):
+            hold_store = _load_json_state("casino_slot_holdspin.json")
+            hold_store[hold_key] = {
+                "user_id": user_id,
+                "slot_id": slot_id,
+                "bet": amount,
+                "currency": currency,
+                "grid": grid,
+                "locked": locked,
+                "lock_count": len(locked),
+                "remaining": int(hold_cfg.get("respins") or 3),
+                "stops": stops,
+                "started_at": _iso(),
+            }
+            _save_json_state("casino_slot_holdspin.json", hold_store)
+            feature_fx["hold_spin"] = {
+                "triggered": True,
+                "remaining": int(hold_cfg.get("respins") or 3),
+                "locked": locked,
+                "lock_count": len(locked),
+            }
+
+    # Collect meter
+    if meter_cfg.get("enabled"):
+        meter_store = _load_json_state("casino_slot_meters.json")
+        meter_key = hold_key
+        cur_m = int((meter_store.get(meter_key) or {}).get("value") or 0)
+        collect_sym = str(meter_cfg.get("symbol") or scatter_sym or "scatter")
+        hits = slots_engine.count_symbol(grid if rows > 1 else reels, collect_sym)
+        capacity = int(meter_cfg.get("capacity") or 10)
+        new_m, filled = slot_features.meter_increment(
+            cur_m, hits=hits, step=int(meter_cfg.get("step") or 1), capacity=capacity,
+        )
+        meter_store[meter_key] = {"value": 0 if filled else new_m, "capacity": capacity}
+        _save_json_state("casino_slot_meters.json", meter_store)
+        feature_fx["collect_meter"] = {"value": 0 if filled else new_m, "capacity": capacity, "filled": filled, "hits": hits}
+        if filled:
+            award_spins = int(meter_cfg.get("award_spins") or 8)
+            fs_store = _load_slot_fs()
+            cur = fs_store.get(fs_key) if isinstance(fs_store.get(fs_key), dict) else {
+                "bet": amount, "currency": currency, "remaining": 0, "fs_multiplier": 1.0,
+            }
+            cur["remaining"] = int(cur.get("remaining") or 0) + award_spins
+            cur["bet"] = amount
+            cur["currency"] = currency
+            fs_store[fs_key] = cur
+            _save_slot_fs(fs_store)
+            feature_fx["collect_meter"]["award_spins"] = award_spins
+
+    # Jackpot ladder (mini/midi/grand)
+    if ladder_cfg.get("enabled"):
+        ladder_sym = str(ladder_cfg.get("symbol") or jackpot_sym or "7")
+        count = slots_engine.count_symbol(grid if rows > 1 else reels, ladder_sym)
+        tier = slot_features.jackpot_ladder_tier(count, ladder_cfg.get("tiers") or [])
+        if tier:
+            tier_mult = float(tier.get("mult") or tier.get("multiplier") or 0)
+            if tier_mult > 0:
+                ladder_pay = _round_payout(amount * tier_mult * reel_mult * fs_multiplier, currency)
+                if ladder_pay > payout:
+                    payout = ladder_pay
+                    outcome = "win"
+                feature_fx["jackpot_ladder"] = {
+                    "tier": tier.get("id") or tier.get("name") or "tier",
+                    "count": count,
+                    "mult": tier_mult,
+                    "payout": ladder_pay,
+                }
+
+    # Buy bonus forces free spins on this spin
+    if buy_bonus and buy_cfg.get("enabled"):
+        forced = int(buy_cfg.get("free_spins") or 10)
+        fs_award = {"awarded": max(int(fs_award.get("awarded") or 0), forced), "scatter_count": fs_award.get("scatter_count") or 0}
+        feature_fx["buy_bonus"] = {**(feature_fx.get("buy_bonus") or {}), "free_spins": forced}
+
+    # Duel race progress (optional race_id)
+    if race_id:
+        race_store = _load_json_state("casino_slot_races.json")
+        race = race_store.get(race_id) if isinstance(race_store.get(race_id), dict) else None
+        if race and not race.get("settled") and user_id in (race.get("players") or {}):
+            prog = float((race["players"][user_id] or {}).get("progress") or 0)
+            prog = slot_features.duel_race_progress(prog, total_mult)
+            race["players"][user_id]["progress"] = prog
+            target = float(race.get("target") or 25)
+            if prog >= target and not race.get("winner"):
+                race["winner"] = user_id
+                race["settled"] = True
+                race["settled_at"] = _iso()
+            race_store[race_id] = race
+            _save_json_state("casino_slot_races.json", race_store)
+            feature_fx["duel_race"] = {
+                "race_id": race_id,
+                "progress": prog,
+                "target": target,
+                "winner": race.get("winner"),
+                "settled": bool(race.get("settled")),
+            }
+
+    line_info["features"] = feature_fx
+
+    # Mid Hold & Spin respin: show grid, no stake debit (settle path pays)
+    if is_hold_respin:
+        return {
+            "success": True,
+            "game": slot_id,
+            "bet": amount,
+            "currency": currency,
+            "outcome": "loss",
+            "payout": 0,
+            "net": 0,
+            "hold_spin": True,
+            "hold_spins_remaining": int((feature_fx.get("hold_spin") or {}).get("remaining") or 0),
+            "details": {
+                **line_info,
+                "slot_id": slot_id,
+                "label": game_cfg.get("label") or slot_id,
+                "symbol_display": symbol_display,
+                "version": version,
+                "math_id": math_id,
+                "math_mode": math_mode,
+                "stops": stops,
+                "grid": grid,
+                "strips": strips,
+                "features": feature_fx,
+            },
+            "balance": _user_balance(user_id, currency),
+            "coins_balance": _user_coins(user_id),
+            "mn2_balance": _user_mn2_balance(user_id),
+            "fiat_balance": _user_fiat_balance(user_id),
+        }
+
+    remaining_fs = 0
+    if is_free_spin and fs_state:
+        next_fs_mult = fs_multiplier
+        if payout > 0 and fs_progressive:
+            next_fs_mult = min(float(fs_mult_cap), fs_multiplier + 1.0)
+        remaining_fs = max(0, int(fs_state.get("remaining") or 0) - 1)
+        if remaining_fs > 0:
+            fs_store[fs_key] = {
+                **fs_state,
+                "remaining": remaining_fs,
+                "fs_multiplier": next_fs_mult,
+            }
+        else:
+            fs_store.pop(fs_key, None)
+        _save_slot_fs(fs_store)
+        if payout > 0:
+            _apply_balance_delta(
+                user_id,
+                payout,
+                currency,
+                slot_id,
+                {"phase": "free_spin_win", "math_id": math_id, "fs_multiplier": fs_multiplier},
+            )
+        result = {
+            "success": True,
+            "game": slot_id,
+            "bet": amount,
+            "currency": currency,
+            "outcome": outcome if payout > 0 else "loss",
+            "payout": payout,
+            "net": payout,
+            "free_spin": True,
+            "free_spins_remaining": remaining_fs if not bonus_round else remaining_fs,
+            "details": {
+                **line_info,
+                "slot": slot_id.replace("slot_", ""),
+                "slot_id": slot_id,
+                "label": game_cfg.get("label") or slot_id,
+                "volatility": game_cfg.get("volatility"),
+                "rtp_estimate": game_cfg.get("rtp_estimate"),
+                "symbol_display": symbol_display,
+                "version": version,
+                "math_id": math_id,
+                "math_mode": math_mode,
+                "stops": stops,
+                "grid": grid,
+                "strips": strips,
+                "fairness": {
+                    "server_seed_hash": proof["server_seed_hash"],
+                    "client_seed": proof["client_seed"],
+                    "nonce": proof["nonce"],
+                },
+            },
+            "balance": _user_balance(user_id, currency),
+            "coins_balance": _user_coins(user_id),
+            "mn2_balance": _user_mn2_balance(user_id),
+            "fiat_balance": _user_fiat_balance(user_id),
+        }
+        if bonus_round:
+            result["bonus_round"] = bonus_round
+            result["details"]["bonus_round"] = bonus_round
+        if fs_award.get("awarded"):
+            cur = fs_store.get(fs_key) if isinstance(fs_store.get(fs_key), dict) else {
+                "bet": amount, "currency": currency, "remaining": 0, "fs_multiplier": next_fs_mult
+            }
+            cur["remaining"] = int(cur.get("remaining") or 0) + int(fs_award["awarded"])
+            cur["bet"] = amount
+            cur["currency"] = currency
+            cur["fs_multiplier"] = float(cur.get("fs_multiplier") or next_fs_mult or 1)
+            fs_store[fs_key] = cur
+            _save_slot_fs(fs_store)
+            result["free_spins_awarded"] = fs_award["awarded"]
+            result["free_spins_remaining"] = cur["remaining"]
+            result["details"]["free_spins_awarded"] = fs_award["awarded"]
+        if feature_fx:
+            result["features"] = feature_fx
+            result["details"]["features"] = feature_fx
+        return result
+
+    if fs_award.get("awarded"):
+        fs_store[fs_key] = {
+            "bet": amount,
+            "currency": currency,
+            "remaining": int(fs_award["awarded"]),
+            "fs_multiplier": 1.0,
+            "started_at": _iso(),
+        }
+        _save_slot_fs(fs_store)
+        line_info["free_spins_awarded"] = fs_award["awarded"]
+
+    finalized = _finalize_bet(
         user_id,
         slot_id,
         amount,
         outcome,
         payout,
         {
-            **match_info,
+            **line_info,
             "slot": slot_id.replace("slot_", ""),
             "slot_id": slot_id,
             "label": game_cfg.get("label") or slot_id,
             "volatility": game_cfg.get("volatility"),
             "rtp_estimate": game_cfg.get("rtp_estimate"),
             "symbol_display": symbol_display,
+            "version": version,
+            "math_id": math_id,
+            "math_mode": math_mode,
+            "stops": stops,
+            "grid": grid,
+            "strips": strips,
             "fairness": {
                 "server_seed_hash": proof["server_seed_hash"],
                 "client_seed": proof["client_seed"],
@@ -3431,6 +4598,261 @@ def play_slot(user_id: str, slot_id: str, bet: float, currency: str = "coins") -
         },
         currency=currency,
     )
+    if fs_award.get("awarded"):
+        finalized["free_spins_awarded"] = fs_award["awarded"]
+        finalized["free_spins_remaining"] = int(fs_award["awarded"])
+    if bonus_round:
+        finalized["bonus_round"] = bonus_round
+        det = finalized.get("details") if isinstance(finalized.get("details"), dict) else {}
+        det["bonus_round"] = bonus_round
+        finalized["details"] = det
+    if feature_fx:
+        det = finalized.get("details") if isinstance(finalized.get("details"), dict) else {}
+        det["features"] = feature_fx
+        finalized["details"] = det
+        finalized["features"] = feature_fx
+    # Clip replay on big wins
+    try:
+        mult_now = float((finalized.get("details") or {}).get("total_multiplier") or total_mult or 0)
+        min_clip = float(clip_cfg.get("min_multiplier") or 5) if clip_cfg.get("enabled", True) else 9999
+        if finalized.get("success") and outcome == "win" and mult_now >= min_clip:
+            from backend.services import casino_clip_export_service
+
+            clip = casino_clip_export_service.export_big_win_clip(
+                user_id=user_id,
+                game=slot_id,
+                net=float(finalized.get("payout") or payout or 0),
+                currency=currency,
+                multiplier=mult_now,
+            )
+            if isinstance(clip, dict) and clip.get("success", True):
+                finalized["clip"] = {
+                    "url": clip.get("mp4_url") or clip.get("absolute_mp4_url") or clip.get("poster_url"),
+                    "png_url": clip.get("poster_url"),
+                    "svg_url": clip.get("svg_url"),
+                    "encoded": bool(clip.get("encoded")),
+                }
+                feature_fx["clip_replay"] = finalized["clip"]
+    except Exception:
+        pass
+    return finalized
+
+
+def create_slot_race(
+    user_id: str,
+    opponent_id: str,
+    slot_id: str,
+    *,
+    target: float = 25.0,
+    currency: str = "coins",
+) -> Dict[str, Any]:
+    """Thin duel/race: first player to accumulate spin multipliers wins."""
+    uid = (user_id or "").strip()
+    oid = (opponent_id or "").strip()
+    sid = (slot_id or "").strip()
+    if not uid or not oid or uid == oid:
+        return {"success": False, "error": "Two distinct players required"}
+    if not sid.startswith("slot_"):
+        sid = "slot_" + sid
+    race_id = str(uuid.uuid4())
+    store = _load_json_state("casino_slot_races.json")
+    store[race_id] = {
+        "race_id": race_id,
+        "slot_id": sid,
+        "currency": _normalize_currency(currency),
+        "target": float(target or 25),
+        "players": {
+            uid: {"progress": 0.0},
+            oid: {"progress": 0.0},
+        },
+        "settled": False,
+        "created_at": _iso(),
+    }
+    _save_json_state("casino_slot_races.json", store)
+    return {"success": True, "race_id": race_id, "race": store[race_id]}
+
+
+def _open_slot_bonus_round(
+    *,
+    user_id: str,
+    slot_id: str,
+    bet: float,
+    currency: str,
+    game_cfg: Dict[str, Any],
+    bonus_cfg: Dict[str, Any],
+    scatter_count: int,
+    proof: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Create a pick-em bonus session; prizes are committed but not credited yet."""
+    from backend.services import casino_rng
+    from backend.services.engines import slots as slots_engine
+
+    store = _load_slot_bonus()
+    # One active bonus per user+slot
+    for bid, row in list(store.items()):
+        if not isinstance(row, dict):
+            continue
+        if row.get("user_id") == user_id and row.get("slot_id") == slot_id and not row.get("settled"):
+            return {
+                "bonus_id": bid,
+                "chests": int(row.get("chests") or 0),
+                "picks_remaining": int(row.get("picks_remaining") or 0),
+                "picks_total": int(row.get("picks_total") or 0),
+                "already_open": True,
+            }
+
+    chests = max(3, min(int(bonus_cfg.get("chests") or 5), 8))
+    picks = max(1, min(int(bonus_cfg.get("picks") or 3), chests))
+    prize_table = bonus_cfg.get("prize_table") if isinstance(bonus_cfg.get("prize_table"), list) else []
+    floats = [proof.get("float") or 0.5]
+    for _ in range(1, chests):
+        floats.append(casino_rng.draw(user_id)["float"])
+    deck = slots_engine.build_bonus_prize_deck(prize_table, chests, floats)
+    bonus_id = str(uuid.uuid4())
+    store[bonus_id] = {
+        "bonus_id": bonus_id,
+        "user_id": user_id,
+        "slot_id": slot_id,
+        "bet": float(bet),
+        "currency": currency,
+        "chests": chests,
+        "picks_total": picks,
+        "picks_remaining": picks,
+        "deck": deck,
+        "revealed": {},
+        "pot_credits": 0.0,
+        "pot_multiplier": 1.0,
+        "free_spins_bonus": 0,
+        "scatter_count": int(scatter_count),
+        "settled": False,
+        "created_at": _iso(),
+        "fairness": {
+            "server_seed_hash": proof.get("server_seed_hash"),
+            "client_seed": proof.get("client_seed"),
+            "nonce": proof.get("nonce"),
+        },
+        "label": game_cfg.get("label") or slot_id,
+    }
+    _save_slot_bonus(store)
+    return {
+        "bonus_id": bonus_id,
+        "chests": chests,
+        "picks_remaining": picks,
+        "picks_total": picks,
+        "scatter_count": scatter_count,
+    }
+
+
+def pick_slot_bonus(user_id: str, bonus_id: str, chest_index: int) -> Dict[str, Any]:
+    """Reveal one chest in an active pick-em bonus; settle when picks are exhausted."""
+    uid = (user_id or "").strip()
+    bid = (bonus_id or "").strip()
+    store = _load_slot_bonus()
+    state = store.get(bid) if isinstance(store.get(bid), dict) else None
+    if not state:
+        return {"success": False, "error": "Unknown bonus round", "code": "BONUS_NOT_FOUND"}
+    if state.get("user_id") != uid:
+        return {"success": False, "error": "Bonus does not belong to this user", "code": "BONUS_OWNER"}
+    if state.get("settled"):
+        return {
+            "success": True,
+            "already_settled": True,
+            "bonus_id": bid,
+            "payout": state.get("final_payout") or 0,
+            "fiat_balance": _user_fiat_balance(uid) if state.get("currency") == "usd" else None,
+            "balance": _user_balance(uid, str(state.get("currency") or "coins")),
+        }
+    try:
+        idx = int(chest_index)
+    except (TypeError, ValueError):
+        return {"success": False, "error": "chest_index required"}
+    chests = int(state.get("chests") or 0)
+    if idx < 0 or idx >= chests:
+        return {"success": False, "error": "Invalid chest index", "code": "BAD_CHEST"}
+    revealed = state.get("revealed") if isinstance(state.get("revealed"), dict) else {}
+    if str(idx) in revealed:
+        return {"success": False, "error": "Chest already opened", "code": "ALREADY_OPEN"}
+    remaining = int(state.get("picks_remaining") or 0)
+    if remaining <= 0:
+        return {"success": False, "error": "No picks remaining", "code": "NO_PICKS"}
+
+    deck = state.get("deck") if isinstance(state.get("deck"), list) else []
+    # Map pick order to next unrevealed deck slot (committed order)
+    opened_count = len(revealed)
+    if opened_count >= len(deck):
+        return {"success": False, "error": "Bonus deck exhausted", "code": "DECK_EMPTY"}
+    prize = dict(deck[opened_count] or {})
+    revealed[str(idx)] = {**prize, "order": opened_count}
+    state["revealed"] = revealed
+    state["picks_remaining"] = remaining - 1
+
+    ptype = str(prize.get("type") or "credits").lower()
+    if ptype == "credits":
+        state["pot_credits"] = float(state.get("pot_credits") or 0) + float(state.get("bet") or 0) * float(prize.get("mult") or 1)
+    elif ptype == "multiplier":
+        state["pot_multiplier"] = float(state.get("pot_multiplier") or 1) * float(prize.get("value") or prize.get("mult") or 1)
+    elif ptype in ("free_spins", "freespins"):
+        state["free_spins_bonus"] = int(state.get("free_spins_bonus") or 0) + int(prize.get("spins") or prize.get("value") or 0)
+
+    settled = False
+    final_payout = 0.0
+    if int(state["picks_remaining"]) <= 0:
+        settled = True
+        currency = _normalize_currency(str(state.get("currency") or "coins"))
+        pot = float(state.get("pot_credits") or 0) * float(state.get("pot_multiplier") or 1)
+        final_payout = _round_payout(pot, currency)
+        state["settled"] = True
+        state["final_payout"] = final_payout
+        state["settled_at"] = _iso()
+        if final_payout > 0:
+            _apply_balance_delta(
+                uid,
+                final_payout,
+                currency,
+                str(state.get("slot_id") or "slot_bonus"),
+                {"phase": "bonus_pickem", "bonus_id": bid},
+            )
+        fs_bonus = int(state.get("free_spins_bonus") or 0)
+        if fs_bonus > 0:
+            fs_store = _load_slot_fs()
+            fs_key = _slot_fs_key(uid, str(state.get("slot_id") or ""))
+            cur = fs_store.get(fs_key) if isinstance(fs_store.get(fs_key), dict) else {
+                "bet": float(state.get("bet") or 0),
+                "currency": currency,
+                "remaining": 0,
+                "fs_multiplier": 1.0,
+            }
+            cur["remaining"] = int(cur.get("remaining") or 0) + fs_bonus
+            cur["bet"] = float(state.get("bet") or cur.get("bet") or 0)
+            cur["currency"] = currency
+            cur.setdefault("fs_multiplier", 1.0)
+            fs_store[fs_key] = cur
+            _save_slot_fs(fs_store)
+            state["free_spins_granted"] = fs_bonus
+
+    store[bid] = state
+    _save_slot_bonus(store)
+    out: Dict[str, Any] = {
+        "success": True,
+        "bonus_id": bid,
+        "chest_index": idx,
+        "prize": prize,
+        "picks_remaining": int(state.get("picks_remaining") or 0),
+        "pot_credits": float(state.get("pot_credits") or 0),
+        "pot_multiplier": float(state.get("pot_multiplier") or 1),
+        "free_spins_bonus": int(state.get("free_spins_bonus") or 0),
+        "settled": settled,
+        "revealed": state.get("revealed") or {},
+    }
+    if settled:
+        out["final_payout"] = final_payout
+        out["currency"] = state.get("currency")
+        out["free_spins_granted"] = int(state.get("free_spins_granted") or 0)
+        out["balance"] = _user_balance(uid, _normalize_currency(str(state.get("currency") or "coins")))
+        out["coins_balance"] = _user_coins(uid)
+        out["mn2_balance"] = _user_mn2_balance(uid)
+        out["fiat_balance"] = _user_fiat_balance(uid)
+    return out
 
 
 def play_slot_classic(user_id: str, bet: float, currency: str = "coins") -> Dict[str, Any]:
@@ -3852,32 +5274,182 @@ def cashout_mines_round(user_id: str, round_id: str) -> Dict[str, Any]:
     return result
 
 
-def list_slot_machines() -> Dict[str, Any]:
-    """Public metadata for all configured slot machines."""
-    cfg = get_public_config()
-    games = cfg.get("games") or {}
-    slots = []
+def _slot_art_theme_key(slot_id: str) -> str:
+    sid = str(slot_id or "")
+    return sid[:-3] if sid.endswith("_v2") else sid
+
+
+def _slot_art_pack(
+    slot_id: str,
+    symbols: Optional[List[Any]] = None,
+    symbol_display: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Public URLs for cabinet background + per-symbol tiles."""
+    theme = _slot_art_theme_key(slot_id)
+    base = f"/static/img/casino/slots/{theme}"
+
+    def _safe(sym: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9_-]+", "_", str(sym)).strip("_") or "sym"
+
+    sym_set = set()
+    for s in symbols or []:
+        sym_set.add(str(s))
+    for s in (symbol_display or {}).keys():
+        sym_set.add(str(s))
+    for s in ("wild", "scatter", "mystery", "cash", "hold", "2x", "3x", "5x", "10x", "?"):
+        sym_set.add(s)
+    return {
+        "theme": theme,
+        "bg": f"{base}/bg.svg",
+        "symbols_dir": f"{base}/symbols",
+        "symbols": {s: f"{base}/symbols/{_safe(s)}.svg" for s in sorted(sym_set)},
+    }
+
+
+def _base_slot_catalog(*, lite: bool = False) -> List[Dict[str, Any]]:
+    """Slot metadata from raw config (feature flags) without seasonal merge."""
+    cfg = _load_config()
+    games = cfg.get("games") if isinstance(cfg.get("games"), dict) else {}
+    slots: List[Dict[str, Any]] = []
     for key, game in sorted(games.items()):
-        if not str(key).startswith("slot_"):
+        if not str(key).startswith("slot_") or not isinstance(game, dict):
             continue
-        slots.append({
+        symbols = list(game.get("symbols") or [])
+        symbol_display = game.get("symbol_display") if isinstance(game.get("symbol_display"), dict) else {}
+        art = _slot_art_pack(key, symbols=symbols, symbol_display=symbol_display)
+        if lite:
+            # Lobby cards only need a bg URL — drop the per-symbol map.
+            art = {"theme": art.get("theme"), "bg": art.get("bg"), "symbols_dir": art.get("symbols_dir")}
+        row: Dict[str, Any] = {
             "id": key,
             "label": game.get("label") or key,
             "icon": game.get("icon") or "🎰",
             "volatility": game.get("volatility") or "medium",
             "rtp_estimate": game.get("rtp_estimate"),
             "reels": int(game.get("reels") or 3),
-            "symbol_display": game.get("symbol_display") or {},
+            "rows": int(game.get("rows") or 1),
             "has_wild": bool(game.get("wild_symbols")),
             "has_scatter": bool(game.get("scatter_symbol")),
+            "has_free_spins": bool(game.get("has_free_spins") or game.get("free_spins")),
+            "has_bonus_game": bool(
+                (game.get("bonus_game") or {}).get("enabled")
+                if isinstance(game.get("bonus_game"), dict)
+                else False
+            ),
+            "has_mult": bool(game.get("mult_symbols")) or any(
+                str(s).endswith("x") or str(s).startswith("mult_")
+                for strip in (game.get("strips") or [])
+                for s in (strip if isinstance(strip, list) else [])
+            ),
+            "has_hold_spin": bool((game.get("hold_spin") or {}).get("enabled")) if isinstance(game.get("hold_spin"), dict) else False,
+            "has_cascades": bool((game.get("cascades") or {}).get("enabled")) if isinstance(game.get("cascades"), dict) else False,
+            "has_expanding_wilds": bool((game.get("expanding_wilds") or {}).get("enabled")) if isinstance(game.get("expanding_wilds"), dict) else False,
+            "has_mystery": bool((game.get("mystery") or {}).get("enabled")) if isinstance(game.get("mystery"), dict) else False,
+            "has_buy_bonus": bool((game.get("buy_bonus") or {}).get("enabled")) if isinstance(game.get("buy_bonus"), dict) else False,
+            "has_collect_meter": bool((game.get("collect_meter") or {}).get("enabled")) if isinstance(game.get("collect_meter"), dict) else False,
+            "has_jackpot_ladder": bool((game.get("jackpot_ladder") or {}).get("enabled")) if isinstance(game.get("jackpot_ladder"), dict) else False,
+            "has_clip_replay": bool((game.get("clip_replay") or {}).get("enabled", True)) if isinstance(game.get("clip_replay"), dict) else True,
+            "has_duel_race": bool((game.get("duel_race") or {}).get("enabled")) if isinstance(game.get("duel_race"), dict) else False,
+            "buy_bonus_cost_mult": float((game.get("buy_bonus") or {}).get("cost_mult") or 50) if isinstance(game.get("buy_bonus"), dict) else None,
             "scatter_symbol": game.get("scatter_symbol"),
             "jackpot_symbol": game.get("jackpot_symbol"),
             "jackpot_multiplier": game.get("jackpot_multiplier"),
             "theme_color": game.get("theme_color"),
             "accent": game.get("accent"),
             "glow_color": game.get("glow_color"),
-        })
-    return {"success": True, "slots": slots, "count": len(slots)}
+            "version": game.get("version") or ("2" if str(key).endswith("_v2") else "1"),
+            "math_id": game.get("math_id"),
+            "math_mode": game.get("math_mode"),
+            "platform": game.get("platform") or ("v2" if str(key).endswith("_v2") else "v1"),
+            "payline_count": len(game.get("paylines") or []) if isinstance(game.get("paylines"), list) else 1,
+            "art_pack": art,
+        }
+        if not lite:
+            row["symbol_display"] = symbol_display
+            row["strips"] = game.get("strips") if isinstance(game.get("strips"), list) else None
+            row["art_pack"] = _slot_art_pack(key, symbols=symbols, symbol_display=symbol_display)
+        slots.append(row)
+    return slots
+
+
+def list_slot_machines(*, lite: bool = True) -> Dict[str, Any]:
+    """Public metadata for all configured slot machines (merges seasonal overlays)."""
+    slots = _base_slot_catalog(lite=lite)
+    seasonal = get_seasonal_slots()
+    seasonal_map = {
+        s["id"]: s for s in (seasonal.get("slots") or []) if isinstance(s, dict) and s.get("id")
+    }
+    for row in slots:
+        overlay = seasonal_map.get(row["id"])
+        if not overlay:
+            continue
+        row["label"] = overlay.get("label") or row["label"]
+        row["icon"] = overlay.get("icon") or row["icon"]
+        row["theme_color"] = overlay.get("theme_color") or row["theme_color"]
+        row["accent"] = overlay.get("accent") or row["accent"]
+        row["glow_color"] = overlay.get("glow_color") or row["glow_color"]
+        if overlay.get("skin_pack"):
+            row["skin_pack"] = overlay.get("skin_pack")
+        row["seasonal"] = True
+        row["seasonal_window"] = overlay.get("seasonal_window")
+        row["seasonal_label"] = overlay.get("seasonal_label")
+    return {"success": True, "slots": slots, "count": len(slots), "lite": bool(lite)}
+
+
+def get_slot_machine(slot_id: str) -> Dict[str, Any]:
+    """Full cabinet payload for one machine (strips + symbol art)."""
+    sid = (slot_id or "").strip()
+    if sid and not sid.startswith("slot_"):
+        sid = "slot_" + sid
+    rows = list_slot_machines(lite=False).get("slots") or []
+    for row in rows:
+        if row.get("id") == sid:
+            return {"success": True, "slot": row}
+    return {"success": False, "error": f"Unknown slot: {sid}"}
+
+
+def get_slot_highscores(limit: int = 12, days: int = 7, currency: str = "coins") -> Dict[str, Any]:
+    """Top slot wins for the lobby highscore board."""
+    currency = _normalize_currency(currency)
+    safe_limit = max(1, min(int(limit or 12), 40))
+    safe_days = max(1, min(int(days or 7), 30))
+    rows: List[Dict[str, Any]] = []
+    try:
+        from backend.services import casino_ledger
+
+        raw = casino_ledger.top_big_wins(days=safe_days, limit=80, currency=currency)
+        for row in raw or []:
+            game = str(row.get("game") or "")
+            if not game.startswith("slot_"):
+                continue
+            rows.append({
+                "user_id": row.get("user_id"),
+                "game": game,
+                "bet": row.get("bet"),
+                "payout": row.get("payout"),
+                "net": row.get("net"),
+                "multiplier": row.get("multiplier"),
+                "created_at": row.get("created_at"),
+                "currency": row.get("currency") or currency,
+            })
+            if len(rows) >= safe_limit:
+                break
+    except Exception:
+        rows = []
+
+    # Attach labels/icons from catalog when available.
+    labels = {s["id"]: s for s in (_base_slot_catalog(lite=True) or [])}
+    for row in rows:
+        meta = labels.get(str(row.get("game") or "")) or {}
+        row["label"] = meta.get("label") or row.get("game")
+        row["icon"] = meta.get("icon") or "🎰"
+    return {
+        "success": True,
+        "period_days": safe_days,
+        "currency": currency,
+        "highscores": rows,
+        "count": len(rows),
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ Uses database (comm_psych_theory_unlocks, comm_psych_activity_log) with file fal
 """
 import os
 import json
+from contextlib import contextmanager
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 
@@ -15,15 +16,40 @@ POINT_TYPE = "communication_psychology_points"
 SOURCE = "communication_psychology"
 
 
+@contextmanager
+def _app_db():
+    """Reuse the live Flask app during requests — avoid create_app() on the hot path."""
+    from src.db.models import db
+    from flask import has_app_context
+
+    if has_app_context():
+        yield db
+        return
+    from src.app import create_app
+
+    app = create_app()
+    with app.app_context():
+        yield db
+
+
+_THEORIES_CACHE: Optional[Dict[str, Any]] = None
+
+
 def _load_theories() -> Dict[str, Any]:
-    """Load theory definitions from JSON."""
+    """Load theory definitions from JSON (cached per worker)."""
+    global _THEORIES_CACHE
+    if _THEORIES_CACHE is not None:
+        return _THEORIES_CACHE
     if not os.path.isfile(DATA_PATH):
-        return {"theories": [], "categories": []}
+        _THEORIES_CACHE = {"theories": [], "categories": []}
+        return _THEORIES_CACHE
     try:
         with open(DATA_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            _THEORIES_CACHE = json.load(f) or {"theories": [], "categories": []}
+            return _THEORIES_CACHE
     except Exception:
-        return {"theories": [], "categories": []}
+        _THEORIES_CACHE = {"theories": [], "categories": []}
+        return _THEORIES_CACHE
 
 
 def _user_progress_file(user_id: str) -> str:
@@ -32,26 +58,31 @@ def _user_progress_file(user_id: str) -> str:
     return os.path.join(USER_PROGRESS_DIR, f"{safe_id}.json")
 
 
+_DB_TABLES_EXIST: Optional[bool] = None
+
+
 def _db_tables_exist() -> bool:
+    global _DB_TABLES_EXIST
+    if _DB_TABLES_EXIST is not None:
+        return _DB_TABLES_EXIST
     try:
         from sqlalchemy import inspect
         from src.db.models import db
         t = inspect(db.engine).get_table_names()
-        return "comm_psych_theory_unlocks" in t and "comm_psych_activity_log" in t
+        _DB_TABLES_EXIST = "comm_psych_theory_unlocks" in t and "comm_psych_activity_log" in t
+        return _DB_TABLES_EXIST
     except Exception:
         return False
 
 
 def _load_user_progress_from_db(user_id: str) -> Optional[Dict[str, Any]]:
     """Load unlocked theory IDs and studied_at from database."""
-    if not _db_tables_exist():
-        return None
     try:
         from sqlalchemy import text
-        from src.db.models import db
-        from src.app import create_app
-        app = create_app()
-        with app.app_context():
+
+        with _app_db() as db:
+            if not _db_tables_exist():
+                return None
             rows = db.session.execute(
                 text("SELECT theory_id, unlocked_at FROM comm_psych_theory_unlocks WHERE user_id = :uid ORDER BY unlocked_at"),
                 {"uid": user_id or "default_user"},
@@ -68,14 +99,12 @@ def _load_user_progress_from_db(user_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _save_unlock_to_db(user_id: str, theory_id: str, metadata: Optional[Dict] = None) -> bool:
-    if not _db_tables_exist():
-        return False
     try:
         from sqlalchemy import text
-        from src.db.models import db
-        from src.app import create_app
-        app = create_app()
-        with app.app_context():
+
+        with _app_db() as db:
+            if not _db_tables_exist():
+                return False
             db.session.execute(
                 text("""
                     INSERT OR IGNORE INTO comm_psych_theory_unlocks (user_id, theory_id, metadata)
@@ -95,14 +124,12 @@ def _save_unlock_to_db(user_id: str, theory_id: str, metadata: Optional[Dict] = 
 
 
 def _log_activity_to_db(user_id: str, activity_type: str, amount: float = 0, theory_id: Optional[str] = None, source: str = "", metadata: Optional[Dict] = None) -> bool:
-    if not _db_tables_exist():
-        return False
     try:
         from sqlalchemy import text
-        from src.db.models import db
-        from src.app import create_app
-        app = create_app()
-        with app.app_context():
+
+        with _app_db() as db:
+            if not _db_tables_exist():
+                return False
             db.session.execute(
                 text("""
                     INSERT INTO comm_psych_activity_log (user_id, activity_type, theory_id, amount, source, metadata)
@@ -129,9 +156,8 @@ def _log_activity_to_db(user_id: str, activity_type: str, amount: float = 0, the
 
 
 def _load_user_progress(user_id: str) -> Dict[str, Any]:
-    """Load progress: DB first, then file fallback. Merge if both exist."""
+    """Load progress: file-first for profile hot path; DB only when file is empty."""
     uid = user_id or "default_user"
-    from_db = _load_user_progress_from_db(uid)
     path = _user_progress_file(uid)
     from_file = None
     if os.path.exists(path):
@@ -140,8 +166,11 @@ def _load_user_progress(user_id: str) -> Dict[str, Any]:
                 from_file = json.load(f)
         except Exception:
             pass
+    if from_file and (from_file.get("unlocked_theory_ids") or from_file.get("studied_at")):
+        return from_file
+
+    from_db = _load_user_progress_from_db(uid)
     if from_db and from_file:
-        # Prefer DB; merge studied_at and ensure all DB unlocks are in list
         ids_db = set(from_db.get("unlocked_theory_ids", []))
         ids_file = set(from_file.get("unlocked_theory_ids", []))
         merged_ids = list(ids_db | ids_file)
@@ -196,14 +225,14 @@ def get_user_progress(user_id: str) -> Dict[str, Any]:
             t["unlocked_at"] = studied_at.get(tid)
             unlocked_theories.append(t)
 
-    # Get communication_psychology_points from unified system
+    # Prefer file-backed points — avoid full DB merge on every profile paint.
     total_points = progress.get("total_points_earned", 0)
     try:
         from backend.services.unified_points_database import unified_points_db
         if unified_points_db:
-            res = unified_points_db.get_all_points(user_id)
-            systems = res.get("systems", {}) or res.get("all_points", {}) or {}
-            total_points = float(systems.get(POINT_TYPE, 0) or total_points)
+            store = unified_points_db._load_file_store(user_id) or {}
+            systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+            total_points = float(systems.get(POINT_TYPE, 0) or store.get(POINT_TYPE, 0) or total_points)
     except Exception:
         pass
 

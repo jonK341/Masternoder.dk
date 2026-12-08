@@ -1,13 +1,17 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Browse and watch all generated documentary videos. Search, filter, and discover AI-generated documentaries.">
     <title>Documentary Gallery - Browse Generated Videos</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
@@ -93,7 +97,7 @@
             }
         }
 
-        /* Gallery uses shared nav-toolbar (navigation-toolbar.js); no duplicate .page-nav */
+        /* Gallery uses shared Portals topnav (mn-portal-topnav.js); no duplicate .page-nav */
         body.gallery-page-body { padding-top: 48px; }
         body.gallery-page-body #top50-monetization-frame-container { display: none; }
 
@@ -1625,6 +1629,9 @@
                         <button class="action-btn preview-btn" onclick="event.stopPropagation(); openVideoPreview('${video.id}')" title="Preview">
                             <i class="fas fa-play"></i> Preview
                         </button>
+                        <button class="action-btn edit-btn" onclick="event.stopPropagation(); openVideoEditor('${video.id}')" title="Edit">
+                            <i class="fas fa-edit"></i> Edit
+                        </button>
                         <button class="action-btn download-btn" onclick="event.stopPropagation(); downloadVideo('${video.id}', '${(video.title || 'video').replace(/'/g, "\\'")}')" title="Download">
                             <i class="fas fa-download"></i> Download
                         </button>
@@ -1697,6 +1704,11 @@
         }
 
         // Video Preview Modal Functions
+        function openVideoEditor(videoId) {
+            // Navigate to video editor page
+            window.location.href = `/editor/?video_id=${videoId}`;
+        }
+
         function openVideoPreview(videoId) {
             let modal = document.getElementById('video-preview-modal');
             if (!modal) {
@@ -2298,7 +2310,7 @@
     <script src="/static/js/video-player.js" defer></script>
     <script src="/static/js/theme-toggle.js" defer></script>
     <script src="/static/js/progression-display.js" defer></script>
-    <script src="/static/js/navigation-toolbar.js" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/universal-auto-save-status.js" defer></script>
     <script src="/static/js/connect-all-point-counters.js" defer></script>
     <script src="/static/js/image-support.js" defer></script>

@@ -15,12 +15,18 @@ api_monitor_bp = Blueprint("api_monitor", __name__)
 MONITOR_ENDPOINTS_FALLBACK = [
     "/api/health", "/api/version", "/api/points/all", "/api/stats/summary",
     "/api/trophies/list", "/api/frontpage/init", "/api/battle/stats", "/api/mn2/balance",
+    "/api/mn2/health", "/api/mn2/network-overview", "/api/mn2/explorer/status",
     "/api/game/hunters/battle-bridge-snapshot",
+    "/api/game/epic/progress", "/api/game/crypto/level-rewards",
     "/api/lab/chapter2-research",
     "/api/lab/technologies",
     "/api/lab/progression",
     "/api/lab/v2/status",
     "/api/lab/explore",
+    "/api/agents/status",
+    "/api/compendium/access",
+    "/api/trophies/level",
+    "/api/system/log-check",
 ]
 
 

@@ -2,28 +2,36 @@
 <html lang="da">
 <head>
     <script>window.APP_BASE = '';</script>
-    <script>window.MN_NAV_TEMPLATE = 'home_portal_void_v1';</script>
     <meta charset="UTF-8">
-    <meta name="cache-version" content="20260909c">
+    <meta name="cache-version" content="20261125doc30v2">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="MasterNoder.dk — AI videogenerering, spil, battle og agenter.">
-    <meta name="content-version" content="20260909c">
+    <meta name="description" content="MasterNoder.dk is a crypto site for MasterNoder2 (MN2) — buy, stake, trade and use MN2 across exchange, casino and tools.">
+    <link rel="canonical" href="https://masternoder.dk/">
+    <meta property="og:title" content="MasterNoder.dk — MasterNoder2 (MN2) crypto">
+    <meta property="og:description" content="A real crypto site for MasterNoder2 coins (MN2): wallets, exchange, staking and on-site use — not a sticker platform.">
+    <meta property="og:url" content="https://masternoder.dk/">
+    <meta property="og:image" content="https://masternoder.dk/static/img/casino/banner-masternoder2-casino.png">
+    <meta property="og:type" content="website">
+    <meta name="content-version" content="20261125doc30v2">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="MasterNoder">
     <meta name="theme-color" content="#1A1035">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="apple-touch-icon" href="/static/img/app/icon-192.svg">
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="icon" href="/static/img/favicon.svg?v=20261207b" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
     <title>MasterNoder.dk</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css?v=20260304154115">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css?v=20260617a">
-    <link rel="stylesheet" href="/static/css/nav-portal-themes.css?v=20261002">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
-    <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20260909b">
+    <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20261208econ4">
     <link rel="stylesheet" href="/static/css/ptc-ad-rotator.css?v=20260429a">
+    <script src="/static/js/meta-pixel.js?v=20261122pixel2"></script>
 </head>
 <body class="mn-frontpage-v2 mn-no-hypnotic mn-minimal-chrome">
     <a href="#mainContent" class="skip-link">Spring til indhold</a>
@@ -40,34 +48,69 @@
                 <div class="fp-core-node fp-core-node-c">XP</div>
             </div>
             <div class="fp-hero-copy">
-                <p class="fp-kicker"><span>System v2.0</span><span>Neural sound online</span></p>
+                <p class="fp-kicker"><span>MasterNoder2</span><span>MN2 crypto</span></p>
                 <h1 id="fp-hero-title">MasterNoder.dk</h1>
-                <p class="fp-tagline">AI · video · battle · agenter · sonic control</p>
-                <p class="fp-hero-text">Et hurtigere kontrolrum til at skabe video, spille, battle, styre agenter og mærke systemet reagere med opt-in lyd.</p>
+                <p class="fp-tagline">Crypto site for MasterNoder2 coins</p>
+                <p class="fp-hero-text">Simple answer: this is a crypto site built around our own coin, MasterNoder2 (MN2) — wallets, exchange, staking and real use on-site. Not an imaginary sticker platform.</p>
                 <div class="fp-hero-actions" aria-label="Primære handlinger">
-                    <a class="fp-primary-action" href="/generator">Start generator</a>
-                    <a class="fp-secondary-action" href="/create-app/">Create App</a>
-                    <a class="fp-secondary-action" href="/game">Åbn game hub</a>
+                    <a class="fp-primary-action" href="/exchange?utm_source=frontpage&utm_medium=hero&utm_campaign=mn2_invest">Open exchange</a>
+                    <a class="fp-secondary-action" href="/wallets?utm_source=frontpage&utm_medium=hero&utm_campaign=mn2_invest">Wallets</a>
+                    <a class="fp-secondary-action" href="/casino/?utm_source=frontpage&utm_medium=hero&utm_campaign=casino_traffic">Casino</a>
+                    <a class="fp-secondary-action" href="/generator">Generator</a>
                     <a class="fp-download-hero" href="#fp-download" title="Download apps — Play Store, Podcast, PWA">⬇ Download</a>
                     <a class="fp-mn2-badge" href="/shop" title="MN2 wallet, deposit, withdraw, pay in shop">Pay with MN2</a>
                 </div>
             </div>
         </section>
 
+        <section class="fp-activity-monitor" aria-labelledby="fp-activity-title">
+            <div class="fp-econ-head">
+                <h2 id="fp-activity-title">Activity monitor</h2>
+                <a class="fp-starmap-open" href="/economy/">Play next → Earn MN2</a>
+            </div>
+            <p class="fp-muted">Next up: watch the economy page, claim daily MN2, tip, invite — live earners below.</p>
+            <div class="fp-econ-pills" id="fp-econ-pills" aria-live="polite">
+                <span class="fp-econ-pill">Loading…</span>
+            </div>
+            <div class="fp-activity-split">
+                <ol class="fp-econ-board" id="fp-econ-board"></ol>
+                <ul class="fp-econ-feed" id="fp-econ-feed" aria-label="Live economy activity"></ul>
+            </div>
+            <div class="fp-econ-cta">
+                <a class="fp-primary-action" href="/economy/">Open earn page</a>
+                <a class="fp-secondary-action" href="/wallets">Top up wallet</a>
+            </div>
+        </section>
+
         <div class="fp-section-row fp-section-row--economy">
             <section class="fp-mn2-band fp-section-compact" aria-labelledby="fp-mn2-title">
                 <div class="fp-mn2-band-copy">
-                    <h2 id="fp-mn2-title">MN2 ecosystem</h2>
+                    <h2 id="fp-mn2-title">MasterNoder2 (MN2)</h2>
                     <p class="fp-mn2-balance-pill" id="fp-mn2-balance-pill">Wallet: <strong id="fp-mn2-balance">—</strong> MN2 <span id="fp-mn2-usd" style="opacity:0.75;"></span></p>
                 </div>
                 <div class="fp-mn2-band-actions">
                     <a class="fp-mn2-badge" href="/wallets">Wallets</a>
+                    <a class="fp-mn2-link fp-mn2-link--hot" href="/economy/">Economy</a>
                     <a class="fp-mn2-link" href="/shop">Shop</a>
                     <a class="fp-mn2-link" href="/nft">NFT</a>
                     <a class="fp-mn2-link" href="/exchange">Exchange</a>
                     <a class="fp-mn2-link" href="/staking-leaderboard">Staking</a>
                     <a class="fp-mn2-link" href="/staking-teams">Teams</a>
-                    <a class="fp-mn2-link" href="/casino/">Casino</a>
+                    <a class="fp-mn2-link" href="/casino/?utm_source=frontpage&utm_medium=mn2_band&utm_campaign=casino_traffic">Casino</a>
+                </div>
+            </section>
+
+            <section class="fp-casino-drive fp-section-compact" aria-labelledby="fp-casino-drive-title">
+                <div class="fp-casino-drive-copy">
+                    <h2 id="fp-casino-drive-title">MasterNoder2 Casino</h2>
+                    <p>Fund with PayPal or MN2 · slots room · small games · floor tables. Invite friends for referral quests.</p>
+                </div>
+                <div class="fp-casino-drive-actions">
+                    <a class="fp-primary-action" href="/casino/?utm_source=frontpage&utm_medium=drive_band&utm_campaign=casino_traffic">Play now</a>
+                    <a class="fp-secondary-action" href="/casino/?tab=slots&utm_source=frontpage&utm_medium=drive_band&utm_campaign=casino_traffic">Slots room</a>
+                    <a class="fp-secondary-action" href="/casino/?tab=small-games&utm_source=frontpage&utm_medium=drive_band&utm_campaign=casino_traffic">Small games</a>
+                    <a class="fp-secondary-action" href="/discord-play/?utm_source=frontpage&utm_medium=drive_band&utm_campaign=casino_traffic">Discord play</a>
+                    <a class="fp-secondary-action" href="/r/?utm_source=frontpage&utm_medium=drive_band&utm_campaign=invite_party">Invite Party</a>
                 </div>
             </section>
 
@@ -96,7 +139,7 @@
                         <span class="fp-download-icon">🎙️</span>
                         <strong>Podcast</strong>
                     </a>
-                    <a class="fp-download-card" href="/mobile/casino-twa/README.md">
+                    <a class="fp-download-card" href="/casino/?utm_source=frontpage&utm_medium=apps&utm_campaign=casino_traffic">
                         <span class="fp-download-icon">🎰</span>
                         <strong>Casino</strong>
                     </a>
@@ -111,7 +154,7 @@
                 <div class="fp-sound-copy">
                     <p class="fp-kicker"><span>Audio</span><span>opt-in</span></p>
                     <h2 id="fp-sound-title">Sound System</h2>
-                    <p class="fp-sound-lede">Analog gain staging med dB-visning. Volumen gemmes lokalt.</p>
+                    <p class="fp-sound-lede">Analog gain, Neonparagraffen og 30-min music-business documentary på 128×128-skærmen.</p>
                 </div>
                 <div class="fp-sound-board" aria-label="Lydkontrol">
                     <button id="themeSoundToggle" class="fp-sound-power" type="button" aria-pressed="false">
@@ -132,6 +175,36 @@
                         <input id="themeSoundVolume" type="range" min="0" max="100" value="35" aria-valuetext="35 procent">
                     </label>
                     <p id="themeSoundStatus" class="fp-sound-status">Sound offline. Klik start for at aktivere.</p>
+                </div>
+                <div class="fp-doc-deck">
+                    <div class="fp-doc-screen" id="fpDocStage">
+                        <video id="fpDocVideo" playsinline webkit-playsinline preload="none" aria-hidden="true"></video>
+                        <canvas id="fpDocScreen" width="128" height="128" aria-label="Music documentary screen, 128 by 128 pixels"></canvas>
+                        <span class="fp-doc-badge">128×128</span>
+                        <div class="fp-doc-transport" role="group" aria-label="Documentary transport">
+                            <button type="button" id="fpDocPlay" class="fp-doc-btn" title="Play documentary">Play</button>
+                            <button type="button" id="fpDocStop" class="fp-doc-btn" title="Stop documentary">Stop</button>
+                            <button type="button" id="fpDocLike" class="fp-doc-btn fp-doc-like" aria-pressed="false" title="Paper like">♡ <span id="fpDocLikeCount">0</span></button>
+                        </div>
+                    </div>
+                    <div class="fp-doc-copy">
+                        <p class="fp-kicker"><span>Neonparagraffen</span><span>30 min music biz</span></p>
+                        <p class="fp-doc-lede">30-min actor-led documentary with MasterNoder2 (MN2) knowledge on every scene, synced to Neonparagraffen. Play/Stop on the screen. Paper likes stay local.</p>
+                        <div class="fp-sound-modes fp-doc-modes" role="group" aria-label="Dokumentar">
+                            <button class="fp-sound-mode" type="button" data-doc-reel="doc30" aria-pressed="false">30 min</button>
+                            <button class="fp-sound-mode" type="button" data-doc-reel="1a" aria-pressed="false">Styk 1.A</button>
+                            <button class="fp-sound-mode" type="button" data-doc-reel="1b" aria-pressed="false">Styk 1.B</button>
+                            <button class="fp-sound-mode" type="button" data-doc-reel="all" aria-pressed="false">1.A+1.B</button>
+                        </div>
+                        <p id="fpDocStatus" class="fp-sound-status">Dokumentar standby.</p>
+                        <div class="fp-doc-extras">
+                            <a class="fp-doc-extra" href="/podcast/?utm_source=frontpage&utm_medium=soundsystem&utm_campaign=music_doc">Podcast →</a>
+                            <a class="fp-doc-extra" href="/news/?utm_source=frontpage&utm_medium=soundsystem&utm_campaign=music_doc">News →</a>
+                            <a class="fp-doc-extra" href="/shop/?utm_source=frontpage&utm_medium=soundsystem&utm_campaign=music_doc">Sound upgrades →</a>
+                            <a class="fp-doc-extra" href="/generator/?utm_source=frontpage&utm_medium=soundsystem&utm_campaign=music_doc">Generator →</a>
+                        </div>
+                        <ul id="fpSoundNews" class="fp-sound-news" aria-label="Music industry news"></ul>
+                    </div>
                 </div>
             </section>
         </div>
@@ -159,7 +232,7 @@
                 <h2 id="fp-upgrade-title">Live surface</h2>
             </div>
             <div class="fp-upgrade-grid fp-upgrade-grid--compact">
-                <article><strong>Sonic</strong><span>Ambient + battle drive fra forsiden.</span></article>
+                <article><strong>Sonic</strong><span>30-min music-biz doc + Neonparagraffen + shop sound upgrades.</span></article>
                 <article><strong>Control</strong><span>Generator, game hub og agenter samlet.</span></article>
                 <article><strong>Dashboard</strong><span>Stats, links og nyheder i ét flow.</span></article>
             </div>
@@ -196,9 +269,9 @@
                 <div class="fp-agent-grid">
                     <a class="fp-agent-card" href="/agents"><span>🤖</span>AI Agents</a>
                     <a class="fp-agent-card" href="/agent_support"><span>🛠️</span>Agent support</a>
-                    <a class="fp-agent-card" href="/lab"><span>🔬</span>Lab</a>
-                    <a class="fp-agent-card" href="/debugger"><span>🔧</span>Debugger</a>
+                    <a class="fp-agent-card" href="/ops"><span>🎛️</span>Ops / Lab</a>
                     <a class="fp-agent-card" href="/news"><span>📰</span>News</a>
+                    <a class="fp-agent-card" href="/economy/"><span>💹</span>Economy</a>
                     <a class="fp-agent-card" href="/wallets"><span>💾</span>Wallets</a>
                     <a class="fp-agent-card" href="/podcast"><span>🎙️</span>Podcast</a>
                     <a class="fp-agent-card" href="/create-app/"><span>📱</span>Create App</a>
@@ -339,13 +412,22 @@
     <script src="/static/js/user-id.js?v=20261010b"></script>
     <script src="/static/js/error-manager.js?v=20261010a" defer></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
-    <script src="/static/js/navigation-toolbar.js?v=20260617a" defer></script>
-    <script src="/static/js/frontpage-home.js?v=20260909b" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/frontpage-home.js?v=20261208econ4" defer></script>
     <script src="/static/js/game-hub-panel.js?v=20261010a" defer></script>
     <script src="/static/js/mn2-site-bridge.js?v=20261010a" defer></script>
     <script src="/static/js/ptc-ad-rotator.js?v=20260429a" defer></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="home" defer></script>
     <link rel="stylesheet" href="/static/css/mobile-install.css?v=20260704a">
     <script src="/static/js/mobile-install.js?v=20260704a" defer></script>
+    <script>
+      if (window.MnMetaPixel) {
+        window.MnMetaPixel.fetchAndBoot('/api/casino/meta/pixel').then(function () {
+          if (window.MnMetaPixel.trackCustom) {
+            window.MnMetaPixel.trackCustom('CasinoTrafficLand', { page: 'home' });
+          }
+        });
+      }
+    </script>
 </body>
 </html>
