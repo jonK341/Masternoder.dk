@@ -1,0 +1,29 @@
+[Unit]
+Description=Gunicorn MasterNoder app (port 5000, primary)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/html
+EnvironmentFile=-/var/www/html/.env
+Environment=PRODUCTION=true
+Environment=FLASK_ENV=production
+Environment=LITE_APP=1
+Environment=PORT=5000
+Environment=WEB_CONCURRENCY=3
+Environment=GUNICORN_THREADS=4
+Environment=GUNICORN_PROC_NAME=masternoder-5000
+Environment=PYTHONPATH=/var/www/html
+# Prefer project venv; fall back path is installed during cutover if missing
+ExecStart=/var/www/html/.venv/bin/gunicorn -c /var/www/html/gunicorn.conf.py wsgi:application
+TimeoutStartSec=300
+TimeoutStopSec=60
+KillSignal=SIGTERM
+KillMode=mixed
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
