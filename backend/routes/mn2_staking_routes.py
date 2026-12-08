@@ -524,6 +524,35 @@ def recent_blocks():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+@mn2_staking_bp.route("/api/mn2/explorer/status", methods=["GET"])
+def explorer_status():
+    """Live explorer + RPC health for hub/status page and probe cron."""
+    try:
+        from backend.services.mn2_explorer_status import get_explorer_status
+
+        fresh = str(request.args.get("fresh") or "").strip().lower() in ("1", "true", "yes")
+        payload = get_explorer_status(fresh=fresh)
+        resp = jsonify(payload)
+        resp.headers["Cache-Control"] = "public, max-age=15"
+        return resp, 200
+    except Exception as exc:
+        return jsonify({"success": False, "status": "unhealthy", "error": str(exc)}), 500
+
+
+@mn2_staking_bp.route("/api/mn2/rich-list", methods=["GET"])
+def rich_list():
+    try:
+        from backend.services.mn2_explorer_status import get_rich_list
+
+        limit = int(request.args.get("limit", 25) or 25)
+        payload = get_rich_list(limit=limit)
+        resp = jsonify(payload)
+        resp.headers["Cache-Control"] = "public, max-age=60"
+        return resp, 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
 @mn2_staking_bp.route("/api/mn2/masternodes", methods=["GET"])
 def masternodes():
     try:

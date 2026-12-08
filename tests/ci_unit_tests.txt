@@ -110,3 +110,6 @@ tests/unit/test_mn2_limb_scheduler.py
 tests/unit/test_mn2_limb_tools.py
 tests/unit/test_mn2_limb_treasury.py
 tests/unit/test_mn2_limb_watchtower.py
+tests/unit/test_exchange_withdraw_gate.py
+tests/unit/test_casino_security_fail_closed.py
+tests/unit/test_ops_auth.py
