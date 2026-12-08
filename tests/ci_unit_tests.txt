@@ -92,6 +92,7 @@ tests/unit/test_trader_intelligence.py
 tests/unit/test_treasury_pool_sync.py
 tests/unit/test_treasury_signoff.py
 tests/unit/test_user_page_routes.py
+tests/unit/test_mn_portal_topnav_static.py
 tests/unit/test_starmap25_package_atlas.py
 tests/unit/test_mn2_limb_battle.py
 tests/unit/test_mn2_limb_contracts.py

@@ -25,7 +25,10 @@ class UnifiedPointCounters {
 
             const userId = (window.MnUserId ? window.MnUserId.read() : '') || '';
             if (!userId) return null;
-            const response = await fetch(`${this.baseUrl}/api/points/all?user_id=${encodeURIComponent(userId)}&refresh=${forceRefresh}`);
+            const url = `${this.baseUrl}/api/points/all?user_id=${encodeURIComponent(userId)}&refresh=${forceRefresh}`;
+            const response = (window.MnFetch && window.MnFetch.coalesce)
+                ? await window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: forceRefresh ? 0 : this.cacheTimeout })
+                : await fetch(url, { credentials: 'same-origin' });
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
@@ -41,8 +44,13 @@ class UnifiedPointCounters {
             } else {
                 throw new Error('Invalid response format');
             }
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'unified-point-counters.js', context: 'catch' }); }
-            if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'unified-point-counters.js', context: 'console.error' }); }
+        } catch (error) {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(
+                    error instanceof Error ? error : new Error(String(error)),
+                    { source: 'unified-point-counters.js', context: 'loadAllPoints' }
+                );
+            }
             console.error('[UnifiedPointCounters] Error loading points:', error);
             // Return default values on error
             return this.getDefaultPoints();
@@ -252,32 +260,9 @@ class UnifiedPointCounters {
      * Show accuracy grade badge
      */
     showAccuracyGrade(grade) {
-        if (typeof document !== 'undefined' && document.body && document.body.classList.contains('mn-minimal-chrome')) {
-            return;
-        }
-        // Create or update accuracy badge
-        let badge = document.getElementById('accuracy-grade-badge');
-        if (!badge) {
-            badge = document.createElement('div');
-            badge.id = 'accuracy-grade-badge';
-            badge.style.cssText = `
-                position: fixed;
-                bottom: 20px;
-                right: 20px;
-                background: linear-gradient(135deg, #00ff88, #00d4ff);
-                color: #000;
-                padding: 8px 16px;
-                border-radius: 20px;
-                font-weight: 700;
-                font-size: 12px;
-                z-index: 10000;
-                box-shadow: 0 4px 15px rgba(0, 255, 136, 0.3);
-                cursor: pointer;
-            `;
-            document.body.appendChild(badge);
-        }
-        badge.textContent = `Accuracy: ${grade}`;
-        badge.title = 'All point counters verified for accuracy';
+        // Floating accuracy badge retired with Progress Points launcher.
+        const badge = document.getElementById('accuracy-grade-badge');
+        if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
     }
 
     /**
