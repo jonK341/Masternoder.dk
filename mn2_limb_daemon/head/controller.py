@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import json
+import signal
 import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from mn2_limb_daemon import __version__
@@ -22,6 +23,7 @@ from mn2_limb_daemon.contracts.onchain import (
 )
 from mn2_limb_daemon.contracts.store import ContractStore
 from mn2_limb_daemon.head.config import load_config, save_config
+from mn2_limb_daemon.head.jobs import Job, JobRunner
 from mn2_limb_daemon.head.state import HeadState
 from mn2_limb_daemon.head import mechanics_api
 from mn2_limb_daemon.head import tools_api
@@ -566,6 +568,11 @@ class ControllerApp:
         self._server: ThreadingHTTPServer | None = None
         self._tick_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
+        # One lock per limb: serialises that limb's job thread with manual ticks / progress.
+        self._limb_locks: dict[str, threading.RLock] = {
+            name: threading.RLock() for name in self.state.limbs.names()
+        }
+        self.jobs: JobRunner | None = None
         self._progress_rr = 0
         self._last_progress_limb: str | None = None
         data_dir = Path(__file__).resolve().parent.parent / "data"
@@ -650,8 +657,13 @@ class ControllerApp:
         except (RpcError, OSError, Exception) as exc:  # noqa: BLE001
             self.state.rpc_ok = False
             self.state.rpc_error = str(exc)
-            self.state.rpc_fail_streak = int(self.state.rpc_fail_streak or 0) + 1
-            self._maybe_rpc_recovery(str(exc))
+            if str(exc).startswith("daemon_starting"):
+                # Daemon is alive but still warming up: wait and retry; this is not a
+                # failure, so it must not count toward the watchdog recovery threshold.
+                pass
+            else:
+                self.state.rpc_fail_streak = int(self.state.rpc_fail_streak or 0) + 1
+                self._maybe_rpc_recovery(str(exc))
         self.state.last_rpc_check_at = time.time()
         if rewire_on_change and prev is False and self.state.rpc_ok is True:
             self._wire_limbs()
@@ -915,7 +927,8 @@ class ControllerApp:
             if not hasattr(limb, "progress_once"):
                 continue
             try:
-                result = limb.progress_once()
+                with self._limb_locks[name]:
+                    result = limb.progress_once()
                 self._last_progress_limb = name
                 return {"ok": True, "limb": name, "result": result}
             except Exception as exc:  # noqa: BLE001
@@ -1015,41 +1028,80 @@ class ControllerApp:
         handlers["mission_nudge"] = mission_nudge
         return handlers
 
-    def run_tick(self) -> dict[str, Any]:
+    def _tick_limb(self, name: str, *, wait_seconds: float | None = None) -> dict[str, Any]:
+        """Tick one limb under its own lock (job thread and manual /api/tick share it)."""
+        limb = self.state.limbs.get(name)
+        if limb is None:
+            return {"ok": False, "limb": name, "error": "unknown_limb"}
+        lock = self._limb_locks[name]
+        if wait_seconds is None:
+            with lock:
+                return limb.tick()
+        if not lock.acquire(timeout=wait_seconds):
+            return {"ok": True, "limb": name, "action": "busy", "reason": "tick_in_progress"}
+        try:
+            return limb.tick()
+        finally:
+            lock.release()
+
+    def _record_limb_tick(self, name: str, result: dict[str, Any]) -> None:
         with self.state.lock:
-            results = self.state.limbs.tick_enabled()
-            progress = self._seed_progress()
+            self.state.tick_count += 1
+            self.state.last_tick_at = time.time()
+            rows = [r for r in (self.state.last_tick_results or []) if r.get("limb") != name]
+            rows.append(result)
+            self.state.last_tick_results = rows
+
+    def _run_scheduler(self) -> dict[str, Any] | None:
+        if getattr(self, "tools", None) is None or getattr(self.tools, "scheduler", None) is None:
+            return None
+        try:
+            cron = self.tools.scheduler.run_due(handlers=self._scheduler_handlers())
+            return {
+                "ok": cron.get("ok"),
+                "count": cron.get("count"),
+                "ran": [
+                    {
+                        "schedule_id": (r.get("schedule") or r.get("run") or {}).get("schedule_id")
+                        or r.get("schedule_id"),
+                        "ok": r.get("ok"),
+                        "action": ((r.get("run") or {}).get("action")),
+                    }
+                    for r in (cron.get("ran") or [])
+                ],
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:200]}
+
+    def run_tick(self) -> dict[str, Any]:
+        """Manual one-shot tick of every enabled limb + progress + scheduler (POST /api/tick).
+
+        The background loop does NOT call this: each job has its own thread (see build_jobs).
+        """
+        results = []
+        for name in self.state.limbs.names():
+            limb = self.state.limbs.get(name)
+            if limb is not None and limb.enabled:
+                results.append(self._tick_limb(name, wait_seconds=2.0))
+        progress = self._seed_progress()
+        with self.state.lock:
             self.state.tick_count += 1
             self.state.last_tick_at = time.time()
             self.state.last_tick_results = results
-            payload: dict[str, Any] = {
-                "ok": True,
-                "tick_count": self.state.tick_count,
-                "results": results,
-                "auto_tick": bool(self.config.get("auto_tick")),
-                "auto_progress": bool(self.config.get("auto_progress", True)),
-            }
-            if progress is not None:
-                payload["progress"] = progress
-            if getattr(self, "tools", None) is not None and getattr(self.tools, "scheduler", None) is not None:
-                try:
-                    cron = self.tools.scheduler.run_due(handlers=self._scheduler_handlers())
-                    payload["scheduler"] = {
-                        "ok": cron.get("ok"),
-                        "count": cron.get("count"),
-                        "ran": [
-                            {
-                                "schedule_id": (r.get("schedule") or r.get("run") or {}).get("schedule_id")
-                                or r.get("schedule_id"),
-                                "ok": r.get("ok"),
-                                "action": ((r.get("run") or {}).get("action")),
-                            }
-                            for r in (cron.get("ran") or [])
-                        ],
-                    }
-                except Exception as exc:  # noqa: BLE001
-                    payload["scheduler"] = {"ok": False, "error": str(exc)[:200]}
-            return payload
+            tick_count = self.state.tick_count
+        payload: dict[str, Any] = {
+            "ok": True,
+            "tick_count": tick_count,
+            "results": results,
+            "auto_tick": bool(self.config.get("auto_tick")),
+            "auto_progress": bool(self.config.get("auto_progress", True)),
+        }
+        if progress is not None:
+            payload["progress"] = progress
+        sched = self._run_scheduler()
+        if sched is not None:
+            payload["scheduler"] = sched
+        return payload
 
     def status_payload(self) -> dict[str, Any]:
         summary = self.state.summary()
@@ -1062,6 +1114,7 @@ class ControllerApp:
         summary["auto_progress"] = bool(self.config.get("auto_progress", True))
         summary["tick_interval_seconds"] = self.config.get("tick_interval_seconds", 60)
         summary["last_progress_limb"] = self._last_progress_limb
+        summary["jobs"] = self.jobs.status() if self.jobs is not None else []
         summary["policy_note"] = (self.config.get("policy") or {}).get("note", "")
         summary["policy"] = self.config.get("policy", {})
         summary["last_tick_results"] = self.state.last_tick_results
@@ -1561,23 +1614,127 @@ class ControllerApp:
         if self._server is not None:
             self._server.shutdown()
 
-    def _auto_tick_loop(self) -> None:
-        while not self._stop_event.wait(timeout=float(self.config.get("tick_interval_seconds", 60))):
-            if not self.state.running:
-                break
-            try:
-                self._check_rpc(rewire_on_change=True)
-            except Exception:  # noqa: BLE001
-                pass
-            if not self.config.get("auto_tick"):
-                continue
-            if self.state.rpc_ok is False:
-                # Skip progress while RPC is down; keep probing each interval.
-                continue
-            try:
-                self.run_tick()
-            except Exception:  # noqa: BLE001
-                continue
+    def _job_cfg(self, name: str) -> dict[str, Any]:
+        return dict((self.config.get("jobs") or {}).get(name) or {})
+
+    def _job_interval(self, name: str) -> float:
+        """Per-job ``jobs.<name>.interval_seconds`` else the global tick_interval_seconds."""
+        raw = self._job_cfg(name).get("interval_seconds")
+        if raw is None:
+            raw = self.config.get("tick_interval_seconds", 60)
+        try:
+            return max(5.0, float(raw))
+        except (TypeError, ValueError):
+            return 60.0
+
+    def _job_flag(self, name: str) -> bool:
+        """Optional ``jobs.<name>.enabled`` kill switch (default on; ANDed with existing flags)."""
+        return bool(self._job_cfg(name).get("enabled", True))
+
+    def _daemon_ready(self) -> bool:
+        return self.state.rpc_ok is True
+
+    def build_jobs(self) -> JobRunner:
+        """One independent job per function; each keeps its existing enabled flag."""
+        runner = JobRunner(
+            stop_event=self._stop_event,
+            log_ticks=bool(self.config.get("job_log_ticks", True)),
+        )
+
+        def rpc_interval() -> float:
+            base = self._job_interval("rpc_check")
+            # While the daemon is starting/down, probe faster so jobs resume quickly.
+            return base if self.state.rpc_ok is True else min(base, 10.0)
+
+        # rpc_check always runs (not gated on auto_tick), as the old loop did.
+        runner.add(
+            Job(
+                name="rpc_check",
+                fn=lambda: {"ok": True, "rpc_ok": self._check_rpc(rewire_on_change=True)},
+                interval=rpc_interval,
+                enabled=lambda: self.state.running and self._job_flag("rpc_check"),
+            )
+        )
+
+        def limb_enabled(name: str) -> Callable[[], bool]:
+            def check() -> bool:
+                limb = self.state.limbs.get(name)
+                return bool(
+                    self.config.get("auto_tick")
+                    and self._job_flag(f"limb_{name}")
+                    and limb is not None
+                    and limb.enabled
+                )
+
+            return check
+
+        def limb_fn(name: str) -> Callable[[], dict[str, Any]]:
+            def run() -> dict[str, Any]:
+                result = self._tick_limb(name)
+                self._record_limb_tick(name, result)
+                return result
+
+            return run
+
+        for name in self.state.limbs.names():
+            runner.add(
+                Job(
+                    name=f"limb_{name}",
+                    fn=limb_fn(name),
+                    interval=lambda n=name: self._job_interval(f"limb_{n}"),
+                    enabled=limb_enabled(name),
+                    ready=self._daemon_ready,
+                )
+            )
+
+        runner.add(
+            Job(
+                name="progress",
+                fn=lambda: self._seed_progress() or {"ok": True, "skipped": True},
+                interval=lambda: self._job_interval("progress"),
+                enabled=lambda: bool(
+                    self.config.get("auto_tick")
+                    and self.config.get("auto_progress", True)
+                    and self._job_flag("progress")
+                ),
+                ready=self._daemon_ready,
+            )
+        )
+
+        def scheduler_enabled() -> bool:
+            sched = getattr(getattr(self, "tools", None), "scheduler", None)
+            return bool(
+                self.config.get("auto_tick")
+                and self._job_flag("scheduler")
+                and sched is not None
+                and getattr(sched, "enabled", False)
+                and getattr(sched, "run_on_tick", False)
+            )
+
+        runner.add(
+            Job(
+                name="scheduler",
+                fn=lambda: self._run_scheduler() or {"ok": True, "skipped": True},
+                interval=lambda: self._job_interval("scheduler"),
+                enabled=scheduler_enabled,
+                ready=self._daemon_ready,
+            )
+        )
+        return runner
+
+    def _install_sigterm_handler(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+
+        def handle(signum: int, _frame: Any) -> None:
+            print(f"signal {signum}: shutting down limb daemon", flush=True)
+            # server.shutdown() blocks until serve_forever exits, so call it off the main thread.
+            threading.Thread(target=self._shutdown_soon, daemon=True).start()
+
+        try:
+            signal.signal(signal.SIGTERM, handle)
+        except (ValueError, OSError):  # pragma: no cover
+            pass
 
     def serve_forever(self) -> None:
         host = self.config.get("bind_host", "127.0.0.1")
@@ -1586,8 +1743,9 @@ class ControllerApp:
             raise RuntimeError("controller_must_bind_localhost_only")
         handler = self._make_handler()
         self._server = ThreadingHTTPServer((host, port), handler)
-        self._tick_thread = threading.Thread(target=self._auto_tick_loop, daemon=True)
-        self._tick_thread.start()
+        self.jobs = self.build_jobs()
+        self.jobs.start()
+        self._install_sigterm_handler()
         print(f"MN2 Limb Daemon head listening on http://{host}:{port}/")
         if not self._ops_secret():
             print("WARNING: no ops_secret / MN2_LIMB_OPS_SECRET set; all API calls except /api/health are refused.")
@@ -1600,6 +1758,8 @@ class ControllerApp:
         finally:
             self.state.running = False
             self._stop_event.set()
+            if self.jobs is not None:
+                self.jobs.stop(timeout=5.0)
             self._server.server_close()
 
 

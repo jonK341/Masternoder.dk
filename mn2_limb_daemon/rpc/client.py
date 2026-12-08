@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 import urllib.error
 import urllib.request
 from typing import Any
@@ -11,6 +12,10 @@ from typing import Any
 
 class RpcError(RuntimeError):
     pass
+
+
+# Wallet spends from different limb threads are serialised process-wide.
+_WALLET_SEND_LOCK = threading.RLock()
 
 
 class Mn2RpcClient:
@@ -64,6 +69,10 @@ class Mn2RpcClient:
 
     def ping(self) -> dict[str, Any]:
         height = self.call("getblockcount")
+        # A daemon that is still starting can answer getblockcount with -1 (or garbage);
+        # report "not ready" so callers wait and retry instead of using wallet methods.
+        if not isinstance(height, int) or isinstance(height, bool) or height < 0:
+            raise RpcError("daemon_starting:block height not available")
         return {"ok": True, "blockcount": height}
 
     def getnewaddress(self) -> str:
@@ -73,7 +82,8 @@ class Mn2RpcClient:
         return addr
 
     def sendtoaddress(self, address: str, amount: float) -> str:
-        txid = self.call("sendtoaddress", [address, float(amount)])
+        with _WALLET_SEND_LOCK:
+            txid = self.call("sendtoaddress", [address, float(amount)])
         if not isinstance(txid, str) or not txid:
             raise RpcError("sendtoaddress_failed")
         return txid
