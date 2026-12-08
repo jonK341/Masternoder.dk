@@ -14,8 +14,9 @@ ops_stream_bp = Blueprint("ops_stream", __name__)
 
 def _ops_authorized() -> bool:
     secret = (os.environ.get("MN2_OPS_SECRET") or os.environ.get("MN2_SCAN_SECRET") or "").strip()
+    # Anonymous long-lived SSE saturates the few uWSGI workers and stalls the homepage.
     if not secret:
-        return True
+        return os.environ.get("PRODUCTION", "").lower() != "true"
     token = (
         request.headers.get("X-Ops-Token")
         or request.headers.get("X-Scanner-Token")
@@ -83,16 +84,27 @@ def ops_stream():
         return Response('data: {"error":"Unauthorized"}\n\n', status=403, mimetype="text/event-stream")
 
     interval = max(5, min(int(request.args.get("interval", 15)), 60))
+    # Hard wall-clock cap so one SSE client cannot pin a worker forever.
+    max_sec = max(30, min(int(request.args.get("max_sec", 90)), 180))
+    deadline = time.time() + max_sec
 
     def generate():
-        yield "data: " + json.dumps({"type": "connected", "interval_sec": interval}) + "\n\n"
-        while True:
+        yield "data: " + json.dumps({
+            "type": "connected",
+            "interval_sec": interval,
+            "max_sec": max_sec,
+        }) + "\n\n"
+        while time.time() < deadline:
             try:
                 snap = _snapshot()
                 yield "data: " + json.dumps({"type": "ops", **snap}) + "\n\n"
             except Exception as e:
                 yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
-            time.sleep(interval)
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            time.sleep(min(interval, remaining))
+        yield "data: " + json.dumps({"type": "closed", "reason": "max_sec"}) + "\n\n"
 
     resp = Response(stream_with_context(generate()), mimetype="text/event-stream")
     resp.headers["X-Accel-Buffering"] = "no"

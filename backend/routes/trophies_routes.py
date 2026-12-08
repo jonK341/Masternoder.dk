@@ -203,9 +203,13 @@ def eligible_trophy_ids(metrics: dict, already_unlocked=None) -> list:
 
 trophies_bp = Blueprint('trophies', __name__)
 
+@trophies_bp.route('/vidgenerator/trophies')
+@trophies_bp.route('/vidgenerator/trophies/')
 @trophies_bp.route('/trophies')
 @trophies_bp.route('/trophies/')
 # Also support singular for backwards compatibility
+@trophies_bp.route('/vidgenerator/trophie')
+@trophies_bp.route('/vidgenerator/trophie/')
 @trophies_bp.route('/trophie')
 @trophies_bp.route('/trophie/')
 def trophies_index():
@@ -232,7 +236,6 @@ def trophies_index():
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trophies - MasterNoder</title>
     <link rel="stylesheet" href="/vidgenerator/static/css/modern-design-system.css">
-    <link rel="stylesheet" href="/vidgenerator/static/css/navigation-toolbar.css">
     <style>
         body { 
             padding: 100px 20px 60px; 
@@ -287,7 +290,7 @@ def trophies_index():
             <p>Loading trophies...</p>
         </div>
     </div>
-    <script src="/vidgenerator/static/js/navigation-toolbar.js"></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script>
         // Load trophies
         fetch('/api/trophies/list')

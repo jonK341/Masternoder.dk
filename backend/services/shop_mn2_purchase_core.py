@@ -36,6 +36,21 @@ def _purchase_onchain(
         status = 501 if sent.get("code") == "per_address_send_unsupported" else 400
         return {"success": False, **sent, "wallet_mode": "onchain"}, status
     _apply_shop_item_effects(uid, iid, item, qty, purchase_ref=sent.get("txid"))
+    limb_sink: Dict[str, Any] = {}
+    limb_referral: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_spend_and_referral
+
+        limb_sink, limb_referral = notify_spend_and_referral(
+            user_id=uid,
+            amount_mn2=price_mn2,
+            source="shop",
+            sku=iid,
+            txid=sent.get("txid"),
+            qualify_kind="shop_purchase",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_sink = {"ok": False, "error": str(ex)}
     return {
         "success": True,
         "message": f"Purchased {qty}x {item.get('name')} with on-chain MN2",
@@ -51,6 +66,8 @@ def _purchase_onchain(
         "network_fee_mn2": sent.get("network_fee_mn2"),
         "fee_paid_by": sent.get("fee_paid_by"),
         "agent_id": agent_id,
+        "limb_sink": limb_sink,
+        "limb_referral": limb_referral,
     }, 200
 
 
@@ -189,6 +206,22 @@ def purchase_with_mn2_balance(
 
     _apply_shop_item_effects(uid, iid, item, qty, purchase_ref=str(purchase_id) if purchase_id else None)
 
+    limb_sink: Dict[str, Any] = {}
+    limb_referral: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_spend_and_referral
+
+        limb_sink, limb_referral = notify_spend_and_referral(
+            user_id=uid,
+            amount_mn2=price_mn2,
+            source="shop",
+            sku=iid,
+            txid=f"ledger:{purchase_id or iid}",
+            qualify_kind="shop_purchase",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_sink = {"ok": False, "error": str(ex)}
+
     # Shop V9.2: loyalty/cashback on the coin-equivalent value of MN2 spend.
     loyalty_earned = 0
     try:
@@ -234,4 +267,6 @@ def purchase_with_mn2_balance(
         "loyalty_earned": loyalty_earned,
         "purchase_id": purchase_id,
         "agent_id": agent_id,
+        "limb_sink": limb_sink,
+        "limb_referral": limb_referral,
     }, 200

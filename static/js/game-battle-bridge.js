@@ -145,7 +145,7 @@
                 return '<div class="mn-gbb-card"><h3>Lab progression</h3><div class="mn-gbb-stat">' + c + ' / ' + t + '</div>' +
                     '<div style="font-size:0.82rem;opacity:0.85;margin-top:6px;">Tier: <strong>' + escapeHtml(tier) + '</strong> · Explores ' + ex + '</div>' +
                     '<div style="font-size:0.78rem;opacity:0.7;margin-top:4px;">First-touch bonuses claimed: ' + b + '</div>' +
-                    '<div style="margin-top:10px;"><a class="mn-gbb-btn secondary" href="/lab" style="display:inline-block;padding:8px 12px;font-size:0.8rem;">Open Lab</a></div></div>';
+                    '<div style="margin-top:10px;"><a class="mn-gbb-btn secondary" href="/ops#research" style="display:inline-block;padding:8px 12px;font-size:0.8rem;">Open Ops / Lab</a></div></div>';
             })() +
 
             '<div class="mn-gbb-card"><h3>Stat signals</h3>' + signalBars + '</div>' +

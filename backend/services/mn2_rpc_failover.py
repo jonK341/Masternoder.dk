@@ -77,7 +77,7 @@ def get_config() -> Dict[str, Any]:
 
 
 def _primary_credentials() -> Tuple[str, str, str]:
-    url = (os.environ.get("MN2_RPC_URL") or "").strip() or "http://127.0.0.1:9332"
+    url = (os.environ.get("MN2_RPC_URL") or "").strip() or "http://127.0.0.1:17645"
     user = (os.environ.get("MN2_RPC_USER") or "").strip()
     password = (os.environ.get("MN2_RPC_PASSWORD") or "").strip()
     return url, user, password

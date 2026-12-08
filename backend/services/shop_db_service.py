@@ -408,6 +408,24 @@ def fulfill_shop_purchase(
     ):
         raise ShopFulfillmentError(f"Could not add {item_id} to inventory")
 
+    try:
+        from backend.services.platform_events_service import emit_platform_event
+        emit_platform_event(
+            "shop.purchase",
+            user_id=user_id,
+            source="shop_db_service",
+            reference_id=str(purchase_id),
+            payload={
+                "item_id": item_id,
+                "item_name": item_name,
+                "quantity": quantity,
+                "price_type": price_type,
+                "price_paid_coins": price_paid_coins,
+            },
+        )
+    except Exception:
+        pass
+
     return int(purchase_id)
 
 

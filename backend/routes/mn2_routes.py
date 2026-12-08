@@ -6,6 +6,8 @@ See docs/MASTERNODER2_CRYPTO_INTEGRATION_EXPANDED.md Phase 2–3.
 import logging
 import os
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from flask import Blueprint, jsonify, request
 
 _log = logging.getLogger(__name__)
@@ -15,29 +17,55 @@ from backend.services.mn2_wallet_service import (
     frame_user_mn2_wallet,
     generate_daemon_address,
     get_balance,
+    get_balance_fast,
     get_or_create_deposit_address,
     refresh_deposit_address,
 )
 from backend.services.mn2_ledger import get_entries_by_user, append_entry, count_withdrawals_since, sum_withdrawals_since
 
+_BALANCE_SIDE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mn2-bal")
+
+
+def _run_brief(fn, timeout_sec: float = 2.5, default=None):
+    """Run a side call with a hard timeout so wallet balance stays responsive."""
+    fut = _BALANCE_SIDE_POOL.submit(fn)
+    try:
+        return fut.result(timeout=timeout_sec)
+    except FuturesTimeoutError:
+        fut.cancel()
+        return default
+    except Exception:
+        return default
+
 
 def _explorer_base_url() -> str:
-    base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    path = os.path.join(base, "data", "mn2_config.json")
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return (json.load(f).get("explorer_base_url") or "").strip() or "https://chainz.cryptoid.info/mn2/"
-        except Exception:
-            pass
-    return "https://chainz.cryptoid.info/mn2/"
+    """Prefer env-aware helper so MN2_EXPLORER_* overrides reach wallet/tx links."""
+    try:
+        from backend.services.mn2_explorer_urls import explorer_base_url
+
+        return explorer_base_url()
+    except Exception:
+        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        path = os.path.join(base, "data", "mn2_config.json")
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    return (json.load(f).get("explorer_base_url") or "").strip() or "https://chainz.cryptoid.info/mn2/"
+            except Exception:
+                pass
+        return "https://chainz.cryptoid.info/mn2/"
 
 
 def _explorer_tx_url(txid: str) -> str:
     if not (txid or "").strip():
         return ""
-    base = _explorer_base_url().rstrip("/")
-    return f"{base}/tx.dws?txid={txid.strip()}"
+    try:
+        from backend.services.mn2_explorer_urls import explorer_tx_url
+
+        return explorer_tx_url(txid.strip()) or ""
+    except Exception:
+        base = _explorer_base_url().rstrip("/")
+        return f"{base}/tx.dws?txid={txid.strip()}"
 
 
 def _load_mn2_config() -> dict:
@@ -55,18 +83,84 @@ def _load_mn2_config() -> dict:
 mn2_bp = Blueprint("mn2", __name__)
 
 
+_MN2_CONFIG_CACHE = {"ts": 0.0, "data": None}
+_MN2_CONFIG_TTL = 30.0
+
+
+def _cached_mn2_config() -> dict:
+    now = time.time()
+    cached = _MN2_CONFIG_CACHE.get("data")
+    if cached is not None and now - float(_MN2_CONFIG_CACHE.get("ts") or 0) < _MN2_CONFIG_TTL:
+        return cached
+    data = _load_mn2_config()
+    _MN2_CONFIG_CACHE["ts"] = now
+    _MN2_CONFIG_CACHE["data"] = data
+    return data
+
+
 @mn2_bp.route("/api/mn2/balance", methods=["GET"])
 def mn2_balance():
-    """Return the current user's in-app MN2 balance (unified points) and shop rate (coins_per_mn2)."""
-    user_id = resolve_user_id(from_body=False, from_query=True)
-    result = get_balance(user_id)
-    if not result.get("success"):
-        return jsonify({"success": False, "error": result.get("error", "Unknown error")}), 500
-    config = _load_mn2_config()
+    """Return the current user's in-app MN2 balance (unified points) and shop rate (coins_per_mn2).
+
+    Query:
+      lite=1  — ledger + holds only (fast; for first paint)
+      enrich=1 — also attach on-chain reconcile + USD ticker (slower)
+    Default keeps enrich for older clients; profile uses lite then enrich.
+    """
+    # Prefer explicit query user_id — skip session/identification work on the hot path.
+    q_uid = (request.args.get("user_id") or "").strip()
+    if q_uid and q_uid.lower() != "default_user":
+        user_id = q_uid
+    else:
+        user_id = resolve_user_id(from_body=False, from_query=True, use_identification=False)
+    want_lite = str(request.args.get("lite") or "").strip().lower() in ("1", "true", "yes")
+    want_enrich = str(request.args.get("enrich") or "").strip().lower() in ("1", "true", "yes")
+    # lite wins; otherwise enrich when explicitly requested OR when neither flag is set (compat)
+    do_enrich = (not want_lite) and (want_enrich or ("lite" not in request.args and "enrich" not in request.args))
+    config = _cached_mn2_config()
     coins_per_mn2 = float(config.get("coins_per_mn2") or 100)
     shop_revenue_address = (config.get("shop_revenue_address") or "").strip()
     base = _explorer_base_url().rstrip("/")
-    shop_revenue_explorer_url = f"{base}/address.dws?addr={shop_revenue_address}" if shop_revenue_address else ""
+    try:
+        from backend.services.mn2_explorer_urls import explorer_address_url
+
+        shop_revenue_explorer_url = (
+            explorer_address_url(shop_revenue_address) if shop_revenue_address else ""
+        )
+    except Exception:
+        shop_revenue_explorer_url = (
+            f"{base}/address.dws?addr={shop_revenue_address}" if shop_revenue_address else ""
+        )
+
+
+    if not do_enrich:
+        result = get_balance_fast(user_id)
+        if not result.get("success"):
+            return jsonify({"success": False, "error": result.get("error", "Unknown error")}), 500
+        bal = float(result.get("mn2_balance") or 0)
+        return jsonify({
+            "success": True,
+            "user_id": result.get("user_id") or user_id,
+            "mn2_balance": bal,
+            "coins_per_mn2": coins_per_mn2,
+            "shop_revenue_address": shop_revenue_address or None,
+            "shop_revenue_explorer_url": shop_revenue_explorer_url or None,
+            "wallet_mode": str(config.get("wallet_mode") or "ledger"),
+            "liquid_mn2": bal,
+            "held_mn2": 0.0,
+            "withdrawable_mn2": bal,
+            "holds": [],
+            "onchain": None,
+            "reconcile": None,
+            "lite": True,
+        }), 200
+
+    # Prefer file-fast ledger for enrich paint; on-chain/ticker are the heavy bits.
+    result = get_balance_fast(user_id)
+    if not result.get("success"):
+        result = get_balance(user_id)
+    if not result.get("success"):
+        return jsonify({"success": False, "error": result.get("error", "Unknown error")}), 500
     payload = {
         "success": True,
         "user_id": result.get("user_id"),
@@ -76,12 +170,28 @@ def mn2_balance():
         "shop_revenue_explorer_url": shop_revenue_explorer_url or None,
         "wallet_mode": str(config.get("wallet_mode") or "ledger"),
     }
+    uid = result.get("user_id") or user_id
     try:
+        from backend.services.mn2_hold_registry import get_holds
+        holds = get_holds(uid)
+        payload["liquid_mn2"] = holds.get("liquid_mn2")
+        payload["held_mn2"] = holds.get("held_mn2")
+        payload["withdrawable_mn2"] = holds.get("withdrawable_mn2")
+        payload["holds"] = holds.get("holds")
+    except Exception:
+        pass
+
+    def _onchain_pack():
         from backend.services.mn2_onchain_wallet import chain_balance_for_user, reconcile_user
 
-        payload["onchain"] = chain_balance_for_user(result.get("user_id") or user_id)
-        payload["reconcile"] = reconcile_user(result.get("user_id") or user_id, payload["mn2_balance"])
-    except Exception:
+        onchain = chain_balance_for_user(uid)
+        # Pass chain through so reconcile does not issue a second listunspent.
+        return onchain, reconcile_user(uid, payload["mn2_balance"], chain=onchain)
+
+    onchain_pack = _run_brief(_onchain_pack, timeout_sec=2.5, default=(None, None))
+    if isinstance(onchain_pack, tuple):
+        payload["onchain"], payload["reconcile"] = onchain_pack
+    else:
         payload["onchain"] = None
         payload["reconcile"] = None
     if config.get("withdrawal_requires_verification"):
@@ -90,24 +200,18 @@ def mn2_balance():
             payload["withdrawal_verified"] = is_verified(result.get("user_id") or "")
         except Exception:
             payload["withdrawal_verified"] = False
-    try:
+
+    def _ticker_pack():
         from backend.services.mn2_chainz import chainz_ticker_usd_with_updated
-        ticker = chainz_ticker_usd_with_updated()
-        if isinstance(ticker, dict) and ticker.get("price") is not None:
-            payload["mn2_usd_price"] = round(ticker["price"], 8)
-            if ticker.get("last_updated_iso"):
-                payload["mn2_usd_price_updated_iso"] = ticker["last_updated_iso"]
-    except Exception:
-        pass
-    try:
-        from backend.services.mn2_hold_registry import get_holds
-        holds = get_holds(result.get("user_id") or user_id)
-        payload["liquid_mn2"] = holds.get("liquid_mn2")
-        payload["held_mn2"] = holds.get("held_mn2")
-        payload["withdrawable_mn2"] = holds.get("withdrawable_mn2")
-        payload["holds"] = holds.get("holds")
-    except Exception:
-        pass
+        return chainz_ticker_usd_with_updated()
+
+    # Keep ticker opportunistic — cache hit is free; miss should not dominate enrich.
+    ticker = _run_brief(_ticker_pack, timeout_sec=0.35, default=None)
+    if isinstance(ticker, dict) and ticker.get("price") is not None:
+        payload["mn2_usd_price"] = round(ticker["price"], 8)
+        if ticker.get("last_updated_iso"):
+            payload["mn2_usd_price_updated_iso"] = ticker["last_updated_iso"]
+    payload["lite"] = False
     return jsonify(payload), 200
 
 

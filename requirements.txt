@@ -1,12 +1,12 @@
 # Phase 1: Core Foundation
-# Keep core pins aligned with requirements-production.txt (Python 3.12+ on server) <!-- pragma: allowlist secret -->
-Flask==2.3.3
+# Flask 2.2.5 and Werkzeug 2.2.3 are compatible and stable
+Flask==2.2.5
 click>=8.0.0  # Required for Flask 2.2.5 - ParameterSource import
 Flask-SQLAlchemy==3.0.5
 SQLAlchemy==1.4.23
 requests==2.31.0
 python-dotenv>=1.0.1
-Werkzeug>=2.3.8,<3.0
+Werkzeug==2.2.3
 
 # For testing and debugging
 urllib3>=1.26.0
@@ -18,7 +18,8 @@ line-profiler>=4.1.1  # Line-by-line profiling
 py-spy>=0.3.14  # Sampling profiler
 pyinstrument>=5.1.2  # Call stack profiler (5.4+ not on PyPI; 5.1.2 is latest)
 
-# For production deployment (server uses uwsgi; gunicorn removed to avoid port conflict with uwsgi)
+# For production deployment (Gunicorn gthread on :5000/:5001; uWSGI kept as rollback only)
+gunicorn>=22.0.0
 paramiko>=3.3.0  # For SFTP/SSH deployment
 scp>=0.14.0  # For SCP file transfers
 

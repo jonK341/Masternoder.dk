@@ -16,7 +16,12 @@ _DB_REQUIRED_TABLES = (
     'player_levels', 'user_points', 'xp_history', 'system_point_snapshots',
     'shop_items', 'user_inventory', 'shop_purchases',
 )
-_DB_OPTIONAL_TABLES = ('battle_matches', 'user_storage')
+_DB_OPTIONAL_TABLES = (
+    'battle_matches', 'user_storage',
+    'platform_events', 'user_identity_links', 'user_referrals',
+    'crypto_assets', 'user_wallet_accounts', 'payment_instruments',
+    'agent_activity', 'agent_progress', 'error_summaries',
+)
 
 from backend.services.schema_bootstrap import SCHEMA_MIGRATIONS_HEALTH_COLUMNS
 
@@ -126,6 +131,8 @@ def data_schema_health():
     required = (
         'player_levels', 'system_point_snapshots', 'point_transactions',
         'shop_purchases', 'user_inventory', 'shop_items', 'schema_migrations',
+        'platform_events', 'user_identity_links', 'user_referrals',
+        'crypto_assets', 'agent_activity', 'error_summaries',
     )
     for t in required:
         try:
@@ -430,7 +437,23 @@ def mn2_health():
     except Exception as exc:
         out['components']['mn2_services'] = {'status': 'unknown', 'error': str(exc)}
 
+    try:
+        from backend.services.mn2_wallet_unlock import health_gate
+        from backend.services.mn2_rpc_circuit_breaker import snapshot as cb_snapshot
+        from backend.services.mn2_daemon_status import read_status
+
+        gate = health_gate()
+        out['components']['wallet_passphrase'] = gate
+        if gate.get('status') == 'unhealthy':
+            degraded = True
+        out['components']['rpc_circuit'] = cb_snapshot()
+        if out['components']['rpc_circuit'].get('open'):
+            degraded = True
+        out['components']['daemon_status_sidecar'] = read_status()
+    except Exception as exc:
+        out['components']['wallet_passphrase'] = {'status': 'unknown', 'error': str(exc)}
+
     if degraded:
         out['status'] = 'degraded'
-    code = 200 if out['status'] == 'healthy' else 503
-    return jsonify(out), code
+    # Always 200 so load balancers/probes get a body; status field signals health.
+    return jsonify(out), 200

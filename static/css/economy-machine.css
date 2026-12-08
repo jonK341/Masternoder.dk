@@ -1,0 +1,282 @@
+.econ-page {
+  --econ-ink: #e6eef8;
+  --econ-muted: #8fa3b8;
+  --econ-accent: #3dd6c6;
+  --econ-panel: rgba(12, 22, 34, 0.72);
+  --econ-line: rgba(61, 214, 198, 0.28);
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3.5rem;
+  color: var(--econ-ink);
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+  background:
+    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(61, 214, 198, 0.18), transparent 55%),
+    radial-gradient(ellipse 70% 45% at 90% 0%, rgba(70, 120, 200, 0.16), transparent 50%),
+    linear-gradient(180deg, #071018 0%, #0c1520 45%, #101820 100%);
+  min-height: 100vh;
+}
+
+.econ-hero {
+  padding: 1.25rem 0 1.75rem;
+  border-bottom: 1px solid var(--econ-line);
+}
+
+.econ-brand {
+  margin: 0 0 0.35rem;
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--econ-accent);
+}
+
+.econ-hero h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.15rem, 2.4vw, 1.55rem);
+  font-weight: 600;
+  color: var(--econ-ink);
+}
+
+.econ-lede {
+  margin: 0 0 1rem;
+  max-width: 38rem;
+  color: var(--econ-muted);
+  line-height: 1.45;
+}
+
+.econ-live {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.econ-pill {
+  display: inline-block;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--econ-line);
+  background: var(--econ-panel);
+  color: var(--econ-accent);
+  font-size: 0.9rem;
+}
+
+.econ-section {
+  margin-top: 1.75rem;
+}
+
+.econ-section h2 {
+  margin: 0 0 0.55rem;
+  font-size: 1.05rem;
+  letter-spacing: 0.03em;
+}
+
+.econ-muted {
+  color: var(--econ-muted);
+  margin: 0 0 0.85rem;
+  line-height: 1.4;
+}
+
+.econ-loop {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--econ-ink);
+  line-height: 1.55;
+}
+
+.econ-loop li + li {
+  margin-top: 0.35rem;
+}
+
+.econ-offers {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.econ-offer {
+  border: 1px solid var(--econ-line);
+  background: var(--econ-panel);
+  padding: 0.85rem 1rem;
+}
+
+.econ-offer strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--econ-accent);
+}
+
+.econ-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.econ-btn {
+  border: 1px solid var(--econ-accent);
+  background: rgba(61, 214, 198, 0.16);
+  color: var(--econ-ink);
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.econ-btn:hover {
+  background: rgba(61, 214, 198, 0.28);
+}
+
+.econ-btn.secondary {
+  border-color: rgba(143, 163, 184, 0.45);
+  background: transparent;
+}
+
+.econ-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--econ-muted);
+  font-size: 0.9rem;
+}
+
+.econ-tip input {
+  width: 5rem;
+  background: #0a121b;
+  border: 1px solid var(--econ-line);
+  color: var(--econ-ink);
+  padding: 0.4rem 0.45rem;
+}
+
+.econ-msg {
+  min-height: 1.25rem;
+  margin: 0.75rem 0 0;
+  color: var(--econ-accent);
+}
+
+.econ-break {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.econ-break dt {
+  color: var(--econ-muted);
+}
+
+.econ-break dd {
+  margin: 0;
+  color: var(--econ-ink);
+}
+
+.econ-pill.off {
+  border-color: rgba(255, 143, 143, 0.45);
+  color: #ffb0b0;
+}
+
+.econ-mech-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+
+.econ-tab {
+  border: 1px solid var(--econ-line);
+  background: transparent;
+  color: var(--econ-muted);
+  padding: 0.4rem 0.75rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.econ-tab.active {
+  color: var(--econ-accent);
+  border-color: var(--econ-accent);
+  background: rgba(61, 214, 198, 0.12);
+}
+
+.econ-mech-out {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--econ-line);
+  background: var(--econ-panel);
+  color: #b8c6d4;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+}
+
+.econ-board {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.55;
+}
+
+.econ-board li + li {
+  margin-top: 0.35rem;
+}
+
+.econ-challenges {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.econ-challenge {
+  border: 1px solid var(--econ-line);
+  background: var(--econ-panel);
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.econ-challenge.done {
+  opacity: 0.75;
+}
+
+.econ-challenge strong {
+  color: var(--econ-accent);
+}
+
+.econ-challenge-bar {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.econ-challenge-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2aa89c, #3dd6c6);
+}
+
+.econ-feed {
+  margin: 0;
+  padding-left: 1.15rem;
+  line-height: 1.5;
+}
+
+.econ-feed li + li {
+  margin-top: 0.3rem;
+}
+
+.econ-code {
+  display: inline-block;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--econ-line);
+  background: #0a121b;
+  color: var(--econ-accent);
+  min-width: 6rem;
+}
+
+.econ-actions a.econ-btn {
+  text-decoration: none;
+  display: inline-block;
+}
+
+@media (max-width: 640px) {
+  .econ-break {
+    grid-template-columns: 1fr;
+  }
+  .econ-break dt {
+    margin-top: 0.35rem;
+  }
+}
