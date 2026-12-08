@@ -78,17 +78,84 @@ def test_target_stake_variance():
         t.tearDown()
 
 
+def test_target_stake_flat_1000():
+    t = TraderStakingBase()
+    t.setUp()
+    try:
+        import json
+        import os
+        from backend.services.agent_trader_staking_service import target_stake_for_agent
+
+        cfg_path = os.path.join(t.tmp, "mn2_staking_config.json")
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        cfg["trader_agents"] = {
+            "enabled": True,
+            "target_stake_mn2": 1000,
+            "stake_variance_mn2": 0,
+            "min_target_stake_mn2": 1000,
+            "keep_balance_min_mn2": 0,
+            "max_stake_per_user_override": 1000,
+            "auto_compound": True,
+        }
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        assert target_stake_for_agent("trader_agent_1") == 1000.0
+        assert target_stake_for_agent("trader_agent_2") == 1000.0
+    finally:
+        t.tearDown()
+
+
 def test_join_pool_stakes_traders():
     t = TraderStakingBase()
     t.setUp()
     try:
         from backend.services.agent_trader_staking_service import join_trader_agents_to_pool
 
-        r = join_trader_agents_to_pool(dry_run=False)
+        r = join_trader_agents_to_pool(dry_run=False, fund=False)
         assert r.get("success") is True
         assert r.get("total_staked_mn2", 0) > 0
         st = staking.get_stake("trader_agent_1")
         assert float(st.get("staked") or 0) >= 15000
+        assert st.get("auto_compound") is True
+    finally:
+        t.tearDown()
+
+
+def test_join_pool_stakes_1000_with_fund():
+    t = TraderStakingBase()
+    t.setUp()
+    try:
+        import json
+        import os
+        from backend.services.agent_trader_staking_service import join_trader_agents_to_pool
+
+        cfg_path = os.path.join(t.tmp, "mn2_staking_config.json")
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        cfg["trader_agents"] = {
+            "enabled": True,
+            "target_stake_mn2": 1000,
+            "stake_variance_mn2": 0,
+            "min_target_stake_mn2": 1000,
+            "keep_balance_min_mn2": 0,
+            "max_staked_multiplier": 1.0,
+            "max_stake_per_user_override": 1000,
+            "auto_compound": True,
+            "one_address_per_agent": False,
+        }
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        wallets_path = os.path.join(t.tmp, "agent_wallets.json")
+        with open(wallets_path, "w", encoding="utf-8") as f:
+            json.dump({"agents": {"trader_agent_1": {"mn2_balance": 0.0}, "trader_agent_2": {"mn2_balance": 0.0}}}, f)
+
+        r = join_trader_agents_to_pool(dry_run=False, fund=True)
+        assert r.get("success") is True
+        assert r.get("total_staked_mn2") == 2000.0
+        st = staking.get_stake("trader_agent_1")
+        assert float(st.get("staked") or 0) == 1000.0
+        assert st.get("auto_compound") is True
     finally:
         t.tearDown()
 

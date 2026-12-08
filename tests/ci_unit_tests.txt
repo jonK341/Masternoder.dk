@@ -92,3 +92,7 @@ tests/unit/test_trader_intelligence.py
 tests/unit/test_treasury_pool_sync.py
 tests/unit/test_treasury_signoff.py
 tests/unit/test_user_page_routes.py
+tests/unit/test_agent_trader_staking.py
+tests/unit/test_platform_db_enhancements.py
+tests/unit/test_signal_processor_json_get.py
+tests/unit/test_misc_backend_auth_gates.py

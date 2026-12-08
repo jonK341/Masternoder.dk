@@ -5,6 +5,7 @@ with JSON-file fallback. Connects agent skills to points, profile, and activity 
 """
 import os
 import json
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 
@@ -94,14 +95,27 @@ class AgentDBService:
 
     # ── DB helpers ─────────────────────────────────────────────────────────
 
-    def _get_db(self):
+    @contextmanager
+    def _app_db(self):
+        """Reuse the live Flask app during requests — never boot a second full stack."""
         from src.db.models import db
+        from flask import has_app_context
+
+        if has_app_context():
+            yield db
+            return
         from src.app import create_app
+
         app = create_app()
-        return db, app
+        with app.app_context():
+            yield db
+
+    _tables_ready = False
 
     def _ensure_tables(self, db):
-        """Create agent tables if they don't exist."""
+        """Create agent tables if they don't exist (once per worker)."""
+        if AgentDBService._tables_ready:
+            return
         db.session.execute(text("""
             CREATE TABLE IF NOT EXISTS agent_progress (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -137,6 +151,7 @@ class AgentDBService:
         except Exception:
             pass
         db.session.commit()
+        AgentDBService._tables_ready = True
 
     # ── File fallback ───────────────────────────────────────────────────────
 
@@ -204,8 +219,7 @@ class AgentDBService:
 
         # Best-effort DB write
         try:
-            db, app = self._get_db()
-            with app.app_context():
+            with self._app_db() as db:
                 self._ensure_tables(db)
                 # Upsert agent_progress
                 existing = db.session.execute(
@@ -243,6 +257,24 @@ class AgentDBService:
         try:
             from backend.services.unified_points_sync import unified_points_sync_device
             unified_points_sync_device.record_domain_sync('agent_activity', extra={"agent_id": agent_id, "action": action})
+        except Exception:
+            pass
+
+        try:
+            from backend.services.platform_events_service import emit_platform_event
+            emit_platform_event(
+                "agent.activity",
+                user_id=user_id,
+                source="agent_db_service",
+                reference_id=f"{agent_id}:{action}",
+                payload={
+                    "agent_id": agent_id,
+                    "action": action,
+                    "skill": skill,
+                    "xp_gained": xp_gained,
+                    "points_gained": points_gained,
+                },
+            )
         except Exception:
             pass
 
@@ -301,8 +333,7 @@ class AgentDBService:
         # Load progress from DB first, fallback to file
         progress_map: Dict[str, Dict] = {}
         try:
-            db, app = self._get_db()
-            with app.app_context():
+            with self._app_db() as db:
                 self._ensure_tables(db)
                 rows = db.session.execute(
                     text("SELECT agent_id, level, xp, total_actions, last_action, last_action_at FROM agent_progress WHERE user_id=:u"),
@@ -364,8 +395,7 @@ class AgentDBService:
 
         # Try DB first
         try:
-            db, app = self._get_db()
-            with app.app_context():
+            with self._app_db() as db:
                 self._ensure_tables(db)
                 rows = db.session.execute(
                     text("""
@@ -423,8 +453,7 @@ class AgentDBService:
                 return None
 
         try:
-            db, app = self._get_db()
-            with app.app_context():
+            with self._app_db() as db:
                 self._ensure_tables(db)
                 r1 = db.session.execute(
                     text("SELECT MAX(created_at) FROM agent_activity WHERE user_id=:u"),
@@ -482,8 +511,7 @@ class AgentDBService:
         synced = 0
         now = datetime.utcnow().isoformat()
         try:
-            db, app = self._get_db()
-            with app.app_context():
+            with self._app_db() as db:
                 self._ensure_tables(db)
                 for agent_id in skills_data.get('assigned_agents', []):
                     existing = db.session.execute(

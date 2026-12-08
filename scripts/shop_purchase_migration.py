@@ -262,9 +262,6 @@ class ShopPurchaseMigration:
         try:
             from backend.services.shop_catalog_seed import build_seed_shop_items
             items = build_seed_shop_items(include_dynamic_offers=False)
-        except Exception as e:
-            print(f"   [WARN] Could not load shop catalog seed: {e}")
-            return
             print(f"   Seeding {len(items)} shop items...")
             inserted = 0
             for item in items:
