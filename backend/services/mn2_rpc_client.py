@@ -14,6 +14,7 @@ import json
 import time
 import base64
 import re
+import threading
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
@@ -266,6 +267,126 @@ def _write_profile_log(method: str, duration_ms: float, ok: bool, error: Optiona
         pass
 
 
+# ---------------------------------------------------------------------------
+# Daemon warmup guard
+#
+# masternoder2d (v1.3.1.0-61caddb-dirty) starts its RPC HTTP server before the
+# chain is loaded: getblockcount answers -1, getinfo says "Blockchain information
+# not yet available", and several chain/wallet RPC handlers dereference a null
+# chain-tip pointer and SEGV the whole daemon (bitcoin-httpworker thread). A
+# restart then re-enters that window while this client keeps polling, so the
+# daemon crash-loops. Until the daemon is rebuilt, every call except the
+# getblockcount readiness probe is held back until getblockcount returns an
+# integer >= 0.
+#
+# Env: MN2_RPC_WARMUP_GUARD=0 disables the guard; MN2_RPC_READY_TTL (default 15 s,
+# 2-120) caches "ready"; MN2_RPC_NOT_READY_BACKOFF (default 3 s, 1-60) caches
+# "not ready" so waiting callers do not hammer a starting daemon.
+# ---------------------------------------------------------------------------
+_WARMUP_EXEMPT_METHODS = frozenset(("getblockcount",))
+DAEMON_STARTING_ERROR = "daemon_starting"
+_READY_LOCK = threading.Lock()
+_READY_UNTIL = 0.0       # time.monotonic() until which "ready" is trusted
+_NOT_READY_UNTIL = 0.0   # time.monotonic() until which "not ready" is trusted
+_NOT_READY_REASON = ""
+
+
+def _warmup_guard_enabled() -> bool:
+    return (os.environ.get("MN2_RPC_WARMUP_GUARD") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _env_seconds(name: str, default: float, lo: float, hi: float) -> float:
+    try:
+        v = float((os.environ.get(name) or str(default)).strip() or default)
+    except (TypeError, ValueError):
+        v = default
+    return max(lo, min(v, hi))
+
+
+def reset_daemon_readiness() -> None:
+    """Forget cached readiness (next guarded call probes again). Used by tests."""
+    global _READY_UNTIL, _NOT_READY_UNTIL, _NOT_READY_REASON
+    with _READY_LOCK:
+        _READY_UNTIL = 0.0
+        _NOT_READY_UNTIL = 0.0
+        _NOT_READY_REASON = ""
+
+
+def _mark_daemon_not_ready() -> None:
+    """Drop the cached ready state (connection error / reset): the next guarded call re-probes."""
+    global _READY_UNTIL
+    _READY_UNTIL = 0.0
+
+
+def _mark_daemon_ready() -> None:
+    global _READY_UNTIL, _NOT_READY_UNTIL
+    _READY_UNTIL = time.monotonic() + _env_seconds("MN2_RPC_READY_TTL", 15.0, 2.0, 120.0)
+    _NOT_READY_UNTIL = 0.0
+
+
+def _is_chain_height(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _note_blockcount(result: Any) -> None:
+    """A real getblockcount result is itself a readiness probe: keep the cache honest."""
+    if _is_chain_height(result):
+        _mark_daemon_ready()
+    else:
+        _mark_daemon_not_ready()
+
+
+def _daemon_not_ready_error(url: str, user: str, password: str) -> Optional[str]:
+    """None when the daemon may be called; otherwise a clean 'daemon_starting: ...' error string."""
+    if not _warmup_guard_enabled():
+        return None
+    now = time.monotonic()
+    if now < _READY_UNTIL:
+        return None
+    if now < _NOT_READY_UNTIL:
+        return _NOT_READY_REASON
+    with _READY_LOCK:  # one probe at a time; waiters reuse its verdict
+        now = time.monotonic()
+        if now < _READY_UNTIL:
+            return None
+        if now < _NOT_READY_UNTIL:
+            return _NOT_READY_REASON
+        payload = {"jsonrpc": "1.0", "id": "mn2-ready", "method": "getblockcount", "params": []}
+        status, body = _post_json_rpc(
+            url, payload, user=user, password=password,
+            timeout_sec=_env_seconds("MN2_RPC_READY_PROBE_TIMEOUT", 5.0, 1.0, 15.0),
+        )
+        reason = ""
+        if status in (401, 403):
+            # Daemon is up and rejecting credentials before any handler runs: let the real call report it.
+            return None
+        if status == 0:
+            reason = "connection error: " + _normalize_connection_error(body)
+        elif status != 200:
+            reason = "not accepting calls yet (HTTP %s)" % status
+            low = (body or "").lower()
+            if "-28" in low or "loading" in low or "warm" in low:
+                reason = "loading (%s)" % (body or "").strip()[:80]
+        else:
+            result, err = _parse_rpc_response(status, body)
+            if err:
+                reason = str(err)[:100]
+            elif not _is_chain_height(result):
+                reason = "chain not loaded yet (getblockcount=%r)" % (result,)
+        if not reason:
+            _mark_daemon_ready()
+            return None
+        _set_not_ready(reason)
+        return _NOT_READY_REASON
+
+
+def _set_not_ready(reason: str) -> None:
+    global _READY_UNTIL, _NOT_READY_UNTIL, _NOT_READY_REASON
+    _READY_UNTIL = 0.0
+    _NOT_READY_REASON = "%s: MN2 daemon is not ready (%s)" % (DAEMON_STARTING_ERROR, reason)
+    _NOT_READY_UNTIL = time.monotonic() + _env_seconds("MN2_RPC_NOT_READY_BACKOFF", 3.0, 1.0, 60.0)
+
+
 def _call(
     method: str,
     params: Optional[List[Any]] = None,
@@ -280,6 +401,10 @@ def _call(
     params = params if params is not None else []
     timeout = _resolve_timeout(timeout_sec)
     payload = {"jsonrpc": "1.0", "id": "mn2", "method": method, "params": params}
+    if method not in _WARMUP_EXEMPT_METHODS:
+        not_ready = _daemon_not_ready_error(url, user, password)
+        if not_ready:
+            return {"error": not_ready, "result": None, "daemon_starting": True}
     t0 = time.perf_counter()
     try:
         status, body = _post_json_rpc(
@@ -290,16 +415,20 @@ def _call(
             _write_profile_log(method, duration_ms, status == 200)
         if status == 0:
             err = _normalize_connection_error(body)
+            _mark_daemon_not_ready()
             if _profile_log_enabled():
                 _write_profile_log(method, duration_ms, False, err)
             return {"error": err, "result": None}
         result, err = _parse_rpc_response(status, body)
         if err:
             return {"error": err, "result": None}
+        if method == "getblockcount":
+            _note_blockcount(result)
         return {"result": result, "error": None}
     except Exception as e:
         duration_ms = (time.perf_counter() - t0) * 1000
         err = _normalize_connection_error(e)
+        _mark_daemon_not_ready()
         if _profile_log_enabled():
             _write_profile_log(method, duration_ms, False, err)
         return {"error": err, "result": None}
