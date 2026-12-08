@@ -32,17 +32,36 @@ def _save_settings(data: Dict[str, Any]) -> None:
         json.dump(data, f, indent=2)
 
 
-def _real_money_balances(user_id: str) -> Dict[str, float]:
+def _real_money_balances(user_id: str) -> Dict[str, Any]:
+    """Balances for security/password gates.
+
+    Fast path reads the file store; when it shows no real money we confirm with the
+    full unified read, so a stale or partial file store cannot skip the gate.
+    Fails closed: if balances cannot be read, treat the account as holding real money.
+    """
+    def _pack(src: Dict[str, Any]) -> Dict[str, Any]:
+        systems = src.get("systems") if isinstance(src.get("systems"), dict) else {}
+        mn2 = float(src.get("mn2_balance") or systems.get("mn2_balance") or 0)
+        fiat = float(src.get("casino_fiat_balance") or systems.get("casino_fiat_balance") or 0)
+        return {"mn2_balance": mn2, "casino_fiat_balance": fiat, "has_real_money": mn2 > 0 or fiat > 0}
+
     try:
         from backend.services.unified_points_database import unified_points_db
 
-        pts = unified_points_db.get_all_points(user_id) or {}
-        systems = pts.get("systems") or {}
-        mn2 = float(pts.get("mn2_balance") or systems.get("mn2_balance") or 0)
-        fiat = float(pts.get("casino_fiat_balance") or systems.get("casino_fiat_balance") or 0)
-        return {"mn2_balance": mn2, "casino_fiat_balance": fiat, "has_real_money": mn2 > 0 or fiat > 0}
+        try:
+            fast = _pack(unified_points_db._load_file_store(user_id) or {})
+            if fast["has_real_money"]:
+                return fast
+        except Exception:
+            pass
+        return _pack(unified_points_db.get_all_points(user_id) or {})
     except Exception:
-        return {"mn2_balance": 0.0, "casino_fiat_balance": 0.0, "has_real_money": False}
+        return {
+            "mn2_balance": 0.0,
+            "casino_fiat_balance": 0.0,
+            "has_real_money": True,
+            "balance_check_error": True,
+        }
 
 
 def get_security_settings(user_id: str) -> Dict[str, Any]:
