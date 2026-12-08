@@ -1,0 +1,28 @@
+[Unit]
+Description=Gunicorn MasterNoder app (port 5001, spillover)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/html
+EnvironmentFile=-/var/www/html/.env
+Environment=PRODUCTION=true
+Environment=FLASK_ENV=production
+Environment=LITE_APP=1
+Environment=PORT=5001
+Environment=WEB_CONCURRENCY=2
+Environment=GUNICORN_THREADS=4
+Environment=GUNICORN_PROC_NAME=masternoder-5001
+Environment=PYTHONPATH=/var/www/html
+ExecStart=/var/www/html/.venv/bin/gunicorn -c /var/www/html/gunicorn.conf.py wsgi:application
+TimeoutStartSec=300
+TimeoutStopSec=60
+KillSignal=SIGTERM
+KillMode=mixed
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

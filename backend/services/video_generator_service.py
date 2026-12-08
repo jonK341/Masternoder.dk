@@ -1789,7 +1789,7 @@ def _generate_video_sync(doc_id: str, prompt: str, title: str, duration_sec: int
             return (None, last_error)
         if on_progress:
             on_progress(10, 'Creating video clip...')
-        duration_sec = min(max(3, int(duration_sec)), 180)
+        duration_sec = min(max(3, int(duration_sec)), 1800)
         w, h = min(width, 854), min(height, 480)
         try:
             from moviepy import concatenate_videoclips
@@ -2658,7 +2658,8 @@ def generate_rich_video_sync(
                 int(10 + 70 * i / max(1, total)),
                 f"Building segment {i + 1}/{total}: {title_snippet}" if title_snippet else f"Building segment {i + 1}/{total}",
             )
-        duration_sec = max(2, min(15, int(seg.get("duration", 4))))
+        # Long-form documentaries (up to 30 min) need longer scenes than short clips.
+        duration_sec = max(2, min(90, int(seg.get("duration", 4))))
         seg_bg = seg.get("bg_color") or _SEGMENT_COLORS[i % len(_SEGMENT_COLORS)]
         seg_tagline = (seg.get("opening_hook") or seg.get("tagline", "")).strip() if i == 0 else (seg.get("tagline", "") or "").strip()
         seg_mood = seg.get("mood", "")
@@ -3478,13 +3479,14 @@ def _run_video_generation_impl(doc_id: str, config: Dict, job_store_get, job_sto
                 strict_ai = require_ai_content or (
                     quality_mode in ("best", "max", "ultra") and generation_method != "adaptive_ai_v2"
                 )
+                plan_max_segments = 12 if duration < 600 else (24 if duration < 1200 else 36)
                 segments, ai_script_text, profile_context_text = _plan_ai_segments(
                     user_id=user_id,
                     prompt=prompt if isinstance(prompt, str) else str(prompt),
                     title=title,
                     duration_sec=duration,
                     short=short,
-                    max_segments=12,
+                    max_segments=plan_max_segments,
                     extra_context=config,
                     require_ai=strict_ai,
                     providers_used=providers_used,
@@ -3496,7 +3498,7 @@ def _run_video_generation_impl(doc_id: str, config: Dict, job_store_get, job_sto
                         title=title,
                         duration_sec=duration,
                         short=short,
-                        max_segments=12,
+                        max_segments=plan_max_segments,
                         extra_context=config,
                         require_ai=False,
                         providers_used=providers_used,

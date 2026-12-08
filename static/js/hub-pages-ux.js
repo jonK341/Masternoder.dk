@@ -240,10 +240,17 @@
     return Promise.resolve();
   }
 
+  function hubFetch(url) {
+    if (global.MnFetch && typeof global.MnFetch.coalesce === 'function') {
+      return global.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: 15000 });
+    }
+    return fetch(url, { credentials: 'same-origin' });
+  }
+
   function refreshGame() {
     global.dispatchEvent(new CustomEvent('hub-ux-refresh', { detail: { page: 'game' } }));
     var u = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || 'default_user';
-    return fetch('/api/points/all?user_id=' + encodeURIComponent(u))
+    return hubFetch('/api/points/all?user_id=' + encodeURIComponent(u))
       .then(function (r) { return r.json(); })
       .then(function (d) {
         var p = (d && d.points) ? d.points : {};
@@ -253,7 +260,7 @@
         el('game-overview-coins', (p.coins != null ? p.coins : 0).toLocaleString());
         markReady('ok');
       })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'hub-pages-ux.js', context: 'catch' }); } markReady('warn'); });
+      .catch(function () { markReady('warn'); });
   }
 
   function refreshQuests() {
@@ -269,8 +276,8 @@
     global.dispatchEvent(new CustomEvent('hub-ux-refresh', { detail: { page: 'battle' } }));
     var u = localStorage.getItem('game_user_id') || 'default_user';
     var tasks = [
-      fetch('/api/points/all?user_id=' + encodeURIComponent(u)).then(function (r) { return r.json(); }),
-      fetch('/api/battle/stats?user_id=' + encodeURIComponent(u)).then(function (r) { return r.ok ? r.json() : {}; })
+      hubFetch('/api/points/all?user_id=' + encodeURIComponent(u)).then(function (r) { return r.json(); }),
+      hubFetch('/api/battle/stats?user_id=' + encodeURIComponent(u)).then(function (r) { return r.ok ? r.json() : {}; })
     ];
     return Promise.all(tasks)
       .then(function (res) {
@@ -284,7 +291,7 @@
         el('stat-wins', (b.wins != null ? b.wins : 0).toLocaleString());
         markReady('ok');
       })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'hub-pages-ux.js', context: 'catch' }); } markReady('warn'); });
+      .catch(function () { markReady('warn'); });
   }
 
   function refreshExchangeHub() {

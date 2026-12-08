@@ -32,7 +32,7 @@ _SESSION: Optional["requests.Session"] = None
 _DOTENV_LOADED = False
 
 # Default ports: mainnet 9332, testnet 19332 (common convention; confirm in MasterNoder2 repo)
-_DEFAULT_URL_MAINNET = "http://127.0.0.1:9332"
+_DEFAULT_URL_MAINNET = "http://127.0.0.1:17645"
 _DEFAULT_URL_TESTNET = "http://127.0.0.1:19332"
 
 

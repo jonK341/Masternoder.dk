@@ -15,10 +15,36 @@ from backend.middleware.response_cache_middleware import cached_response
 
 missing_endpoints_bp = Blueprint('missing_endpoints', __name__)
 
-# Minimal 1x1 transparent PNG for favicon (avoids 404)
+_BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Fallback 1x1 transparent PNG if on-disk favicon assets are missing
 _FAVICON_PNG = base64.b64decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 )
+
+# Prefer animated GIF for tab animation; ICO/PNG/SVG as fallbacks.
+_FAVICON_CANDIDATES = (
+    ('favicon.gif', 'image/gif'),
+    ('favicon.ico', 'image/x-icon'),
+    ('favicon.png', 'image/png'),
+    ('favicon.svg', 'image/svg+xml'),
+)
+
+
+def _resolve_favicon_path():
+    """Prefer packaged static favicon assets over the transparent stub."""
+    search_dirs = (
+        os.path.join(_BASE_DIR, 'static', 'img'),
+        _BASE_DIR,
+        '/var/www/html/static/img',
+        '/var/www/html',
+    )
+    for name, mime in _FAVICON_CANDIDATES:
+        for directory in search_dirs:
+            path = os.path.join(directory, name)
+            if os.path.isfile(path):
+                return path, mime
+    return None, None
 
 # Generator job store and helpers (shared with generator_routes)
 from backend.routes.generator_shared import (
@@ -33,8 +59,6 @@ from backend.routes.generator_shared import (
     get_video_file_path as _get_video_file_path,
     get_video_status_sidecar as _get_video_status_sidecar,
 )
-
-_BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _settle_generator_entitlement(job: dict, *, abort: bool = False) -> None:
@@ -123,8 +147,20 @@ def _resolve_rulebook_version(version):
 
 @missing_endpoints_bp.route('/favicon.ico', methods=['GET'])
 def favicon():
-    """Serve minimal favicon to avoid 404"""
-    return Response(_FAVICON_PNG, mimetype='image/png', headers={'Cache-Control': 'public, max-age=86400'})
+    """Serve MasterNoder favicon (animated GIF when available)."""
+    path, mime = _resolve_favicon_path()
+    if path:
+        return send_file(
+            path,
+            mimetype=mime,
+            max_age=86400,
+            conditional=True,
+        )
+    return Response(
+        _FAVICON_PNG,
+        mimetype='image/png',
+        headers={'Cache-Control': 'public, max-age=86400'},
+    )
 
 
 @missing_endpoints_bp.route('/api/monetization/config', methods=['GET'])
@@ -3816,12 +3852,25 @@ def _safe_points_snapshot(user_id: str):
     snapshot = {'level': 1, 'xp_total': 0, 'systems': {}}
     try:
         from backend.services.unified_points_database import unified_points_db
-        if unified_points_db:
-            data = unified_points_db.get_all_points(user_id)
-            if data and data.get('success'):
-                snapshot['level'] = int(data.get('level', 1) or 1)
-                snapshot['xp_total'] = int(data.get('xp_total', 0) or 0)
-                snapshot['systems'] = data.get('systems', {}) or {}
+        if not unified_points_db:
+            return snapshot
+        # Prefer file store for hot paths (notifications/nav) — avoids heavy DB merge.
+        try:
+            store = unified_points_db._load_file_store(str(user_id).strip()) or {}
+            if isinstance(store, dict) and store:
+                systems = store.get('systems') if isinstance(store.get('systems'), dict) else {}
+                snapshot['level'] = int(store.get('level', systems.get('level', 1)) or 1)
+                snapshot['xp_total'] = int(store.get('xp_total', systems.get('xp_total', 0)) or 0)
+                snapshot['systems'] = systems or {}
+                if snapshot['xp_total'] or systems:
+                    return snapshot
+        except Exception:
+            pass
+        data = unified_points_db.get_all_points(user_id)
+        if data and data.get('success'):
+            snapshot['level'] = int(data.get('level', 1) or 1)
+            snapshot['xp_total'] = int(data.get('xp_total', 0) or 0)
+            snapshot['systems'] = data.get('systems', {}) or {}
     except Exception:
         pass
     return snapshot
