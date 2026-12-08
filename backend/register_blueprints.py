@@ -47,6 +47,13 @@ def register_lite_blueprints(app):
     except Exception as e:
         print(f"  [WARN] LITE_APP gallery: {e}")
     try:
+        from backend.routes.economy_routes import economy_bp
+        app.register_blueprint(economy_bp)
+        n += 1
+        print("  [OK] Registered economy blueprint")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP economy: {e}")
+    try:
         if 'health' not in app.blueprints:
             from backend.routes.health_routes import health_bp
             app.register_blueprint(health_bp)
@@ -734,6 +741,16 @@ def _register_all_blueprints_impl(app):
     except Exception as e:
         print(f"  [ERROR] Error registering star_map: {e}")
     
+    try:
+        from backend.routes.economy_routes import economy_bp
+        app.register_blueprint(economy_bp)
+        registered_count += 1
+        print("  [OK] Registered economy blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import economy: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering economy: {e}")
+
     # Intelligence Aggregator Routes
     try:
         from backend.routes.intelligence_aggregator_routes import intelligence_aggregator_bp
