@@ -519,6 +519,22 @@ def frame_user_mn2_wallet(user_id: str) -> Dict[str, Any]:
     }
 
 
+def get_balance_fast(user_id: str) -> Dict[str, Any]:
+    """File-only MN2 balance for first paint — skips DB merge / heavy unified reads."""
+    if not (user_id or "").strip():
+        return {"success": False, "error": "user_id required", "mn2_balance": 0}
+    uid = str(user_id).strip()
+    try:
+        from backend.services.unified_points_database import unified_points_db
+
+        store = unified_points_db._load_file_store(uid) or {}
+        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        balance = float(systems.get("mn2_balance", store.get("mn2_balance", 0)) or 0)
+        return {"success": True, "mn2_balance": balance, "user_id": uid, "fast": True}
+    except Exception as e:
+        return {"success": False, "error": str(e), "mn2_balance": 0}
+
+
 def get_balance(user_id: str) -> Dict[str, Any]:
     """Return the user's in-app MN2 balance from unified points (not chain balance)."""
     if not (user_id or "").strip():

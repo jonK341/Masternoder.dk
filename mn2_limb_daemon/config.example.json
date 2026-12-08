@@ -1,0 +1,179 @@
+{
+  "bind_host": "127.0.0.1",
+  "bind_port": 8765,
+  "tick_interval_seconds": 20,
+  "auto_tick": true,
+  "auto_progress": false,
+  "persist_events": true,
+  "ops_secret": "",
+  "mn2_rpc_url": "http://127.0.0.1:9332",
+  "mn2_rpc_user": "",
+  "mn2_rpc_password": "",
+  "mn2_wallet_passphrase": "",
+  "mn2_wallet_unlock_seconds": 60,
+  "limbs": {
+    "place": {
+      "enabled": true,
+      "mode": "dry_run",
+      "max_jobs_per_tick": 1,
+      "auto_settle": true,
+      "auto_progress": false,
+      "auto_amount_mn2": 0.1,
+      "self_fund": true
+    },
+    "mesh": {
+      "enabled": true,
+      "mode": "dry_run",
+      "max_calls_per_tick": 1,
+      "auto_pay": true,
+      "auto_progress": false,
+      "auto_amount_mn2": 0.05
+    },
+    "reputation": {
+      "enabled": true,
+      "mode": "dry_run",
+      "min_stake_mn2": 1.0,
+      "capacity_per_mn2": 1,
+      "auto_confirm_stakes": true,
+      "auto_progress": false,
+      "auto_amount_mn2": 1.0
+    },
+    "referral": {
+      "enabled": true,
+      "mode": "dry_run",
+      "default_commission_mn2": 0.5,
+      "auto_pay": true,
+      "auto_progress": false,
+      "auto_amount_mn2": 0.05,
+      "max_pays_per_tick": 1
+    },
+    "sinks": {
+      "enabled": true,
+      "mode": "dry_run",
+      "auto_progress": false,
+      "auto_amount_mn2": 0.05,
+      "shop_address": "",
+      "casino_address": ""
+    }
+  },
+  "health": {
+    "dust_mn2": 0.0001
+  },
+  "contracts": {
+    "enabled": true,
+    "auto_open_on_ingest": true,
+    "onchain": {
+      "enabled": true,
+      "mode": "settlement",
+      "anchor_amount_mn2": 0.0001
+    }
+  },
+  "tools": {
+    "fee": {
+      "enabled": true,
+      "fee_bps": 100,
+      "min_fee_mn2": 0.001,
+      "max_fee_mn2": 1.0,
+      "treasury_address": "",
+      "free_kinds": ["dry_run", "health"]
+    },
+    "entitlements": {
+      "enabled": true,
+      "default_tier": "free",
+      "owner_id": "local"
+    },
+    "upgrades": {
+      "enabled": true,
+      "pay_mode": "ledger"
+    },
+    "missions": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "auto_pay_on_approve": true,
+      "require_pay_address": true
+    },
+    "escrow": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "require_both_approvals": true,
+      "allow_operator_force": true,
+      "try_multisig": true
+    },
+    "packs": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "require_signature": true
+    },
+    "passport": {
+      "enabled": true,
+      "issue_fee_mn2": 0.0,
+      "anchor_on_issue": false,
+      "anchor_amount_mn2": 0.0001,
+      "issuer": "mn2_limb_daemon"
+    },
+    "relay": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "price_per_event_mn2": 0.001,
+      "price_per_kb_mn2": 0.0005,
+      "max_posts_per_minute": 20,
+      "max_payload_bytes": 65536,
+      "require_secret": true,
+      "operator_id": "operator"
+    },
+    "battle": {
+      "enabled": true,
+      "default_route": "auto",
+      "house_id": "casino_house",
+      "min_bet_mn2": 0.0,
+      "pay_mode": "ledger",
+      "forward_to_limbs": true
+    },
+    "scheduler": {
+      "enabled": true,
+      "run_on_tick": true,
+      "seed_defaults": true,
+      "create_fee_mn2": 0.01,
+      "max_schedules": 100
+    },
+    "watchtower": {
+      "enabled": true,
+      "attest_fee_mn2": 0.001,
+      "require_secret": true,
+      "min_attestations_for_recommend": 1
+    },
+    "treasury": {
+      "enabled": true,
+      "pay_mode": "ledger",
+      "min_amount_mn2": 0.001,
+      "recipients": [
+        {"id": "shop", "label": "Shop treasury", "weight": 40},
+        {"id": "casino", "label": "Casino treasury", "weight": 30},
+        {"id": "ops", "label": "Ops", "weight": 20},
+        {"id": "dev", "label": "Dev", "weight": 10}
+      ]
+    },
+    "mobile": {
+      "enabled": true,
+      "default_demo_amount": 0.05
+    },
+    "peers": {
+      "enabled": true,
+      "max_peers": 200
+    },
+    "wallet": {
+      "enabled": true
+    },
+    "rate_limit": {
+      "enabled": true,
+      "max_per_minute": 30,
+      "window_seconds": 60
+    }
+  },
+  "policy": {
+    "only_real_economic_events": true,
+    "forbid_circular_wash": true,
+    "max_events_per_minute": 25,
+    "note": "Head counts only meaningful economic events from daemon mechanics (jobs, mesh, stake, referral, shop/casino sinks) — never wash volume."
+  }
+}

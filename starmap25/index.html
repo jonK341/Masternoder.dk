@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en" data-agent-skill-sets="enriched">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate, max-age=0">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -370,6 +375,130 @@
             overflow-y: auto;
         }
         #planet-modal h3 { color: var(--secondary); margin-bottom: 12px; }
+        #atlas-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.82);
+            z-index: 1100;
+            align-items: stretch;
+            justify-content: center;
+            padding: 12px;
+        }
+        #atlas-backdrop.open { display: flex; }
+        #atlas-panel {
+            background: var(--bg-card);
+            border: 2px solid var(--border-glow);
+            border-radius: 14px;
+            width: min(920px, 100%);
+            max-height: 94vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #atlas-panel header {
+            padding: 14px 16px 10px;
+            border-bottom: 1px solid rgba(0,255,136,0.25);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+        }
+        #atlas-panel header h3 { margin: 0; color: var(--primary); font-size: 1.15rem; }
+        .atlas-toc {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 10px 16px;
+            background: rgba(10,10,15,0.96);
+            border-bottom: 1px solid rgba(0,212,255,0.25);
+        }
+        .atlas-toc button {
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(0,212,255,0.35);
+            background: rgba(0,212,255,0.08);
+            color: var(--secondary);
+            cursor: pointer;
+            font-size: 0.82rem;
+        }
+        .atlas-toc button.active { background: rgba(0,255,136,0.18); color: var(--primary); border-color: var(--primary); }
+        #atlas-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+            scroll-behavior: smooth;
+        }
+        .atlas-section {
+            margin-bottom: 28px;
+            padding-bottom: 18px;
+            border-bottom: 1px dashed rgba(255,255,255,0.12);
+        }
+        .atlas-section h4 { color: var(--secondary); margin: 0 0 10px; }
+        .atlas-section.education-first h4 { color: var(--gold); font-size: 1.25rem; }
+        .atlas-stub {
+            padding: 28px 18px;
+            text-align: center;
+            border: 1px dashed rgba(255,215,0,0.45);
+            border-radius: 12px;
+            background: rgba(255,215,0,0.06);
+        }
+        .atlas-chip {
+            display: inline-block;
+            margin: 2px 4px 2px 0;
+            padding: 3px 8px;
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.18);
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+        .atlas-plate {
+            border: 1px dashed rgba(0,212,255,0.4);
+            border-radius: 10px;
+            padding: 16px;
+            margin: 8px 0;
+            color: rgba(255,255,255,0.55);
+            font-size: 0.85rem;
+            background: rgba(0,0,0,0.25);
+        }
+        .atlas-creature {
+            border: 1px solid rgba(0,255,136,0.25);
+            border-radius: 10px;
+            padding: 12px;
+            margin: 8px 0;
+            background: rgba(0,255,136,0.05);
+        }
+        .atlas-creature .fit { color: var(--gold); font-size: 0.8rem; }
+        .atlas-gprs {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .atlas-gprs .box {
+            padding: 10px;
+            border-radius: 10px;
+            background: rgba(0,212,255,0.08);
+            border: 1px solid rgba(0,212,255,0.3);
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+        .atlas-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .atlas-actions button, .btn-atlas {
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: 0;
+            cursor: pointer;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--secondary), var(--primary));
+            color: #0a0a0f;
+        }
+        .btn-atlas.secondary { background: #333; color: #eee; font-weight: 600; }
+        .btn-atlas.encode { background: linear-gradient(135deg, #ffb347, #ff6b9d); }
         .depth-level {
             margin-bottom: 12px;
             padding: 10px;
@@ -872,6 +1001,27 @@
         </div>
     </div>
 
+    <div id="atlas-backdrop" aria-hidden="true">
+        <div id="atlas-panel" role="dialog" aria-modal="true" aria-labelledby="atlas-title">
+            <header>
+                <h3 id="atlas-title">System package atlas</h3>
+                <div class="atlas-actions">
+                    <label style="font-size:0.75rem;color:var(--text-secondary);display:flex;align-items:center;gap:4px;">
+                        <input type="checkbox" id="atlas-special-investigate" /> Investigate-gated special
+                    </label>
+                    <label style="font-size:0.75rem;color:var(--text-secondary);display:flex;align-items:center;gap:4px;">
+                        <input type="checkbox" id="atlas-special-education" /> Education-first special
+                    </label>
+                    <button type="button" class="btn-atlas secondary" id="atlas-gps-btn">Enable Earth GPS</button>
+                    <button type="button" class="btn-atlas encode" id="atlas-encode-btn">Encode system</button>
+                    <button type="button" class="btn-atlas secondary" id="atlas-close">Close</button>
+                </div>
+            </header>
+            <nav class="atlas-toc" id="atlas-toc" aria-label="Dossier sections"></nav>
+            <div id="atlas-scroll">Loading…</div>
+        </div>
+    </div>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script>
         (function initStarmapTabs() {
@@ -1314,6 +1464,7 @@
                     html += '<button type="button" class="btn-investigate" data-point-id="' + escapeHtml(id) + '" ' + (isDone ? ' disabled' : '') + '>';
                     html += isDone ? '✓ Investigated (+' + awarded + ' pts)' : 'Investigate (+' + awarded + ' pts)';
                     html += '</button>';
+                    html += '<button type="button" class="btn-atlas" data-atlas-point="' + escapeHtml(id) + '" style="margin-top:8px;width:100%;">Open system atlas</button>';
                     var pl = p.planets || [];
                     if (pl.length) {
                         html += '<div class="planet-row">';
@@ -1346,7 +1497,7 @@
             });
             content.querySelectorAll('.point-card').forEach(function(card) {
                 card.addEventListener('click', function(e) {
-                    if (e.target.classList.contains('btn-investigate') || e.target.classList.contains('planet-chip') || e.target.classList.contains('read-more-btn')) return;
+                    if (e.target.classList.contains('btn-investigate') || e.target.classList.contains('planet-chip') || e.target.classList.contains('read-more-btn') || e.target.closest('[data-atlas-point]')) return;
                     var loreEl = card.querySelector('.lore');
                     if (loreEl) loreEl.classList.toggle('visible');
                 });
@@ -1376,6 +1527,12 @@
                 chip.addEventListener('click', open);
                 chip.addEventListener('keydown', function(ev) {
                     if (ev.key === 'Enter' || ev.key === ' ') open(ev);
+                });
+            });
+            content.querySelectorAll('[data-atlas-point]').forEach(function(btn) {
+                btn.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    openAtlasDeepDive(btn.getAttribute('data-atlas-point'));
                 });
             });
         }
@@ -1640,6 +1797,318 @@
                 div.title = L.feature || L.title || '';
                 track.appendChild(div);
             }
+        }
+
+        var atlasCurrentPointId = null;
+        var atlasEarthGps = null;
+
+        function atlasSpecialQuery() {
+            var ig = document.getElementById('atlas-special-investigate');
+            var ed = document.getElementById('atlas-special-education');
+            var q = '';
+            if (ig && ig.checked) q += '&investigate_gated=1';
+            if (ed && ed.checked) q += '&education_first=1';
+            return q;
+        }
+
+        function closeAtlasDeepDive() {
+            var back = document.getElementById('atlas-backdrop');
+            if (back) {
+                back.classList.remove('open');
+                back.setAttribute('aria-hidden', 'true');
+            }
+            atlasCurrentPointId = null;
+        }
+
+        function renderAtlasGprs(gprs) {
+            gprs = gprs || {};
+            var inMap = gprs.in_map || {};
+            var coords = inMap.coordinates || {};
+            var nearby = gprs.nearby_stars || [];
+            var earthLine = atlasEarthGps
+                ? ('Earth GPS: ' + atlasEarthGps.lat.toFixed(4) + ', ' + atlasEarthGps.lon.toFixed(4) + ' (±' + Math.round(atlasEarthGps.accuracy || 0) + 'm)')
+                : 'Earth GPS: opt-in required (denied or unavailable does not block the dossier).';
+            var h = '<div class="atlas-gprs">';
+            h += '<div class="box"><strong>In-map GPRS</strong><br>' + escapeHtml(inMap.system_name || '') + '<br>Host: ' + escapeHtml(inMap.host_star || '—');
+            h += '<br>xyzw: ' + [coords.x, coords.y, coords.z, coords.w].map(function(v) { return v == null ? '—' : Number(v).toFixed(2); }).join(', ');
+            h += '</div>';
+            h += '<div class="box"><strong>Earth GPS</strong><br>' + escapeHtml(earthLine) + '</div>';
+            h += '<div class="box"><strong>Nearby-star refs</strong><br>';
+            if (!nearby.length) h += 'No nearby-star references for this system yet.';
+            nearby.forEach(function(star) {
+                h += escapeHtml(star.name || '') + ' · ' + escapeHtml(String(star.ly != null ? star.ly + ' ly' : '')) + ' · ' + escapeHtml(star.note || '') + '<br>';
+            });
+            h += '</div></div>';
+            return h;
+        }
+
+        function renderAtlasEncoded(payload) {
+            var pkg = payload.package || {};
+            var educationFirst = !!payload.education_first;
+            var locked = !!(payload.progress && payload.progress.creature_rewards_locked);
+            var overview = pkg.overview || {};
+            var reality = pkg.reality || {};
+            var creatures = pkg.creatures || {};
+            var images = pkg.images || {};
+            var sectionsOrder = educationFirst
+                ? ['reality', 'overview', 'creatures', 'images']
+                : ['overview', 'reality', 'creatures', 'images'];
+
+            var toc = document.getElementById('atlas-toc');
+            if (toc) {
+                toc.innerHTML = sectionsOrder.map(function(id) {
+                    var label = id.charAt(0).toUpperCase() + id.slice(1);
+                    return '<button type="button" data-atlas-jump="' + id + '">' + label + '</button>';
+                }).join('') +
+                    '<button type="button" data-atlas-jump="gprs">GPRS</button>' +
+                    '<button type="button" data-atlas-jump="generator">Generator</button>';
+                toc.querySelectorAll('[data-atlas-jump]').forEach(function(btn) {
+                    btn.addEventListener('click', function() {
+                        var target = document.getElementById('atlas-sec-' + btn.getAttribute('data-atlas-jump'));
+                        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        toc.querySelectorAll('button').forEach(function(b) { b.classList.remove('active'); });
+                        btn.classList.add('active');
+                    });
+                });
+            }
+
+            var html = '';
+            sectionsOrder.forEach(function(sec) {
+                if (sec === 'overview') {
+                    html += '<section class="atlas-section" id="atlas-sec-overview"><h4>Overview</h4>';
+                    html += '<p><strong>' + escapeHtml(overview.title || '') + '</strong> · ' + escapeHtml(overview.host_star || '') + ' · ' + escapeHtml(overview.segmentum || '') + '</p>';
+                    html += '<p>' + escapeHtml(overview.info || '') + '</p>';
+                    html += '<p>' + escapeHtml(overview.lore_long || overview.lore || '') + '</p>';
+                    (overview.tags || []).forEach(function(tag) { html += '<span class="atlas-chip">' + escapeHtml(tag) + '</span>'; });
+                    html += '<p style="margin-top:10px;font-size:0.85rem;color:var(--text-secondary);">Planets: ' + escapeHtml((overview.planets || []).join(', ')) + '</p>';
+                    html += '</section>';
+                } else if (sec === 'reality') {
+                    html += '<section class="atlas-section' + (educationFirst ? ' education-first' : '') + '" id="atlas-sec-reality"><h4>Reality science</h4>';
+                    html += '<p>' + escapeHtml(reality.summary || '') + '</p>';
+                    (reality.sections || []).forEach(function(block) {
+                        html += '<h5 style="color:var(--gold);margin:12px 0 6px;">' + escapeHtml(block.heading || '') + '</h5>';
+                        html += '<p style="line-height:1.55;color:var(--text-secondary);">' + escapeHtml(block.body || '') + '</p>';
+                    });
+                    html += '</section>';
+                } else if (sec === 'creatures') {
+                    html += '<section class="atlas-section" id="atlas-sec-creatures"><h4>Experimental creatures</h4>';
+                    html += '<p>' + escapeHtml(creatures.summary || '') + '</p>';
+                    if (locked) html += '<p style="color:var(--accent);">Investigate-gated special: investigate this system to unlock collect rewards.</p>';
+                    (creatures.catalog || []).forEach(function(c) {
+                        var fit = c.fit || {};
+                        html += '<div class="atlas-creature"><strong>' + escapeHtml(c.name || c.id) + '</strong>';
+                        html += '<div class="fit">Fit ' + (fit.score != null ? fit.score : '—') + ' · ' + escapeHtml(fit.label || '') + '</div>';
+                        html += '<p style="font-size:0.85rem;color:var(--text-secondary);">' + escapeHtml(c.description || '') + '</p>';
+                        if (c.collected) html += '<span class="atlas-chip">Collected</span>';
+                        else if (!locked) {
+                            html += '<button type="button" class="btn-atlas" data-collect-creature="' + escapeHtml(c.id) + '">Collect</button>';
+                        }
+                        html += '</div>';
+                    });
+                    html += '</section>';
+                } else if (sec === 'images') {
+                    html += '<section class="atlas-section" id="atlas-sec-images"><h4>Images</h4>';
+                    (images.world_plates || []).concat(images.map_captures || []).forEach(function(plate) {
+                        html += '<div class="atlas-plate">';
+                        html += '<div style="margin-bottom:6px;"><strong>' + escapeHtml(plate.label || 'Plate') + '</strong> — ' + escapeHtml(plate.caption || '') + '</div>';
+                        if (plate.src) {
+                            html += '<img src="' + escapeHtml(plate.src) + '" alt="' + escapeHtml(plate.label || 'plate') +
+                                '" style="width:100%;max-height:220px;object-fit:cover;border-radius:8px;border:1px solid rgba(0,212,255,0.25);"/>';
+                        } else if (plate.placeholder) {
+                            html += '<div style="opacity:0.7;">(placeholder slot)</div>';
+                        }
+                        html += '</div>';
+                    });
+                    html += '</section>';
+                }
+            });
+            html += '<section class="atlas-section" id="atlas-sec-gprs"><h4>GPRS positioning</h4>' + renderAtlasGprs(pkg.gprs) + '</section>';
+            html += renderAtlasGenerator(pkg.generator);
+            return html;
+        }
+
+        function renderAtlasGenerator(gen) {
+            gen = gen || {};
+            var html = '<section class="atlas-section" id="atlas-sec-generator"><h4>Vidgenerator hook</h4>';
+            if (!gen.hooked && gen.skipped) {
+                html += '<p style="color:var(--text-secondary);">Generator enrichment was skipped for this encode.</p></section>';
+                return html;
+            }
+            html += '<p style="color:var(--text-secondary);">';
+            if (gen.enriched) html += 'Package text/plates were enriched by the generator AI bridge.';
+            else if (gen.fallback) html += 'Generator hook active — using template package until an LLM key is available. ' + escapeHtml(gen.error || '');
+            else html += 'Generator pipeline is hooked for this system.';
+            html += '</p>';
+            if (gen.video_prompt) {
+                html += '<div class="atlas-plate"><strong>Video prompt</strong><br>' + escapeHtml(gen.video_prompt) + '</div>';
+            }
+            (gen.prompt_ideas || []).forEach(function(idea) {
+                html += '<div class="atlas-plate">' + escapeHtml(idea.title || 'Idea') +
+                    ' · ' + escapeHtml(idea.angle || '') + '<br>' + escapeHtml(idea.prompt || '') + '</div>';
+            });
+            if (gen.open_url) {
+                html += '<p style="margin-top:10px;"><a class="btn-atlas" href="' + escapeHtml(gen.open_url) +
+                    '" target="_blank" rel="noopener">Open in vidgenerator</a></p>';
+            }
+            html += '</section>';
+            return html;
+        }
+
+        function renderAtlasStub(payload) {
+            var toc = document.getElementById('atlas-toc');
+            if (toc) toc.innerHTML = '<button type="button" data-atlas-jump="gprs">GPRS</button>';
+            var c = payload.canonical || {};
+            var html = '<div class="atlas-stub">';
+            html += '<div style="font-size:2rem;margin-bottom:8px;">' + escapeHtml(c.icon || '🌟') + '</div>';
+            html += '<h4 style="color:var(--gold);margin:0 0 8px;">' + escapeHtml(c.name || payload.point_id) + '</h4>';
+            html += '<p>Host star: <strong>' + escapeHtml(c.host_star || '—') + '</strong> · ' + escapeHtml(c.segmentum || '') + '</p>';
+            html += '<p>' + escapeHtml(payload.message || 'Encoding in progress.') + '</p>';
+            html += '<p style="font-size:0.85rem;color:var(--text-secondary);">Canonical planets: ' + escapeHtml((c.planets || []).join(', ')) + '</p>';
+            html += '<p style="margin-top:12px;">Use <strong>Encode system</strong> to run the one-system model for this point.</p>';
+            html += '</div>';
+            html += '<section class="atlas-section" id="atlas-sec-gprs"><h4>GPRS positioning</h4>' + renderAtlasGprs(payload.gprs) + '</section>';
+            return html;
+        }
+
+        async function openAtlasDeepDive(pointId) {
+            atlasCurrentPointId = pointId;
+            var back = document.getElementById('atlas-backdrop');
+            var title = document.getElementById('atlas-title');
+            var scroll = document.getElementById('atlas-scroll');
+            if (!back || !scroll) return;
+            if (title) title.textContent = 'System package atlas';
+            scroll.innerHTML = '<p class="loading">Loading dossier…</p>';
+            back.classList.add('open');
+            back.setAttribute('aria-hidden', 'false');
+            try {
+                var url = API_BASE + '/star-map/25/package/' + encodeURIComponent(pointId) +
+                    '?user_id=' + encodeURIComponent(userId) + atlasSpecialQuery();
+                var r = await fetch(url);
+                var d = await r.json();
+                if (!d.success) throw new Error(d.error || 'Failed');
+                if (title) {
+                    var name = (d.package && d.package.overview && d.package.overview.title) ||
+                        (d.canonical && d.canonical.name) || pointId;
+                    title.textContent = name + (d.status === 'stub' ? ' — stub' : ' — atlas');
+                }
+                scroll.innerHTML = d.status === 'stub' ? renderAtlasStub(d) : renderAtlasEncoded(d);
+                scroll.querySelectorAll('[data-collect-creature]').forEach(function(btn) {
+                    btn.addEventListener('click', function() {
+                        collectAtlasCreature(pointId, btn.getAttribute('data-collect-creature'), btn);
+                    });
+                });
+            } catch (e) {
+                scroll.innerHTML = '<p class="error">Could not load system atlas.</p>';
+            }
+        }
+
+        async function collectAtlasCreature(pointId, creatureId, btnEl) {
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.textContent = '…';
+            }
+            try {
+                var r = await fetch(API_BASE + '/star-map/25/creatures/collect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: userId, point_id: pointId, creature_id: creatureId })
+                });
+                var d = await r.json();
+                if (!d.success) throw new Error(d.error || 'Collect failed');
+                openAtlasDeepDive(pointId);
+            } catch (e) {
+                showError(e.message || 'Collect failed');
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.textContent = 'Collect';
+                }
+            }
+        }
+
+        async function encodeAtlasSystem() {
+            if (!atlasCurrentPointId) return;
+            var btn = document.getElementById('atlas-encode-btn');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Encoding…';
+            }
+            try {
+                var r = await fetch(API_BASE + '/star-map/25/package/encode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        point_id: atlasCurrentPointId,
+                        hand_rich: true,
+                        use_generator: true,
+                        force: true
+                    })
+                });
+                var d = await r.json();
+                if (!d.success) throw new Error(d.error || 'Encode failed');
+                var gen = d.generator || {};
+                if (gen.enriched) {
+                    var line = document.getElementById('monitor-result-line');
+                    if (line) line.textContent = 'Generator enriched ' + atlasCurrentPointId + (gen.provider ? ' via ' + gen.provider : '');
+                }
+                await openAtlasDeepDive(atlasCurrentPointId);
+            } catch (e) {
+                showError(e.message || 'Encode failed');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Encode system';
+                }
+            }
+        }
+
+        function requestAtlasEarthGps() {
+            if (!navigator.geolocation) {
+                showError('Geolocation not available in this browser');
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(function(pos) {
+                atlasEarthGps = {
+                    lat: pos.coords.latitude,
+                    lon: pos.coords.longitude,
+                    accuracy: pos.coords.accuracy
+                };
+                if (atlasCurrentPointId) openAtlasDeepDive(atlasCurrentPointId);
+            }, function() {
+                atlasEarthGps = null;
+                showError('Earth GPS permission denied — dossier still works with in-map GPRS.');
+            }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+        }
+
+        function bindAtlasChrome() {
+            var closeBtn = document.getElementById('atlas-close');
+            if (closeBtn && !closeBtn.dataset.bound) {
+                closeBtn.dataset.bound = '1';
+                closeBtn.addEventListener('click', closeAtlasDeepDive);
+            }
+            var back = document.getElementById('atlas-backdrop');
+            if (back && !back.dataset.bound) {
+                back.dataset.bound = '1';
+                back.addEventListener('click', function(ev) { if (ev.target === back) closeAtlasDeepDive(); });
+            }
+            var encodeBtn = document.getElementById('atlas-encode-btn');
+            if (encodeBtn && !encodeBtn.dataset.bound) {
+                encodeBtn.dataset.bound = '1';
+                encodeBtn.addEventListener('click', encodeAtlasSystem);
+            }
+            var gpsBtn = document.getElementById('atlas-gps-btn');
+            if (gpsBtn && !gpsBtn.dataset.bound) {
+                gpsBtn.dataset.bound = '1';
+                gpsBtn.addEventListener('click', requestAtlasEarthGps);
+            }
+            ['atlas-special-investigate', 'atlas-special-education'].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el && !el.dataset.bound) {
+                    el.dataset.bound = '1';
+                    el.addEventListener('change', function() {
+                        if (atlasCurrentPointId) openAtlasDeepDive(atlasCurrentPointId);
+                    });
+                }
+            });
         }
 
         async function openPlanetModal(pointId, planetName) {
@@ -2005,6 +2474,7 @@
                 if (pmClose) pmClose.addEventListener('click', closePlanetModal);
                 var pmBack = document.getElementById('planet-modal-backdrop');
                 if (pmBack) pmBack.addEventListener('click', function(ev) { if (ev.target === pmBack) closePlanetModal(); });
+                bindAtlasChrome();
                 var btnAi = document.getElementById('btn-ai-guide-refresh');
                 if (btnAi && !btnAi.dataset.bound) {
                     btnAi.dataset.bound = '1';
@@ -2065,5 +2535,6 @@
     <!-- Hypnotic Point Counters -->
     <script src="/static/js/hypnotic-point-counters.js"></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="starmap25" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
 </body>
 </html>

@@ -16,7 +16,12 @@ _DB_REQUIRED_TABLES = (
     'player_levels', 'user_points', 'xp_history', 'system_point_snapshots',
     'shop_items', 'user_inventory', 'shop_purchases',
 )
-_DB_OPTIONAL_TABLES = ('battle_matches', 'user_storage')
+_DB_OPTIONAL_TABLES = (
+    'battle_matches', 'user_storage',
+    'platform_events', 'user_identity_links', 'user_referrals',
+    'crypto_assets', 'user_wallet_accounts', 'payment_instruments',
+    'agent_activity', 'agent_progress', 'error_summaries',
+)
 
 from backend.services.schema_bootstrap import SCHEMA_MIGRATIONS_HEALTH_COLUMNS
 

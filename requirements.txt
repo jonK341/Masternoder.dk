@@ -18,7 +18,8 @@ line-profiler>=4.1.1  # Line-by-line profiling
 py-spy>=0.3.14  # Sampling profiler
 pyinstrument>=5.1.2  # Call stack profiler (5.4+ not on PyPI; 5.1.2 is latest)
 
-# For production deployment (server uses uwsgi; gunicorn removed to avoid port conflict with uwsgi)
+# For production deployment (Gunicorn gthread on :5000/:5001; uWSGI kept as rollback only)
+gunicorn>=22.0.0
 paramiko>=3.3.0  # For SFTP/SSH deployment
 scp>=0.14.0  # For SCP file transfers
 
