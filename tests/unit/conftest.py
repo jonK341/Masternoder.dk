@@ -67,3 +67,28 @@ def _isolate_paypal_shop_orders(tmp_path, monkeypatch):
         return
     monkeypatch.setattr(svc, "_SHOP_ORDERS_PATH", str(tmp_path / "paypal_shop_orders.json"))
     yield
+
+
+@pytest.fixture
+def paper_exchange_liquidity(monkeypatch):
+    """Opt a test into paper pool liquidity.
+
+    Production default (prod split 4/7) is live-only: paper_mode_enabled() is
+    False unless EXCHANGE_STABLE_PAPER=1, and ensure_paper_seed() only seeds
+    when exchange_mn2_pool_config.json has paper_seed_on_empty: true.
+    Tests that exercise swaps against the paper pool flip both switches here.
+    """
+    monkeypatch.setenv("EXCHANGE_STABLE_PAPER", "1")
+    try:
+        from backend.services import exchange_mn2_pool_service as pool
+    except ImportError:
+        return
+    real_load = pool.load_config
+
+    def _load_with_paper_seed():
+        cfg = dict(real_load() or {})
+        cfg.setdefault("paper_seed_on_empty", True)
+        cfg.setdefault("allow_non_withdrawable_seed", True)
+        return cfg
+
+    monkeypatch.setattr(pool, "load_config", _load_with_paper_seed)

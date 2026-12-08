@@ -458,7 +458,8 @@ def chainz_ticker_usd_with_updated() -> Optional[Dict[str, Any]]:
     if not requests:
         return None
     try:
-        r = requests.get(f"{_CHAINZ_BASE}?q={q}", timeout=5)
+        # Short timeout so wallet enrich can skip a cold Chainz hop quickly.
+        r = requests.get(f"{_CHAINZ_BASE}?q={q}", timeout=1.2)
         if r.status_code != 200:
             if q in _CACHE:
                 try:
