@@ -161,3 +161,41 @@ def test_packs_api_register_publish_buy(tmp_path):
     assert bought["sale"]["seller_net_mn2"] < 1.5
     assert bought.get("contract") is not None
     assert bought["contract"]["kind"] == "sink_terms"
+
+def test_list_packs_returns_list_not_count(tmp_path):
+    """status() has "packs": <int count>; it must not overwrite the pack list."""
+    core = ToolsCore(tmp_path / "tools", {"tools": {"packs": {"enabled": True, "pay_mode": "ledger"}}})
+    pub = core.packs.register_publisher(name="P", secret="abcdefghijkl", pay_address="Jp")
+    pid = pub["publisher"]["publisher_id"]
+    core.packs.publish(
+        publisher_id=pid,
+        secret="abcdefghijkl",
+        title="Mesh Pack",
+        price_mn2=1.0,
+        grants={"max_calls_per_tick": 3},
+        pack_id="mesh_pack",
+    )
+    listed = core.packs.list_packs()
+    assert isinstance(listed["packs"], list)
+    assert "mesh_pack" in [p["pack_id"] for p in listed["packs"]]
+
+
+def test_money_machine_snapshot_builds_offers(tmp_path):
+    core = ToolsCore(
+        tmp_path / "tools",
+        {"tools": {"packs": {"enabled": True, "pay_mode": "ledger"}, "machine": {"enabled": True}}},
+    )
+    pub = core.packs.register_publisher(name="P", secret="abcdefghijkl", pay_address="Jp")
+    pid = pub["publisher"]["publisher_id"]
+    core.packs.publish(
+        publisher_id=pid,
+        secret="abcdefghijkl",
+        title="Mesh Pack",
+        price_mn2=1.0,
+        grants={"max_calls_per_tick": 3},
+        pack_id="mesh_pack",
+    )
+    snap = core.machine.snapshot()
+    assert snap["ok"] is True
+    assert isinstance(snap["offers"], list)
+    assert any(p.get("pack_id") == "mesh_pack" for p in snap["offers"])
