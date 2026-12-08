@@ -57,6 +57,12 @@ def _register_critical_blueprints(app):
         print("  [OK] Registered gallery (fallback)")
     except Exception as e:
         print(f"  [WARN] Fallback gallery: {e}")
+    try:
+        from backend.routes.economy_routes import economy_bp
+        app.register_blueprint(economy_bp)
+        print("  [OK] Registered economy (fallback)")
+    except Exception as e:
+        print(f"  [WARN] Fallback economy: {e}")
 
 
 def create_app(config_name=None):
