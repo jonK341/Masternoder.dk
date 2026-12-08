@@ -237,7 +237,7 @@ class PackMarketplace:
                 continue
             rows.append(dict(row))
         rows.sort(key=lambda r: float(r.get("updated_at") or 0), reverse=True)
-        return {"ok": True, "packs": rows, **self.status()}
+        return {"ok": True, **self.status(), "packs": rows}
 
     def get_pack(self, pack_id: str) -> dict[str, Any] | None:
         return (self.store.get().get("packs") or {}).get((pack_id or "").strip())
