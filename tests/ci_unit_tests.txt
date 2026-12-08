@@ -121,3 +121,4 @@ tests/unit/test_mn2_limb_watchtower.py
 tests/unit/test_exchange_withdraw_gate.py
 tests/unit/test_casino_security_fail_closed.py
 tests/unit/test_ops_auth.py
+tests/unit/test_points_hardening.py

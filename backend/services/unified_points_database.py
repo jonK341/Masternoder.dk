@@ -14,9 +14,15 @@ import logging
 import os
 import json
 import threading
+import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Dict, Optional, Any
+
+try:  # POSIX only; on Windows dev boxes the thread lock is all there is.
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 from sqlalchemy import text
 
@@ -29,6 +35,67 @@ _IDEMPOTENCY_CACHE: Dict[str, str] = {}
 _MONEY_POINT_TYPES = frozenset({
     "mn2_balance", "coins", "casino_fiat_balance", "mn2_staked", "shop_balance",
 })
+
+
+# Durable idempotency: references seen for money types are kept in the user's own
+# file (store["refs"]), so they survive restarts and are shared by every worker.
+_MAX_DURABLE_REFS = 500
+
+_FLOCK_STATE = threading.local()
+
+
+@contextmanager
+def _cross_process_lock(lock_path: str):
+    """Exclusive flock on ``lock_path``, re-entrant within one thread.
+
+    Gunicorn runs several worker processes, so a threading lock alone does not stop
+    two workers from interleaving a read-modify-write of the same file.
+    """
+    depth = getattr(_FLOCK_STATE, "held", None)
+    if depth is None:
+        depth = _FLOCK_STATE.held = {}
+    if depth.get(lock_path):
+        depth[lock_path] += 1
+        try:
+            yield
+        finally:
+            depth[lock_path] -= 1
+        return
+    handle = None
+    try:
+        if fcntl is not None:
+            os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
+            handle = open(lock_path, "a+")
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        depth[lock_path] = 1
+        yield
+    finally:
+        depth.pop(lock_path, None)
+        if handle is not None:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+
+
+def atomic_write_json(path: str, payload: Any, *, indent: Optional[int] = 2) -> None:
+    """Write JSON via a unique temp file + fsync + os.replace (never a shared ``.tmp`` name)."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=indent)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _user_lock(user_id: str) -> threading.RLock:
@@ -82,14 +149,19 @@ class UnifiedPointsDatabase:
                 return {}
         return {}
 
+    def _flock_path(self, user_id: str) -> str:
+        return os.path.join(self.points_dir, f"{user_id}.lock")
+
+    def _store_lock(self, user_id: str):
+        """Cross-process lock for one user's points file."""
+        return _cross_process_lock(self._flock_path(user_id))
+
     def _save_file_store(self, user_id: str, store: Dict[str, Any]) -> None:
-        """Gate S: atomic write via temp file + os.replace under per-user lock."""
+        """Atomic write (unique tmp + fsync + os.replace) under the per-user thread and file locks."""
         path = self._points_file(user_id)
-        tmp = path + ".tmp"
         with _user_lock(user_id):
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(store, f, indent=2)
-            os.replace(tmp, path)
+            with self._store_lock(user_id):
+                atomic_write_json(path, store)
 
     _ensured_player_levels: set = set()
 
@@ -142,49 +214,43 @@ class UnifiedPointsDatabase:
             # If player_levels doesn't exist at all, we'll fall back to snapshots.
             pass
 
-    def _award_points_file_fallback(self, user_id: str, point_type: str, amount: float, source: str, metadata: Optional[Dict[str, Any]] = None) -> Dict:
-        pt = (point_type or "").strip()
-        amt = float(amount or 0)
-        if not pt:
-            return {"success": False, "error": "point_type is required"}
-
-        store = self._load_file_store(user_id)
-        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
-
-        # XP stored in xp_total
-        if pt in ("xp", "xp_points", "xp_total"):
-            store["xp_total"] = float(store.get("xp_total", 0) or 0) + amt
-        else:
-            systems[pt] = float(systems.get(pt, 0) or 0) + amt
-            if pt == "trophy_points":
-                systems["trophies_collected"] = int(systems.get("trophies_collected", 0) or 0) + 1
-            store["systems"] = systems
-
-        # Derived level (simple, stable)
-        xp_total = float(store.get("xp_total", 0) or 0)
-        store["level"] = max(1, int(xp_total // 1000) + 1)
-        store["updated_at"] = datetime.now().isoformat()
-        store["last_source"] = source
-        store["last_metadata"] = metadata or {}
-        self._save_file_store(user_id, store)
-
-        return {"success": True, "user_id": user_id, "point_type": pt, "amount": amt, "message": "Points updated (file)"}
-
-    def add_points(self, user_id: str, point_type: str, amount: float, source: str = "system", metadata: Optional[Dict[str, Any]] = None) -> Dict:
-        """Add points to a user for a given point_type."""
-        pt = (point_type or "").strip()
-        amt = float(amount or 0)
-        if not pt:
-            return {"success": False, "error": "point_type is required"}
-        if amt == 0:
-            return {"success": True, "user_id": user_id, "point_type": pt, "amount": 0, "message": "No-op"}
-
+    @staticmethod
+    def _durable_ref_key(point_type: str, metadata: Optional[Dict[str, Any]]) -> str:
+        """``<type>:<reference>`` for money types that carry a reference, else ''."""
+        if point_type not in _MONEY_POINT_TYPES:
+            return ""
         meta = metadata if isinstance(metadata, dict) else {}
-        ref = (meta.get("reference") or meta.get("idempotency_key") or "").strip()
-        if ref and pt in _MONEY_POINT_TYPES:
-            cache_key = f"{user_id}:{pt}:{ref}"
-            with _IDEMPOTENCY_LOCK:
-                if cache_key in _IDEMPOTENCY_CACHE:
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        return f"{point_type}:{ref}" if ref else ""
+
+    def _award_points_file_fallback(
+        self,
+        user_id: str,
+        point_type: str,
+        amount: float,
+        source: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        *,
+        _require_funds: bool = False,
+    ) -> Dict:
+        """Apply one delta to the user's file under the thread + cross-process locks.
+
+        Money types with a ``reference`` are deduplicated durably (``store["refs"]``).
+        With ``_require_funds`` a negative delta is refused if it would overdraw.
+        """
+        pt = (point_type or "").strip()
+        amt = float(amount or 0)
+        if not pt:
+            return {"success": False, "error": "point_type is required"}
+
+        with _user_lock(user_id):
+            with self._store_lock(user_id):
+                store = self._load_file_store(user_id)
+                systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+
+                ref_key = self._durable_ref_key(pt, metadata)
+                refs = store.get("refs") if isinstance(store.get("refs"), dict) else {}
+                if ref_key and ref_key in refs:
                     return {
                         "success": True,
                         "duplicate": True,
@@ -193,182 +259,231 @@ class UnifiedPointsDatabase:
                         "amount": amt,
                         "message": "Idempotent duplicate skipped",
                     }
-                _IDEMPOTENCY_CACHE[cache_key] = datetime.now().isoformat()
 
-        # File store is the durable baseline (production schema varies)
-        with _user_lock(user_id):
-            file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata)
-        if file_result.get("success"):
-            try:
-                from backend.services.unified_points_sync import unified_points_sync_device
-                unified_points_sync_device.record_points_activity()
-            except Exception:
-                pass
+                is_xp = pt in ("xp", "xp_points", "xp_total")
+                current = float(store.get("xp_total", 0) or 0) if is_xp else float(systems.get(pt, 0) or 0)
+                if _require_funds and amt < 0 and current + 1e-12 < -amt:
+                    return {
+                        "success": False,
+                        "error": "insufficient_funds",
+                        "user_id": user_id,
+                        "point_type": pt,
+                        "balance": current,
+                        "need": -amt,
+                    }
 
-        # Best-effort DB write (never blocks file store success)
+                if is_xp:
+                    store["xp_total"] = current + amt
+                    balance_after = store["xp_total"]
+                else:
+                    systems[pt] = current + amt
+                    balance_after = systems[pt]
+                    if pt == "trophy_points":
+                        systems["trophies_collected"] = int(systems.get("trophies_collected", 0) or 0) + 1
+                    store["systems"] = systems
+
+                if ref_key:
+                    refs[ref_key] = datetime.now().isoformat()
+                    if len(refs) > _MAX_DURABLE_REFS:
+                        for old in list(refs)[: len(refs) - _MAX_DURABLE_REFS]:
+                            refs.pop(old, None)
+                    store["refs"] = refs
+
+                xp_total = float(store.get("xp_total", 0) or 0)
+                store["level"] = max(1, int(xp_total // 1000) + 1)
+                store["updated_at"] = datetime.now().isoformat()
+                store["last_source"] = source
+                store["last_metadata"] = metadata or {}
+                self._save_file_store(user_id, store)
+
+        return {
+            "success": True,
+            "user_id": user_id,
+            "point_type": pt,
+            "amount": amt,
+            "balance_after": balance_after,
+            "balance_before": current,
+            "reference": ref_key.split(":", 1)[1] if ref_key else None,
+            "message": "Points updated (file)",
+        }
+
+    def _remember_idempotency(self, user_id: str, pt: str, metadata: Optional[Dict[str, Any]]) -> Optional[Dict]:
+        """In-process fast path; the durable check in the file store is authoritative."""
+        meta = metadata if isinstance(metadata, dict) else {}
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        if not (ref and pt in _MONEY_POINT_TYPES):
+            return None
+        cache_key = f"{user_id}:{pt}:{ref}"
+        with _IDEMPOTENCY_LOCK:
+            if cache_key in _IDEMPOTENCY_CACHE:
+                return {
+                    "success": True,
+                    "duplicate": True,
+                    "user_id": user_id,
+                    "point_type": pt,
+                    "message": "Idempotent duplicate skipped",
+                }
+            _IDEMPOTENCY_CACHE[cache_key] = datetime.now().isoformat()
+        return None
+
+    def add_points(self, user_id: str, point_type: str, amount: float, source: str = "system", metadata: Optional[Dict[str, Any]] = None) -> Dict:
+        """Add (or, with a negative amount, remove) points. File store first, SQL mirror best-effort."""
+        pt = (point_type or "").strip()
+        amt = float(amount or 0)
+        if not pt:
+            return {"success": False, "error": "point_type is required"}
+        if amt == 0:
+            return {"success": True, "user_id": user_id, "point_type": pt, "amount": 0, "message": "No-op"}
+
+        dup = self._remember_idempotency(user_id, pt, metadata)
+        if dup:
+            dup["amount"] = amt
+            return dup
+
+        file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata)
+        if not file_result.get("success") or file_result.get("duplicate"):
+            return file_result
+        self._after_file_write(user_id, pt, amt, source, metadata, file_result)
+        return file_result
+
+    def spend_points(self, user_id: str, point_type: str, amount: float, source: str = "spend", metadata: Optional[Dict[str, Any]] = None) -> Dict:
+        """Atomically subtract ``amount`` (> 0) if the balance covers it.
+
+        The balance check and the write happen under the same thread and cross-process lock,
+        so two concurrent spends cannot both pass the check. Returns
+        ``{"success": False, "error": "insufficient_funds", "balance": ..., "need": ...}`` on overdraw.
+        """
+        pt = (point_type or "").strip()
         try:
-            from src.db.models import db
+            amt = float(amount or 0)
+        except (TypeError, ValueError):
+            return {"success": False, "error": "invalid_amount"}
+        if not pt:
+            return {"success": False, "error": "point_type is required"}
+        if amt <= 0:
+            return {"success": False, "error": "amount must be positive"}
+        if pt in ("xp", "xp_points", "xp_total"):
+            return {"success": False, "error": "xp cannot be spent"}
 
-            with _unified_points_db_context():
-                self._ensure_player_level_row(db, user_id)
+        dup = self._remember_idempotency(user_id, pt, metadata)
+        if dup:
+            dup["amount"] = -amt
+            return dup
 
-                if pt in ("xp", "xp_points", "xp_total"):
-                    try:
-                        db.session.execute(
-                            text("UPDATE player_levels SET total_xp = COALESCE(total_xp, 0) + :amt WHERE user_id = :user_id"),
-                            {"amt": int(amt), "user_id": user_id},
-                        )
-                        db.session.commit()
-                        file_result["db"] = "ok"
-                    except Exception:
-                        db.session.rollback()
-                        file_result["db"] = "skipped"
-                    return file_result
+        file_result = self._award_points_file_fallback(
+            user_id, pt, -amt, source, metadata, _require_funds=True
+        )
+        if not file_result.get("success") or file_result.get("duplicate"):
+            return file_result
+        self._after_file_write(user_id, pt, -amt, source, metadata, file_result)
+        return file_result
 
-                # Non-XP snapshot table is optional; skip if not present
-                try:
-                    row = db.session.execute(
-                        text(
-                            """
-                            SELECT point_value
-                            FROM system_point_snapshots
-                            WHERE user_id = :user_id AND system_name = :system_name
-                            ORDER BY id DESC
-                            LIMIT 1
-                            """
-                        ),
-                        {"user_id": user_id, "system_name": pt},
-                    ).fetchone()
-                    current_total = float(row[0]) if row and row[0] is not None else 0.0
-                    new_total = current_total + amt
-                    
-                    # Enhanced snapshot insert with new columns if they exist
-                    try:
-                        db.session.execute(
-                            text(
-                                """
-                                INSERT INTO system_point_snapshots 
-                                (user_id, system_name, point_value, previous_value, delta, snapshot_data, source, metadata, created_at, updated_at)
-                                VALUES (:user_id, :system_name, :point_value, :previous_value, :delta, :snapshot_data, :source, :metadata, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                                """
-                            ),
-                            {
-                                "user_id": user_id,
-                                "system_name": pt,
-                                "point_value": new_total,
-                                "previous_value": current_total,
-                                "delta": amt,
-                                "snapshot_data": json.dumps(
-                                    {
-                                        "delta": amt,
-                                        "source": source,
-                                        "metadata": metadata or {},
-                                        "recorded_at": datetime.now().isoformat(),
-                                    }
-                                ),
-                                "source": source,
-                                "metadata": json.dumps(metadata or {}),
-                            },
-                        )
-                    except Exception:
-                        # Fallback to old schema if new columns don't exist
-                        db.session.execute(
-                            text(
-                                """
-                                INSERT INTO system_point_snapshots (user_id, system_name, point_value, snapshot_data, created_at)
-                                VALUES (:user_id, :system_name, :point_value, :snapshot_data, CURRENT_TIMESTAMP)
-                                """
-                            ),
-                            {
-                                "user_id": user_id,
-                                "system_name": pt,
-                                "point_value": new_total,
-                                "snapshot_data": json.dumps(
-                                    {
-                                        "delta": amt,
-                                        "source": source,
-                                        "metadata": metadata or {},
-                                        "recorded_at": datetime.now().isoformat(),
-                                    }
-                                ),
-                            },
-                        )
-                    
-                    # Log transaction if table exists
-                    try:
-                        db.session.execute(
-                            text("""
-                                INSERT INTO point_transactions
-                                (user_id, system_name, transaction_type, amount, balance_before, balance_after, source, metadata, created_at)
-                                VALUES (:user_id, :system_name, :transaction_type, :amount, :balance_before, :balance_after, :source, :metadata, CURRENT_TIMESTAMP)
-                            """),
-                            {
-                                "user_id": user_id,
-                                "system_name": pt,
-                                "transaction_type": "credit",
-                                "amount": amt,
-                                "balance_before": current_total,
-                                "balance_after": new_total,
-                                "source": source,
-                                "metadata": json.dumps(metadata or {})
-                            },
-                        )
-                    except Exception:
-                        # Transaction table might not exist yet
-                        pass
-                    
-                    # Update usage stats if table exists
-                    try:
-                        existing = db.session.execute(
-                            text("SELECT id FROM system_usage_stats WHERE user_id = :user_id AND system_name = :system_name"),
-                            {"user_id": user_id, "system_name": pt},
-                        ).fetchone()
-                        
-                        if existing:
-                            db.session.execute(
-                                text("""
-                                    UPDATE system_usage_stats
-                                    SET usage_count = usage_count + 1,
-                                        total_points_earned = total_points_earned + :points,
-                                        last_used_at = CURRENT_TIMESTAMP,
-                                        updated_at = CURRENT_TIMESTAMP
-                                    WHERE user_id = :user_id AND system_name = :system_name
-                                """),
-                                {"user_id": user_id, "system_name": pt, "points": amt},
-                            )
-                        else:
-                            db.session.execute(
-                                text("""
-                                    INSERT INTO system_usage_stats
-                                    (user_id, system_name, usage_count, total_points_earned, first_used_at, last_used_at, created_at, updated_at)
-                                    VALUES (:user_id, :system_name, 1, :points, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                                """),
-                                {"user_id": user_id, "system_name": pt, "points": amt},
-                            )
-                    except Exception:
-                        # Usage stats table might not exist yet
-                        pass
-                    
-                    db.session.commit()
-                    file_result["db"] = "ok"
-                    try:
-                        from backend.services.platform_events_service import emit_platform_event
-                        emit_platform_event(
-                            "points.credit",
-                            user_id=user_id,
-                            source=source or "unified_points",
-                            reference_id=ref or None,
-                            payload={"point_type": pt, "amount": amt, "balance_after": new_total},
-                        )
-                    except Exception:
-                        pass
-                except Exception:
-                    db.session.rollback()
-                    file_result["db"] = "skipped"
+    def _after_file_write(self, user_id: str, pt: str, amt: float, source: str, metadata: Optional[Dict[str, Any]], file_result: Dict[str, Any]) -> None:
+        try:
+            from backend.services.unified_points_sync import unified_points_sync_device
+            unified_points_sync_device.record_points_activity()
+        except Exception:
+            pass
+        try:
+            self._mirror_to_sql(user_id, pt, amt, source, metadata, file_result)
         except Exception:
             file_result["db"] = "skipped"
 
-        return file_result
+    # ---- SQL mirror (schema-aware) -------------------------------------------------
+
+    def _mirror_to_sql(self, user_id: str, pt: str, amt: float, source: str, metadata: Optional[Dict[str, Any]], file_result: Dict[str, Any]) -> None:
+        """Best-effort copy of one file write into the SQL tables. Never raises into the caller.
+
+        The snapshot value is the file's new total (the file is canonical), written in whichever
+        ``system_point_snapshots`` shape the database has: ``(system_name, point_value, ...)`` or the
+        ORM shape ``(point_type, total)``. Column handling is shared with points_ledger_sync_service.
+        """
+        from sqlalchemy import text as _text
+        from src.db.models import db
+        from backend.services import points_ledger_sync_service as sync
+
+        with _unified_points_db_context():
+            self._ensure_player_level_row(db, user_id)
+
+            if pt in ("xp", "xp_points", "xp_total"):
+                try:
+                    db.session.execute(
+                        _text("UPDATE player_levels SET total_xp = COALESCE(total_xp, 0) + :amt WHERE user_id = :user_id"),
+                        {"amt": int(amt), "user_id": user_id},
+                    )
+                    db.session.commit()
+                    file_result["db"] = "ok"
+                except Exception:
+                    db.session.rollback()
+                    file_result["db"] = "skipped"
+                return
+
+            balance_after = file_result.get("balance_after")
+            if balance_after is None:
+                file_result["db"] = "skipped"
+                return
+            balance_before = file_result.get("balance_before")
+            ref = file_result.get("reference")
+            try:
+                cols = sync._snapshot_columns(db.session)
+                if balance_before is None:
+                    balance_before = sync._latest_snapshot(db.session, user_id, pt, cols) or 0.0
+                if cols:
+                    sync._insert_snapshot(
+                        db.session,
+                        user_id=user_id,
+                        system_name=pt,
+                        value=float(balance_after),
+                        previous=float(balance_before),
+                        delta=float(amt),
+                        now=datetime.now().isoformat(),
+                        path=f"add_points:{source}",
+                        cols=cols,
+                        source=(source or "add_points")[:100],
+                        sync_tag="add_points",
+                    )
+                try:
+                    db.session.execute(
+                        _text(
+                            """
+                            INSERT INTO point_transactions
+                            (user_id, system_name, transaction_type, amount, balance_before, balance_after,
+                             source, reference_id, metadata, created_at)
+                            VALUES (:user_id, :system_name, :txn_type, :amount, :before, :after,
+                                    :source, :ref, :metadata, CURRENT_TIMESTAMP)
+                            """
+                        ),
+                        {
+                            "user_id": user_id,
+                            "system_name": pt[:100],
+                            "txn_type": "credit" if amt > 0 else "debit",
+                            "amount": amt,
+                            "before": float(balance_before),
+                            "after": float(balance_after),
+                            "source": (source or "")[:100],
+                            "ref": (ref or None),
+                            "metadata": json.dumps(metadata or {}, default=str),
+                        },
+                    )
+                except Exception:
+                    # point_transactions may not exist on a fresh database.
+                    pass
+                db.session.commit()
+                file_result["db"] = "ok"
+                try:
+                    from backend.services.platform_events_service import emit_platform_event
+                    emit_platform_event(
+                        "points.credit" if amt > 0 else "points.debit",
+                        user_id=user_id,
+                        source=source or "unified_points",
+                        reference_id=ref or None,
+                        payload={"point_type": pt, "amount": amt, "balance_after": balance_after},
+                    )
+                except Exception:
+                    pass
+            except Exception:
+                db.session.rollback()
+                file_result["db"] = "skipped"
 
     @staticmethod
     def _float_max(a: Any, b: Any) -> float:
@@ -450,31 +565,31 @@ class UnifiedPointsDatabase:
                     level = int(pl[0]) if pl and pl[0] is not None else 1
                     xp_total = int(pl[1]) if pl and pl[1] is not None else 0
                 except Exception:
-                    pl2 = db.session.execute(
-                        text(
-                            """
-                            SELECT point_value
-                            FROM system_point_snapshots
-                            WHERE user_id = :user_id AND system_name = 'xp_total'
-                            ORDER BY id DESC
-                            LIMIT 1
-                            """
-                        ),
-                        {"user_id": user_id},
-                    ).fetchone()
-                    xp_total = int(pl2[0]) if pl2 and pl2[0] is not None else 0
+                    from backend.services import points_ledger_sync_service as _sync
+
+                    latest_xp = _sync._latest_snapshot(db.session, user_id, "xp_total")
+                    xp_total = int(latest_xp) if latest_xp is not None else 0
                     level = max(1, int(xp_total // 1000) + 1)
 
+                from backend.services import points_ledger_sync_service as sync
+
+                cols = sync._snapshot_columns(db.session)
+                if "point_value" in cols and "system_name" in cols:
+                    name_col, value_col = "system_name", "point_value"
+                elif "total" in cols and "point_type" in cols:
+                    name_col, value_col = "point_type", "total"
+                else:
+                    return None
                 rows = db.session.execute(
                     text(
-                        """
-                        SELECT s.system_name, s.point_value
+                        f"""
+                        SELECT s.{name_col}, s.{value_col}
                         FROM system_point_snapshots s
                         JOIN (
-                            SELECT system_name, MAX(id) AS max_id
+                            SELECT {name_col} AS n, MAX(id) AS max_id
                             FROM system_point_snapshots
                             WHERE user_id = :user_id
-                            GROUP BY system_name
+                            GROUP BY {name_col}
                         ) t ON s.id = t.max_id
                         WHERE s.user_id = :user_id
                         """
@@ -536,30 +651,60 @@ class UnifiedPointsDatabase:
             _logger.debug("unified_points DB read failed for %s: %s", user_id, e)
             return None
 
-    def _merge_points_payloads(self, file_pts: Dict[str, Any], db_pts: Dict[str, Any]) -> Dict[str, Any]:
-        """Merge file and DB snapshots using max() so totals never look lower than either source."""
+    def _merge_points_payloads(self, file_pts: Dict[str, Any], db_pts: Dict[str, Any], file_keys: Optional[set] = None) -> Dict[str, Any]:
+        """Merge file and SQL payloads. The file store is canonical.
+
+        - Keys present in the user's file (``file_keys``) always take the file value, so a spend that
+          lowered a balance is not hidden by an older, higher SQL snapshot.
+        - Keys the file does not have fall back to SQL.
+        - ``xp_total`` and ``level`` keep ``max()``: SQL also receives XP from other writers.
+        - When ``file_keys`` is None (legacy callers) money types take the file value and the rest keep ``max()``.
+        """
         numeric_keys = (
             "xp_total", "activity_points", "quest_points", "stats_points_total", "stats_points_available",
             "trophy_points", "coins", "credits", "battle_points", "social_points", "knowledge_points",
             "dna_manipulation_points", "dna_cloning_points", "communication_psychology_points",
-            "compendium_points", "generation_points", "game_points", "mn2_balance", "mn2_staked", "crypto_points",
+            "compendium_points", "generation_points", "game_points", "mn2_balance", "mn2_staked",
         )
         int_keys = ("achievements_earned", "milestones_reached", "trophies_collected")
-        out = {}
-        for k in numeric_keys:
-            out[k] = self._float_max(file_pts.get(k), db_pts.get(k))
+
+        def pick(k: str, as_int: bool = False):
+            fv, dv = file_pts.get(k), db_pts.get(k)
+            if k == "xp_total":
+                return self._int_max(fv, dv) if as_int else self._float_max(fv, dv)
+            if file_keys is not None:
+                chosen = fv if k in file_keys else dv
+            elif k in _MONEY_POINT_TYPES:
+                chosen = fv
+            else:
+                return self._int_max(fv, dv) if as_int else self._float_max(fv, dv)
+            if as_int:
+                return self._int_max(chosen, 0)
+            return self._float_max(chosen, 0)
+
+        out = {k: pick(k) for k in numeric_keys}
         for k in int_keys:
-            out[k] = self._int_max(file_pts.get(k), db_pts.get(k))
+            out[k] = pick(k, as_int=True)
         out["level"] = max(int(file_pts.get("level", 1) or 1), int(db_pts.get("level", 1) or 1))
         out["accuracy_grade"] = file_pts.get("accuracy_grade") or db_pts.get("accuracy_grade") or "A+"
 
         fs = file_pts.get("systems") if isinstance(file_pts.get("systems"), dict) else {}
         ds = db_pts.get("systems") if isinstance(db_pts.get("systems"), dict) else {}
-        keys = set(fs.keys()) | set(ds.keys())
         merged_sys = {}
-        for k in keys:
-            merged_sys[k] = self._float_max(fs.get(k), ds.get(k))
+        for k in set(fs) | set(ds):
+            if k == "xp_total":
+                merged_sys[k] = self._float_max(fs.get(k), ds.get(k))
+            elif file_keys is not None:
+                merged_sys[k] = self._float_max(fs.get(k) if k in file_keys else ds.get(k), 0)
+            elif k in _MONEY_POINT_TYPES:
+                merged_sys[k] = self._float_max(fs.get(k), 0)
+            else:
+                merged_sys[k] = self._float_max(fs.get(k), ds.get(k))
         out["systems"] = merged_sys
+        out["crypto_points"] = max(
+            float(merged_sys.get("crypto_points", 0) or 0),
+            float(out.get("mn2_balance", 0) or 0),
+        )
         return out
 
     def get_all_points_fast(self, user_id: str = "default_user") -> Dict:
@@ -575,7 +720,9 @@ class UnifiedPointsDatabase:
         file_pts = self._points_payload_from_file(user_id)
         db_pts = self._points_payload_from_db(user_id)
         if db_pts:
-            points = self._merge_points_payloads(file_pts, db_pts)
+            raw_systems = self._load_file_store(user_id).get("systems")
+            file_keys = set(raw_systems) if isinstance(raw_systems, dict) else set()
+            points = self._merge_points_payloads(file_pts, db_pts, file_keys=file_keys)
         else:
             points = dict(file_pts)
         gt_boost = self.get_game_time_and_boosters(user_id)
