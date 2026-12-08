@@ -6,6 +6,16 @@ from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_real_money_password_gate(monkeypatch):
+    """These route tests cover game flow, not the password gate (see test_casino_security_fail_closed)."""
+    import backend.services.account_security_service as sec
+
+    monkeypatch.setattr(sec, "check_real_money_action", lambda *a, **k: None)
+
 
 def _app(tmp_path, monkeypatch):
     from flask import Flask

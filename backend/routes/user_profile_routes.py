@@ -3,6 +3,7 @@ User Profile Routes
 API endpoints for user profiles, onboarding, and agent skills
 """
 import logging
+import time
 
 from flask import Blueprint, jsonify, request, session
 
@@ -28,6 +29,26 @@ from backend.services.user_profile import user_profile
 from backend.services.user_location_service import user_location_service
 
 user_profile_bp = Blueprint('user_profile', __name__)
+
+_LEADERBOARD_CACHE = {"ts": 0.0, "rows": []}
+_LEADERBOARD_TTL_SEC = 60.0
+
+
+def _leaderboard_snippet_cached():
+    now = time.time()
+    if now - float(_LEADERBOARD_CACHE.get("ts") or 0) < _LEADERBOARD_TTL_SEC:
+        return list(_LEADERBOARD_CACHE.get("rows") or [])
+    from backend.services.unified_points_database import unified_points_db
+
+    all_u = unified_points_db.get_all_users_points()
+    ranked = sorted(
+        ((uid, int(d.get("xp_total", 0) or 0)) for uid, d in all_u.items()),
+        key=lambda x: -x[1],
+    )[:10]
+    rows = [{"user_id": u, "xp_total": x} for u, x in ranked]
+    _LEADERBOARD_CACHE["ts"] = now
+    _LEADERBOARD_CACHE["rows"] = rows
+    return list(rows)
 
 
 def _rejected_user_response(user_id):
@@ -108,6 +129,35 @@ def create_user():
                 except Exception:
                     pass
                 try:
+                    from backend.services.identity_referral_service import (
+                        record_identity_link,
+                        record_referral,
+                    )
+                    from backend.services.platform_events_service import emit_platform_event
+                    fp = data.get('device_fingerprint')
+                    if fp:
+                        record_identity_link(uid, 'device_fingerprint', str(fp), metadata={
+                            'ip_address': request.remote_addr,
+                            'user_agent': request.headers.get('User-Agent', '')[:200],
+                        })
+                    record_referral(
+                        uid,
+                        referrer_user_id=data.get('referrer_user_id') or data.get('referred_by'),
+                        referral_code=data.get('referral_code') or data.get('ref'),
+                        referral_source=data.get('referral_source', 'direct'),
+                        referral_url=data.get('referral_url', ''),
+                        landing_page=data.get('landing_page', ''),
+                        campaign=data.get('campaign') or data.get('utm_campaign'),
+                    )
+                    emit_platform_event(
+                        'user.created',
+                        user_id=uid,
+                        source='user_profile_routes',
+                        payload={'referral_source': data.get('referral_source', 'direct')},
+                    )
+                except Exception:
+                    pass
+                try:
                     from backend.services.mn2_onchain_wallet import ensure_user_address
                     result["mn2_deposit_address"] = ensure_user_address(uid)
                 except Exception:
@@ -140,7 +190,7 @@ def login_user():
         )
         from backend.services.password_protection_service import verify_password
 
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         user_id = (data.get('user_id') or '').strip()
         auto_create = bool(data.get('auto_create', False))
         password = (data.get('password') or '').strip()
@@ -203,6 +253,24 @@ def login_user():
                 device_fingerprint=data.get('device_fingerprint'),
             )
             ensure_user_profile(user_id, username=uname or user_id, preferences=data.get('preferences'))
+        except Exception:
+            pass
+
+        try:
+            from backend.services.identity_referral_service import record_identity_link
+            from backend.services.platform_events_service import emit_platform_event
+            fp = data.get('device_fingerprint')
+            if fp:
+                record_identity_link(user_id, 'device_fingerprint', str(fp), metadata={
+                    'ip_address': ip,
+                    'event': 'login',
+                })
+            emit_platform_event(
+                'user.login',
+                user_id=user_id,
+                source='user_profile_routes',
+                payload={'created': bool(created or db_result.get('created'))},
+            )
         except Exception:
             pass
 
@@ -355,11 +423,21 @@ def get_profile_display(user_id):
 @user_profile_bp.route('/api/user/profile/<user_id>/aggregated', methods=['GET'])
 def get_profile_aggregated(user_id):
     """Single-call profile: display + activity + agents + achievements + trophies. One request, one loading state."""
+    want_timing = str(request.args.get('debug_timing') or '').strip().lower() in ('1', 'true', 'yes')
+    timings = []
+    t0_all = time.perf_counter()
+
+    def _mark(label, started):
+        if want_timing:
+            timings.append(f"{label}={int((time.perf_counter() - started) * 1000)}ms")
+
     rejected = _gate_existing_user(user_id)
     if rejected:
         return rejected
     try:
+        t = time.perf_counter()
         result = user_profile.get_profile_display(user_id)
+        _mark('display', t)
         if not result.get('success'):
             if result.get('error') == 'User not found':
                 try:
@@ -381,81 +459,106 @@ def get_profile_aggregated(user_id):
 
         # Add activity feed
         try:
+            t = time.perf_counter()
             from backend.services.agent_db_service import agent_db_service
             activities = agent_db_service.get_activity_feed(user_id, limit=20)
             result['activity_feed'] = {'success': True, 'activities': activities}
+            _mark('activity', t)
         except Exception:
             result['activity_feed'] = {'success': False, 'activities': []}
 
         # Add my agents
         try:
+            t = time.perf_counter()
             from backend.services.agent_db_service import agent_db_service
             agents = agent_db_service.get_user_agents(user_id)
             result['my_agents'] = {'success': True, 'agents': agents}
+            _mark('agents', t)
         except Exception:
             result['my_agents'] = {'success': False, 'agents': []}
 
         # Add achievements (profile service placeholder or user_engagement)
         try:
+            t = time.perf_counter()
             result['achievements'] = user_profile.get_profile_achievements(user_id)
+            _mark('achievements', t)
         except Exception:
             result['achievements'] = {'success': True, 'achievements': []}
 
         # Add trophies (list + definitions)
         try:
+            t = time.perf_counter()
             from backend.services.trophies_db_service import get_trophy_definitions, get_user_trophies
             definitions_list = get_trophy_definitions()
             trophies = get_user_trophies(user_id)
             definitions = {d['id']: d for d in definitions_list} if definitions_list else {}
             result['trophies_list'] = {'success': True, 'trophies': trophies, 'definitions': definitions}
+            _mark('trophies', t)
         except Exception:
             result['trophies_list'] = {'success': False, 'trophies': [], 'definitions': {}}
 
         # Add geo_ref (optional, avoid heavy imports)
         try:
+            t = time.perf_counter()
             from backend.routes.hunters_game import _get_geo_ref
             result['geo_ref'] = _get_geo_ref(user_id)
+            _mark('geo', t)
         except Exception:
             result['geo_ref'] = None
 
-        # Unified points (file + DB merged) + leaderboard strip (same store)
+        # Unified points — reuse display payload when present (avoid a second DB merge).
         try:
-            from backend.services.unified_points_database import unified_points_db
-            result['unified_points'] = unified_points_db.get_all_points(user_id)
-            all_u = unified_points_db.get_all_users_points()
-            ranked = sorted(
-                ((uid, int(d.get('xp_total', 0) or 0)) for uid, d in all_u.items()),
-                key=lambda x: -x[1],
-            )[:10]
-            result['leaderboard_snippet'] = [{'user_id': u, 'xp_total': x} for u, x in ranked]
+            t = time.perf_counter()
+            pts = result.get('points') if isinstance(result.get('points'), dict) else None
+            if pts:
+                result['unified_points'] = {'success': True, 'user_id': user_id, 'points': pts}
+            else:
+                from backend.services.unified_points_database import unified_points_db
+                result['unified_points'] = unified_points_db.get_all_points_fast(user_id)
+            try:
+                from backend.services.unified_points_profile import get_profile_points_panel
+                result['points_panel'] = get_profile_points_panel(user_id)
+            except Exception:
+                result['points_panel'] = {'success': False, 'core': [], 'useful': []}
+            result['leaderboard_snippet'] = _leaderboard_snippet_cached()
+            _mark('points_lb', t)
         except Exception:
             result['unified_points'] = {'success': False, 'points': {}}
             result['leaderboard_snippet'] = []
 
         # Lab logbook: research progress, project cooldowns, and latest lab events for Profile.
         try:
+            t = time.perf_counter()
             from backend.routes.lab_routes import lab_profile_logbook
             result['lab_logbook'] = lab_profile_logbook(user_id)
+            _mark('lab', t)
         except Exception:
             result['lab_logbook'] = {'success': False, 'summary': {}, 'events': [], 'projects': []}
 
         # Password protection status for profile setup checklist and account tab.
         try:
+            t = time.perf_counter()
             from backend.services.password_protection_service import get_password_status
             result['password_status'] = {'success': True, **get_password_status(user_id)}
+            _mark('password', t)
         except Exception:
             result['password_status'] = {'success': False, 'has_password': False, 'can_unlock': False}
 
         # Shop: purchases + inventory for profile tab (same APIs as /api/shop/*)
         try:
+            t = time.perf_counter()
             from backend.services.shop_db_service import get_purchases, get_inventory
             result['shop_summary'] = {
                 'purchases': get_purchases(user_id, limit=20),
                 'inventory': get_inventory(user_id),
             }
+            _mark('shop', t)
         except Exception:
             result['shop_summary'] = {'purchases': [], 'inventory': []}
 
+        if want_timing:
+            timings.append(f"total={int((time.perf_counter() - t0_all) * 1000)}ms")
+            result['_timing'] = timings
         return jsonify(result), 200
     except Exception as e:
         logger.exception("aggregated profile failed user_id=%s", user_id)
