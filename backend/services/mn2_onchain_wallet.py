@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _log = logging.getLogger(__name__)
@@ -27,6 +29,9 @@ _MISSING_MARKERS = (
 )
 _SUPPORT_CACHE: Optional[Dict[str, Any]] = None
 _DUST_MN2 = 0.00001
+_UNSPENT_CACHE_LOCK = threading.Lock()
+_UNSPENT_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_UNSPENT_CACHE_TTL_SEC = 8.0
 
 
 def _base_dir() -> str:
@@ -209,16 +214,45 @@ def _select_coins(utxos: List[Dict[str, Any]], need: float) -> Tuple[List[Dict[s
     return chosen, round(total, 8)
 
 
-def _list_unspent(minconf: int = 1) -> List[Dict[str, Any]]:
+def _list_unspent(
+    minconf: int = 1,
+    addresses: Optional[Iterable[str]] = None,
+    *,
+    use_cache: bool = True,
+) -> List[Dict[str, Any]]:
+    """Fetch UTXOs. When addresses are known, ask the daemon to filter server-side."""
     from backend.services.mn2_rpc_client import _call
 
-    result = _call("listunspent", [int(minconf), 9999999], timeout_sec=2.0)
+    addr_list = [str(a).strip() for a in (addresses or []) if str(a).strip()]
+    cache_key = f"{int(minconf)}|{','.join(sorted(addr_list)) if addr_list else '*'}"
+    now = time.monotonic()
+    if use_cache:
+        with _UNSPENT_CACHE_LOCK:
+            hit = _UNSPENT_CACHE.get(cache_key)
+            if hit and (now - hit[0]) < _UNSPENT_CACHE_TTL_SEC:
+                return [dict(row) for row in hit[1]]
+
+    params: List[Any] = [int(minconf), 9999999]
+    if addr_list:
+        params.append(addr_list)
+    result = _call("listunspent", params, timeout_sec=2.0)
+    if result.get("error") and addr_list:
+        # Older builds may reject the addresses arg — fall back to full scan.
+        result = _call("listunspent", [int(minconf), 9999999], timeout_sec=2.0)
     if result.get("error"):
         raise RuntimeError(str(result.get("error")))
     rows = result.get("result")
     if not isinstance(rows, list):
-        return []
-    return [row for row in rows if isinstance(row, dict)]
+        rows = []
+    out = [row for row in rows if isinstance(row, dict)]
+    if use_cache:
+        with _UNSPENT_CACHE_LOCK:
+            _UNSPENT_CACHE[cache_key] = (now, out)
+            if len(_UNSPENT_CACHE) > 64:
+                oldest = sorted(_UNSPENT_CACHE.items(), key=lambda kv: kv[1][0])[:16]
+                for key, _ in oldest:
+                    _UNSPENT_CACHE.pop(key, None)
+    return [dict(row) for row in out]
 
 
 def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
@@ -233,7 +267,7 @@ def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
             "error": "no_deposit_address",
         }
     try:
-        unspent = _list_unspent(0)
+        unspent = _list_unspent(0, addresses)
     except Exception as exc:
         return {
             "available": False,
@@ -264,8 +298,14 @@ def chain_balance_for_user(user_id: str) -> Dict[str, Any]:
     }
 
 
-def reconcile_user(user_id: str, ledger_balance: float) -> Dict[str, Any]:
-    chain = chain_balance_for_user(user_id)
+def reconcile_user(
+    user_id: str,
+    ledger_balance: float,
+    chain: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Compare ledger MN2 to on-chain UTXOs. Pass `chain` to avoid a second RPC."""
+    if chain is None:
+        chain = chain_balance_for_user(user_id)
     if not chain.get("available"):
         return {"ok": False, "ledger_mn2": ledger_balance, "onchain": chain}
     confirmed = float(chain.get("confirmed_mn2") or 0)
