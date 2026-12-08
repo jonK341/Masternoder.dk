@@ -18,6 +18,67 @@ def _uid(from_body: bool = False) -> str:
     return resolve_user_id(from_body=from_body, from_query=True)
 
 
+def _money_out_guard():
+    """Identity + password gate for endpoints that move real funds off the platform.
+
+    The user must come from the signed-in session (a body/query user_id is not
+    enough), a conflicting body user_id is rejected, and check_real_money_action
+    must pass. Returns (user_id, None) or (None, (response, status)).
+    """
+    from backend.services.account_resolution_service import resolve_user_id_with_source
+
+    data = request.get_json(silent=True) or {}
+    uid, source = resolve_user_id_with_source(from_body=False, from_query=False)
+    if source != "session" or not uid or uid.strip().lower() == "default_user":
+        return None, (jsonify({
+            "success": False,
+            "error": "Sign in to withdraw.",
+            "code": "SESSION_REQUIRED",
+        }), 401)
+    claimed = str(data.get("user_id") or request.args.get("user_id") or "").strip()
+    if claimed and claimed != uid:
+        return None, (jsonify({
+            "success": False,
+            "error": "user_id does not match the signed-in account.",
+            "code": "USER_MISMATCH",
+        }), 403)
+    try:
+        from backend.services.account_security_service import check_real_money_action
+
+        token = (data.get("verification_token") or data.get("security_token") or "").strip() or None
+        sec_err = check_real_money_action(uid, verification_token=token)
+    except Exception:
+        sec_err = "Security verification unavailable; withdraw not processed."
+    if sec_err:
+        return None, (jsonify({
+            "success": False,
+            "error": sec_err,
+            "code": "PASSWORD_VERIFICATION_REQUIRED",
+            "requires_verification": True,
+        }), 403)
+    return uid, None
+
+
+def _ops_ok() -> bool:
+    """Ops secret for global ticks. Fail closed in production when no secret is set."""
+    import hmac
+
+    secret = ""
+    for name in ("EXCHANGE_OPS_SECRET", "MN2_OPS_SECRET", "MN2_SCAN_SECRET"):
+        secret = (os.environ.get(name) or "").strip()
+        if secret:
+            break
+    if not secret:
+        prod = (os.environ.get("FLASK_ENV") == "production") or (
+            str(os.environ.get("PRODUCTION", "")).strip().lower() in ("1", "true", "yes")
+        )
+        return not prod
+    for c in (request.headers.get("X-Ops-Token"), request.headers.get("X-Ops-Secret"), request.args.get("token")):
+        if c and hmac.compare_digest(str(c).strip().encode(), secret.encode()):
+            return True
+    return False
+
+
 def _base_url() -> str:
     base = (os.environ.get("BASE_URL") or "").strip().rstrip("/")
     if base.endswith("/vidgenerator"):
@@ -64,6 +125,127 @@ def exchange_ticker(symbol):
 @crypto_exchange_bp.route("/api/exchange/wallet", methods=["GET"])
 def exchange_wallet():
     return jsonify(ex.get_wallet(_uid()))
+
+
+@crypto_exchange_bp.route("/api/exchange/wallets/ensure", methods=["POST"])
+def exchange_wallets_ensure():
+    """Ensure the caller (and optionally agents) have slots for every tradeable coin."""
+    data = request.get_json(silent=True) or {}
+    uid = _uid(from_body=True)
+    wallet = ex.get_wallet(uid) if uid else {"success": False, "error": "user_id required"}
+    agents = None
+    if data.get("agents") or data.get("include_agents"):
+        agents = ex.ensure_agent_wallets()
+    return jsonify({"success": bool(wallet.get("success")), "wallet": wallet, "agents": agents})
+
+
+@crypto_exchange_bp.route("/api/exchange/stable-markets", methods=["GET"])
+def exchange_stable_markets():
+    from backend.services.exchange_stable_markets_service import stable_markets_status
+    return jsonify(stable_markets_status())
+
+
+@crypto_exchange_bp.route("/api/exchange/stable-markets/sync", methods=["POST"])
+def exchange_stable_markets_sync():
+    from backend.services.exchange_stable_markets_service import sync_sales_pool_stables_from_venue
+    data = request.get_json(silent=True) or {}
+    return jsonify(sync_sales_pool_stables_from_venue(dry_run=bool(data.get("dry_run"))))
+
+
+@crypto_exchange_bp.route("/api/exchange/withdraw/stable", methods=["POST"])
+def exchange_withdraw_stable():
+    from backend.services.exchange_stable_markets_service import withdraw_user_stable
+    uid, err = _money_out_guard()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    result = withdraw_user_stable(
+        uid,
+        data.get("asset") or data.get("symbol") or "",
+        float(data.get("amount") or 0),
+        (data.get("address") or "").strip(),
+        data.get("network"),
+    )
+    code = 200 if result.get("success") else 400
+    return jsonify(result), code
+
+
+@crypto_exchange_bp.route("/api/exchange/multi-wallet", methods=["GET"])
+def exchange_multi_wallet():
+    from backend.services.exchange_multi_wallet_service import multi_wallet_overview
+    return jsonify(multi_wallet_overview(_uid()))
+
+
+@crypto_exchange_bp.route("/api/exchange/deposit", methods=["GET"])
+def exchange_deposit_info():
+    from backend.services.exchange_multi_wallet_service import get_deposit_instructions
+    amount = request.args.get("amount")
+    return jsonify(get_deposit_instructions(
+        _uid(),
+        (request.args.get("asset") or request.args.get("symbol") or "").strip(),
+        amount=float(amount) if amount not in (None, "") else None,
+        network=request.args.get("network"),
+    ))
+
+
+@crypto_exchange_bp.route("/api/exchange/deposit/intent", methods=["POST"])
+def exchange_deposit_intent():
+    from backend.services.exchange_multi_wallet_service import create_deposit_intent
+    data = request.get_json(silent=True) or {}
+    result = create_deposit_intent(
+        _uid(from_body=True),
+        data.get("asset") or data.get("symbol") or "",
+        float(data.get("amount") or 0),
+        network=data.get("network"),
+    )
+    return jsonify(result), (200 if result.get("success") else 400)
+
+
+@crypto_exchange_bp.route("/api/exchange/deposit/confirm", methods=["POST"])
+def exchange_deposit_confirm():
+    from backend.services.exchange_multi_wallet_service import confirm_deposit_txid
+    data = request.get_json(silent=True) or {}
+    amount = data.get("amount")
+    result = confirm_deposit_txid(
+        _uid(from_body=True),
+        data.get("asset") or data.get("symbol") or "",
+        (data.get("txid") or "").strip(),
+        amount=float(amount) if amount not in (None, "") else None,
+        intent_id=data.get("intent_id"),
+    )
+    return jsonify(result), (200 if result.get("success") else 400)
+
+
+@crypto_exchange_bp.route("/api/exchange/withdraw", methods=["POST"])
+def exchange_withdraw_any():
+    from backend.services.exchange_multi_wallet_service import withdraw_user_asset
+    uid, err = _money_out_guard()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    result = withdraw_user_asset(
+        uid,
+        data.get("asset") or data.get("symbol") or "",
+        float(data.get("amount") or 0),
+        (data.get("address") or "").strip(),
+        data.get("network"),
+    )
+    return jsonify(result), (200 if result.get("success") else 400)
+
+
+@crypto_exchange_bp.route("/api/exchange/multi-wallet/daemon", methods=["GET"])
+def exchange_multi_wallet_daemon_status():
+    from backend.services.exchange_multi_wallet_service import daemon_status
+    return jsonify(daemon_status())
+
+
+@crypto_exchange_bp.route("/api/exchange/multi-wallet/tick", methods=["POST"])
+def exchange_multi_wallet_tick():
+    from backend.services.exchange_multi_wallet_service import run_multi_wallet_tick
+    if not _ops_ok():
+        return jsonify({"success": False, "error": "ops_secret_required"}), 403
+    data = request.get_json(silent=True) or {}
+    return jsonify(run_multi_wallet_tick(force=bool(data.get("force"))))
 
 
 @crypto_exchange_bp.route("/api/exchange/quote", methods=["POST"])
