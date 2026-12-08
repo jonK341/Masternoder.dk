@@ -473,6 +473,38 @@ def lab_public_summary(user_id: str) -> dict:
     return base
 
 
+_HUNTERS_PROFILES_READY = False
+
+
+def _ensure_hunters_profiles_table() -> bool:
+    """Create hunters_profiles if missing (prod DB drift)."""
+    global _HUNTERS_PROFILES_READY
+    if _HUNTERS_PROFILES_READY:
+        return True
+    if not db:
+        return False
+    try:
+        db.session.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS hunters_profiles ("
+                "user_id VARCHAR(128) PRIMARY KEY, "
+                "profile_data TEXT, "
+                "agent_tech_enabled INTEGER DEFAULT 1, "
+                "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+                ")"
+            )
+        )
+        db.session.commit()
+        _HUNTERS_PROFILES_READY = True
+        return True
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return False
+
+
 def _hp_read(user_id: str) -> dict:
     """hunters_profiles row → profile dict (empty if no row)."""
     out = {"db": False, "row": False, "profile": {}}
@@ -482,6 +514,7 @@ def _hp_read(user_id: str) -> dict:
         from flask import has_app_context, has_request_context
         if not has_app_context() or not has_request_context():
             return out
+        _ensure_hunters_profiles_table()
         out["db"] = True
         row = db.session.execute(
             text("SELECT profile_data FROM hunters_profiles WHERE user_id = :uid LIMIT 1"),
@@ -504,6 +537,7 @@ def _hp_write(user_id: str, profile: dict) -> bool:
         from flask import has_app_context, has_request_context
         if not has_app_context() or not has_request_context():
             return False
+        _ensure_hunters_profiles_table()
         row = db.session.execute(
             text("SELECT 1 FROM hunters_profiles WHERE user_id = :uid LIMIT 1"),
             {"uid": user_id},
@@ -702,13 +736,9 @@ def lab_chapter2_get():
         from flask import has_app_context, has_request_context
         if not has_app_context() or not has_request_context():
             return jsonify({"success": True, "user_id": user_id, "researched_ids": [], "storage": "none"}), 200
-        row = db.session.execute(
-            text("SELECT profile_data FROM hunters_profiles WHERE user_id = :uid LIMIT 1"),
-            {"uid": user_id},
-        ).fetchone()
-        if not row or row[0] is None:
-            return jsonify({"success": True, "user_id": user_id, "researched_ids": [], "storage": "db"}), 200
-        data = _loads_profile(row[0])
+        _ensure_hunters_profiles_table()
+        hp = _hp_read(user_id)
+        data = hp.get("profile") if isinstance(hp.get("profile"), dict) else {}
         raw_ids = data.get("lab_chapter2_research")
         if isinstance(raw_ids, list):
             _ensure_catalog_ids()
@@ -723,10 +753,10 @@ def lab_chapter2_get():
             "research_count": len(ids),
             "research_total": len(LAB_CATALOG_IDS) if LAB_CATALOG_IDS else CHAPTER2_TOTAL,
             "bonuses_claimed": summ.get("bonuses_claimed", 0),
-            "storage": "db",
+            "storage": "db" if hp.get("db") else "none",
         }), 200
     except Exception as e:
-        return jsonify({"success": False, "user_id": user_id, "researched_ids": [], "error": str(e)}), 200
+        return jsonify({"success": True, "user_id": user_id, "researched_ids": [], "storage": "none", "error": str(e)}), 200
 
 
 @lab_bp.route("/api/lab/chapter2-research", methods=["POST"])

@@ -48,6 +48,46 @@ _SCHEMA_MIGRATION_COLUMNS = (
 SCHEMA_MIGRATIONS_HEALTH_COLUMNS = ("script_name", "status", "applied_at")
 
 
+_SQLITE_PERF_DONE = False
+
+
+def ensure_sqlite_hot_path_tuning(engine: Optional[Engine] = None) -> bool:
+    """WAL + busy timeout + hot indexes for profile/points reads (once per worker)."""
+    global _SQLITE_PERF_DONE
+    if _SQLITE_PERF_DONE:
+        return True
+    try:
+        if engine is None:
+            from src.db.models import db
+            engine = db.engine
+        if engine.dialect.name != "sqlite":
+            _SQLITE_PERF_DONE = True
+            return True
+        with engine.begin() as conn:
+            conn.execute(text("PRAGMA journal_mode=WAL"))
+            conn.execute(text("PRAGMA synchronous=NORMAL"))
+            conn.execute(text("PRAGMA busy_timeout=5000"))
+            # Hot-path indexes (IF NOT EXISTS is a no-op when already present)
+            for stmt in (
+                "CREATE INDEX IF NOT EXISTS idx_sps_user_system_id ON system_point_snapshots (user_id, system_name, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_player_levels_user ON player_levels (user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_user_profiles_user ON user_profiles (user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_user_accounts_user ON user_accounts (user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_agent_activity_user_id ON agent_activity (user_id, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_agent_progress_user ON agent_progress (user_id)",
+            ):
+                try:
+                    conn.execute(text(stmt))
+                except Exception:
+                    # Table may not exist yet on a fresh DB — skip that index.
+                    pass
+        _SQLITE_PERF_DONE = True
+        return True
+    except Exception:
+        logger.exception("sqlite hot-path tuning failed")
+        return False
+
+
 def ensure_point_ledger_schema(engine: Optional[Engine] = None) -> bool:
     """Create or repair the ledger once per database, even when several workers boot."""
     try:
@@ -60,12 +100,27 @@ def ensure_point_ledger_schema(engine: Optional[Engine] = None) -> bool:
             _acquire_lock(handle)
             try:
                 if _migration_recorded(engine):
+                    # Still apply platform enhancements (shop/wallets/events) on every boot path.
+                    try:
+                        from backend.services.platform_db_enhancements import (
+                            apply_platform_db_enhancements,
+                        )
+                        apply_platform_db_enhancements(engine, run_deferred_jobs=True)
+                    except Exception:
+                        logger.exception("platform db enhancements after ledger skip failed")
                     return True
                 _create_tables(engine)
                 _add_missing_columns(engine, "point_transactions", _POINT_TRANSACTION_COLUMNS)
                 _add_missing_columns(engine, "schema_migrations", _SCHEMA_MIGRATION_COLUMNS)
                 _ensure_indexes(engine)
                 _record_migration(engine)
+                try:
+                    from backend.services.platform_db_enhancements import (
+                        apply_platform_db_enhancements,
+                    )
+                    apply_platform_db_enhancements(engine, run_deferred_jobs=True)
+                except Exception:
+                    logger.exception("platform db enhancements failed")
                 return True
             finally:
                 _release_lock(handle)
