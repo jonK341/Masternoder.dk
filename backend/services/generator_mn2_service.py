@@ -275,12 +275,27 @@ def charge_if_requested(
     }
     _save_charges(charges)
     config["mn2_charge"] = {"tier": tier, "price_mn2": price, "doc_id": doc_id}
+    limb_place: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_place_job
+
+        limb_place = notify_place_job(
+            buyer_id=str(user_id),
+            agent_id="content_generator_agent",
+            amount_mn2=float(price),
+            title=f"generator:{tier}:{doc_id}",
+            txid=f"ledger:gen_pay:{doc_id}",
+            description="generator MN2 charge",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_place = {"ok": False, "error": str(ex)}
     return {
         "success": True,
         "charged": True,
         "tier": tier,
         "price_mn2": price,
         "mn2_balance": debit.get("mn2_balance"),
+        "limb_place": limb_place,
     }
 
 
@@ -336,7 +351,21 @@ def award_finish_bonus(user_id: str, doc_id: str, config: Optional[Dict[str, Any
     charges[doc_id]["earn_amount"] = amount
     charges[doc_id]["earned_at"] = _iso()
     _save_charges(charges)
-    return {"success": True, "awarded": amount, "doc_id": doc_id}
+    limb_place: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_place_job
+
+        limb_place = notify_place_job(
+            buyer_id="platform_mn2",
+            agent_id=str(uid_or_err),
+            amount_mn2=float(amount),
+            title=f"generator_earn:{doc_id}",
+            txid=f"ledger:gen_earn:{doc_id}",
+            description="generator finish bonus",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_place = {"ok": False, "error": str(ex)}
+    return {"success": True, "awarded": amount, "doc_id": doc_id, "limb_place": limb_place}
 
 
 def get_last_earn_for_user(user_id: str) -> Optional[float]:
