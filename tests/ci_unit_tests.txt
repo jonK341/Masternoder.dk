@@ -59,6 +59,7 @@ tests/unit/test_mn2_order_payment.py
 tests/unit/test_mn2_p0_round2.py
 tests/unit/test_mn2_p0_transparency.py
 tests/unit/test_mn2_price_median.py
+tests/unit/test_mn2_rpc_warmup_guard.py
 tests/unit/test_mn2_spork.py
 tests/unit/test_mn2_spork_gates.py
 tests/unit/test_mn2_staking.py
