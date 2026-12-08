@@ -550,8 +550,21 @@
       var pill = q('host-health-pill');
       if (!pill || !h) return;
       var st = h.status || 'unknown';
-      pill.textContent = 'Health: ' + st;
+      var detail = h.detail ? (' — ' + h.detail) : '';
+      pill.textContent = 'Health: ' + st + detail;
       pill.className = 'host-status-pill ' + (st === 'healthy' ? 'ok' : st === 'disabled' ? '' : 'warn');
+      var staleEl = q('host-stale-warning');
+      if (staleEl && st && st !== 'healthy') {
+        staleEl.hidden = false;
+        staleEl.textContent = 'Fleet provisioning may be paused: ' + (h.detail || st) +
+          '. New rentals still accept payment; go-live waits for collateral + daemon sync.';
+      }
+    }).catch(function () {
+      var pill = q('host-health-pill');
+      if (pill) {
+        pill.textContent = 'Health: unreachable';
+        pill.className = 'host-status-pill warn';
+      }
     });
   }
 

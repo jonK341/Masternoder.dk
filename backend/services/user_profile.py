@@ -45,7 +45,7 @@ class UserProfile:
             if self.agent_skills:
                 try:
                     skills_data = self.agent_skills.get_user_skills(user_id)
-                except:
+                except Exception:
                     pass
             
             # Get skill stats
@@ -53,7 +53,7 @@ class UserProfile:
             if self.agent_skills:
                 try:
                     skill_stats = self.agent_skills.get_skill_stats(user_id)
-                except:
+                except Exception:
                     pass
             
             # Parse JSON fields
@@ -87,7 +87,8 @@ class UserProfile:
             try:
                 from backend.services.unified_points_database import unified_points_db
                 if unified_points_db:
-                    points_result = unified_points_db.get_all_points(user_id)
+                    # Profile display must stay file-fast — full DB merge stalls under SQLite locks.
+                    points_result = unified_points_db.get_all_points_fast(user_id)
                     if points_result and isinstance(points_result, dict):
                         points_data = points_result.get('points', points_result.get('all_points', {}))
                         # Add total points to stats

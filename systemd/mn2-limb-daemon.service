@@ -1,0 +1,31 @@
+[Unit]
+Description=MN2 Limb Daemon head (localhost control plane for vital mechanics)
+After=network-online.target masternoder2d.service
+Wants=network-online.target
+Requires=masternoder2d.service
+
+[Service]
+Type=simple
+# Runs unprivileged. Before enabling: chown -R www-data:www-data
+# /var/www/html/mn2_limb_daemon/{logs,data} and make sure www-data can read
+# the RPC credentials (same access the gunicorn app already has).
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/html
+EnvironmentFile=-/var/www/html/.env
+Environment=PYTHONPATH=/var/www/html
+Environment=MN2_LIMB_HEAD_URL=http://127.0.0.1:8765
+# The head refuses every API call except /api/health unless MN2_LIMB_OPS_SECRET
+# (in .env) or ops_secret in config.server.json is set.
+ExecStart=/var/www/html/.venv/bin/python -m mn2_limb_daemon --config /var/www/html/mn2_limb_daemon/config.server.json
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+StandardOutput=append:/var/www/html/mn2_limb_daemon/logs/head.out.log
+StandardError=append:/var/www/html/mn2_limb_daemon/logs/head.err.log
+
+[Install]
+WantedBy=multi-user.target
