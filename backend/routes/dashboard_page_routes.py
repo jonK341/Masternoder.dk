@@ -2,7 +2,7 @@
 Dashboard Page Routes
 Routes for serving the dashboard HTML page and profile page
 """
-from flask import Blueprint, redirect
+from flask import Blueprint, Response, redirect
 import os
 
 dashboard_page_bp = Blueprint('dashboard_page', __name__)
