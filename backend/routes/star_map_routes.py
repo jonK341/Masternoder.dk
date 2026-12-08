@@ -7,6 +7,8 @@ import os
 import json
 from flask import Blueprint, jsonify, request
 
+from backend.services import starmap25_package_service as sm25_packages
+
 star_map_bp = Blueprint("star_map", __name__)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -1088,6 +1090,97 @@ def get_star_map_25_planet_intel():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@star_map_bp.route("/api/star-map/25/packages", methods=["GET"])
+def list_star_map_25_packages():
+    """Index of system package atlas encode status (encoded vs stub)."""
+    try:
+        sm25_packages.ensure_seed_packages()
+        return jsonify(sm25_packages.list_package_index()), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@star_map_bp.route("/api/star-map/25/package/<point_id>", methods=["GET"])
+def get_star_map_25_package(point_id):
+    """Deep-dive system package or stub for one canonical system."""
+    user_id = request.args.get("user_id") or "default_user"
+    specials = {
+        "investigate_gated_archive": str(request.args.get("investigate_gated") or "").lower() in ("1", "true", "yes"),
+        "education_first_reality": str(request.args.get("education_first") or "").lower() in ("1", "true", "yes"),
+    }
+    try:
+        sm25_packages.ensure_seed_packages()
+        payload = sm25_packages.get_atlas_payload(point_id, user_id=user_id, specials=specials)
+        if not payload.get("success"):
+            return jsonify(payload), int(payload.get("status_code") or 400)
+        return jsonify(payload), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@star_map_bp.route("/api/star-map/25/package/encode", methods=["POST"])
+def encode_star_map_25_package():
+    """Encode one system package via stats model + vidgenerator AI bridge."""
+    body = request.get_json(silent=True) or {}
+    point_id = (body.get("point_id") or request.args.get("point_id") or "").strip()
+    if not point_id:
+        return jsonify({"success": False, "error": "point_id required"}), 400
+    hand_rich = bool(body.get("hand_rich"))
+    force = bool(body.get("force"))
+    use_generator = body.get("use_generator")
+    if use_generator is None:
+        use_generator = True
+    else:
+        use_generator = bool(use_generator)
+    try:
+        result = sm25_packages.encode_system(
+            point_id,
+            hand_rich=hand_rich,
+            force=force,
+            use_generator=use_generator,
+        )
+        if not result.get("success"):
+            return jsonify(result), int(result.get("status_code") or 400)
+        return jsonify(result), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@star_map_bp.route("/api/star-map/25/creatures/collect", methods=["POST"])
+def collect_star_map_25_creature():
+    """Collect an experimental creature after investigating its system."""
+    body = request.get_json(silent=True) or {}
+    user_id = (body.get("user_id") or request.args.get("user_id") or "default_user").strip()
+    point_id = (body.get("point_id") or "").strip()
+    creature_id = (body.get("creature_id") or "").strip()
+    if not point_id or not creature_id:
+        return jsonify({"success": False, "error": "point_id and creature_id required"}), 400
+    try:
+        investigated = _load_investigations().get(user_id, [])
+        result = sm25_packages.collect_creature(
+            user_id, point_id, creature_id, investigated_ids=investigated
+        )
+        if not result.get("success"):
+            return jsonify(result), int(result.get("status_code") or 400)
+        return jsonify(result), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@star_map_bp.route("/api/star-map/25/creatures/modifiers", methods=["GET"])
+def get_star_map_25_creature_modifiers():
+    """Light gameplay modifiers from collected creatures for a system."""
+    user_id = request.args.get("user_id") or "default_user"
+    point_id = (request.args.get("point_id") or "").strip()
+    if not point_id:
+        return jsonify({"success": False, "error": "point_id required"}), 400
+    try:
+        mods = sm25_packages.get_user_creature_modifiers(user_id, point_id)
+        return jsonify({"success": True, "user_id": user_id, "point_id": point_id, "modifiers": mods}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @star_map_bp.route("/api/star-map/25/status", methods=["GET"])
 def get_star_map_25_status():
     """Get user's investigation status: investigated point IDs and total points earned."""
@@ -1187,7 +1280,9 @@ def investigate_star_map_25_point():
 
         base_amount = _sm25_investigation_reward(point.get("point_value", 10))
         booster_multiplier = _starmap25_booster_multiplier(user_id)
-        amount = round(base_amount * booster_multiplier, 2)
+        creature_mods = sm25_packages.get_user_creature_modifiers(user_id, point_id)
+        creature_bonus = float(creature_mods.get("investigate_bonus") or 0)
+        amount = round(base_amount * booster_multiplier * (1.0 + creature_bonus), 2)
         try:
             from backend.services.unified_points_database import unified_points_db
             unified_points_db.add_points(
@@ -1198,6 +1293,7 @@ def investigate_star_map_25_point():
                     "point_name": point.get("name", ""),
                     "base_amount": base_amount,
                     "booster_multiplier": booster_multiplier,
+                    "creature_investigate_bonus": creature_bonus,
                     "active_booster_ids": [b.get("id") for b in _active_starmap25_boosters(user_id)],
                 },
             )
@@ -1223,6 +1319,7 @@ def investigate_star_map_25_point():
             "points_awarded": amount,
             "base_points_awarded": base_amount,
             "booster_multiplier": booster_multiplier,
+            "creature_investigate_bonus": creature_bonus,
             "active_starmap25_boosters": _active_starmap25_boosters(user_id),
             "newly_awarded_trophies": trophy_status.get("newly_awarded", []),
             "lore": point.get("lore", ""),
@@ -1965,6 +2062,11 @@ def _star_map_25_openapi_spec():
         ("GET", "/api/star-map/25/segmentums", "All Segmentum progress summaries"),
         ("GET", "/api/star-map/25/segmentum/{segmentum}", "One Segmentum progress summary"),
         ("GET", "/api/star-map/25/status", "User progress, invasion state, trophies, crypto status"),
+        ("GET", "/api/star-map/25/packages", "System package atlas encode index"),
+        ("GET", "/api/star-map/25/package/{point_id}", "Deep-dive system package or stub"),
+        ("POST", "/api/star-map/25/package/encode", "Encode one system package from stats"),
+        ("POST", "/api/star-map/25/creatures/collect", "Collect experimental creature"),
+        ("GET", "/api/star-map/25/creatures/modifiers", "Creature light modifiers for a system"),
         ("POST", "/api/star-map/25/investigate", "Investigate one point and award game_points"),
         ("GET", "/api/star-map/25/buildings", "Building catalog"),
         ("GET", "/api/star-map/25/units", "Unit catalog"),

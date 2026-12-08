@@ -468,7 +468,22 @@ def stake(user_id: str, amount: Any) -> Dict[str, Any]:
         _save_stakes(stakes)
 
     _ledger_append(uid, "stake", amt)
-    return {"success": True, **get_stake(uid)}
+    limb_rep: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_reputation_stake
+
+        limb_rep = notify_reputation_stake(
+            agent_id=uid,
+            amount_mn2=amt,
+            txid=f"ledger:mn2_stake:{uid}:{now_iso}",
+            action="stake",
+            note="mn2_staking_service.stake",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_rep = {"ok": False, "error": str(ex)}
+    out = {"success": True, **get_stake(uid)}
+    out["limb_reputation"] = limb_rep
+    return out
 
 
 def unstake(user_id: str, amount: Any) -> Dict[str, Any]:
@@ -501,7 +516,22 @@ def unstake(user_id: str, amount: Any) -> Dict[str, Any]:
         _save_stakes(stakes)
 
     _ledger_append(uid, "unstake", amt)
-    return {"success": True, **get_stake(uid)}
+    limb_rep: Dict[str, Any] = {}
+    try:
+        from backend.services.mn2_limb_head_bridge import notify_reputation_stake
+
+        limb_rep = notify_reputation_stake(
+            agent_id=uid,
+            amount_mn2=amt,
+            txid=f"ledger:mn2_unstake:{uid}:{_iso()}",
+            action="unstake",
+            note="mn2_staking_service.unstake",
+        )
+    except Exception as ex:  # noqa: BLE001
+        limb_rep = {"ok": False, "error": str(ex)}
+    out = {"success": True, **get_stake(uid)}
+    out["limb_reputation"] = limb_rep
+    return out
 
 
 def _update_streak(rec: Dict[str, Any]) -> None:

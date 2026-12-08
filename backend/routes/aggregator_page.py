@@ -1,22 +1,34 @@
 """
 Aggregator Dashboard Page Route
 """
-from flask import Blueprint, Response, make_response, render_template
+from flask import Blueprint, Response, make_response, redirect, render_template, request
 import os
 import sys
 
 aggregator_page_bp = Blueprint('aggregator_page', __name__)
 
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 @aggregator_page_bp.route('/aggregator', methods=['GET'])
 @aggregator_page_bp.route('/aggregator/', methods=['GET'])
 def aggregator_index():
-    """Aggregator dashboard page — canonical root /aggregator/index.html."""
-    base_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    index_file = os.path.join(base_path, 'aggregator', 'index.html')
-    
+    """Aggregator hub — prefer Ops merge; keep page for embed/full-page fallback."""
+    embedded = str(request.args.get('embedded') or '').strip().lower() in ('1', 'true', 'yes')
+    if not embedded and str(request.args.get('full') or '').strip().lower() not in ('1', 'true', 'yes'):
+        return redirect('/ops#aggregator', code=302)
+
+    candidates = [
+        os.path.join(_REPO_ROOT, 'aggregator', 'index.html'),
+        os.path.join(_REPO_ROOT, 'vidgenerator', 'aggregator', 'index.html'),
+        '/var/www/html/aggregator/index.html',
+        '/var/www/html/vidgenerator/aggregator/index.html',
+        '/var/www/html/vidgenerator/vidgenerator/aggregator/index.html',
+    ]
+    index_file = next((p for p in candidates if os.path.exists(p)), None)
+
     try:
-        if os.path.exists(index_file):
+        if index_file:
             try:
                 with open(index_file, 'r', encoding='utf-8') as f:
                     content = f.read()

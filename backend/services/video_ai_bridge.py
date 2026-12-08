@@ -35,6 +35,7 @@ _STAGE_ROUTING: Dict[str, Tuple[str, bool]] = {
     "strategy": ("reason", False),
     "video_concept": ("speed", False),
     "episode_storyline": ("reason", False),
+    "starmap_package": ("context", True),
 }
 
 

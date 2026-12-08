@@ -264,6 +264,21 @@ def simulate_trades(*, max_trades: int = 2) -> Dict[str, Any]:
                 "usd_amount": res.get("usd_amount"),
             })
             _record_activity("p2p_agent_trade", metadata=trades[-1])
+            try:
+                from backend.services.mn2_limb_head_bridge import notify_place_job
+
+                seller = str(res.get("seller_id") or res.get("seller") or "p2p_seller")
+                order_id = str(res.get("order_id") or listing_id)
+                notify_place_job(
+                    buyer_id=str(buyer),
+                    agent_id=seller if seller != str(buyer) else f"seller:{listing_id}",
+                    amount_mn2=float(mn2_amt),
+                    title=f"p2p:{listing_id}",
+                    txid=f"ledger:p2p:{order_id}",
+                    description="agent p2p market trade",
+                )
+            except Exception:
+                pass
         else:
             err = str(res.get("error") or "trade_failed")
             if err not in errors:

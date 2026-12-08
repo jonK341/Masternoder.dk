@@ -190,10 +190,19 @@ def _create_app_impl(config_name=None):
         except Exception as e:
             print(f"Warning: Could not create database tables: {e}")
         try:
-            from backend.services.schema_bootstrap import ensure_point_ledger_schema
+            from backend.services.schema_bootstrap import (
+                ensure_point_ledger_schema,
+                ensure_sqlite_hot_path_tuning,
+            )
             ensure_point_ledger_schema()
+            ensure_sqlite_hot_path_tuning()
         except Exception as e:
             print(f"Warning: Could not ensure point ledger schema: {e}")
+        try:
+            from backend.services.platform_db_enhancements import apply_platform_db_enhancements
+            apply_platform_db_enhancements(run_deferred_jobs=True)
+        except Exception as e:
+            print(f"Warning: Could not apply platform DB enhancements: {e}")
 
     # CRITICAL: Register unified/monetization/progression routes FIRST via explicit loader
     try:

@@ -458,6 +458,54 @@ def register_lite_blueprints(app):
     except Exception as e:
         print(f"  [WARN] LITE_APP agent_shop_crypto: {e}")
     try:
+        from backend.routes.agent_controller_routes import agent_controller_bp
+        if "agent_controller" not in app.blueprints:
+            app.register_blueprint(agent_controller_bp)
+            n += 1
+            print("  [OK] Registered agent_controller blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP agent_controller: {e}")
+    try:
+        from backend.routes.agent_trader_staking_routes import agent_trader_staking_bp
+        if "agent_trader_staking" not in app.blueprints:
+            app.register_blueprint(agent_trader_staking_bp)
+            n += 1
+            print("  [OK] Registered agent_trader_staking blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP agent_trader_staking: {e}")
+    try:
+        from backend.routes.system_logbook_routes import system_logbook_bp
+        if "system_logbook" not in app.blueprints:
+            app.register_blueprint(system_logbook_bp)
+            n += 1
+            print("  [OK] Registered system_logbook blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP system_logbook: {e}")
+    try:
+        from backend.routes.mn2_ops_daemon_routes import mn2_ops_daemon_bp
+        if "mn2_ops_daemon" not in app.blueprints:
+            app.register_blueprint(mn2_ops_daemon_bp)
+            n += 1
+            print("  [OK] Registered mn2_ops_daemon blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP mn2_ops_daemon: {e}")
+    try:
+        from backend.routes.gap_fix_routes import gap_fix_bp
+        if "gap_fix" not in app.blueprints:
+            app.register_blueprint(gap_fix_bp)
+            n += 1
+            print("  [OK] Registered gap_fix blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP gap_fix: {e}")
+    try:
+        from backend.routes.bonus_template_store import bonus_template_store_bp
+        if "bonus_template_store" not in app.blueprints:
+            app.register_blueprint(bonus_template_store_bp)
+            n += 1
+            print("  [OK] Registered bonus_template_store blueprint (LITE)")
+    except Exception as e:
+        print(f"  [WARN] LITE_APP bonus_template_store: {e}")
+    try:
         from backend.routes.communication_psychology_routes import comm_psych_bp
         app.register_blueprint(comm_psych_bp)
         n += 1
@@ -740,6 +788,7 @@ def _register_all_blueprints_impl(app):
         print(f"  [WARN] Could not import star_map: {e}")
     except Exception as e:
         print(f"  [ERROR] Error registering star_map: {e}")
+
     
     try:
         from backend.routes.economy_routes import economy_bp
@@ -1253,6 +1302,37 @@ def _register_all_blueprints_impl(app):
         print(f"  [WARN] Could not import agent_controller: {e}")
     except Exception as e:
         print(f"  [ERROR] Error registering agent_controller: {e}")
+
+    try:
+        from backend.routes.system_logbook_routes import system_logbook_bp
+        if "system_logbook" not in app.blueprints:
+            app.register_blueprint(system_logbook_bp)
+            registered_count += 1
+            print("  [OK] Registered system_logbook blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import system_logbook: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering system_logbook: {e}")
+    try:
+        from backend.routes.mn2_ops_daemon_routes import mn2_ops_daemon_bp
+        if "mn2_ops_daemon" not in app.blueprints:
+            app.register_blueprint(mn2_ops_daemon_bp)
+            registered_count += 1
+            print("  [OK] Registered mn2_ops_daemon blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import mn2_ops_daemon: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering mn2_ops_daemon: {e}")
+    try:
+        from backend.routes.gap_fix_routes import gap_fix_bp
+        if "gap_fix" not in app.blueprints:
+            app.register_blueprint(gap_fix_bp)
+            registered_count += 1
+            print("  [OK] Registered gap_fix blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import gap_fix: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering gap_fix: {e}")
     
     # Manager and Secretary Routes
     try:
