@@ -41,6 +41,16 @@ class UserOnboarding:
             self.agent_skills = user_agent_skills
         except:
             self.agent_skills = None
+
+    def _run_with_db(self, fn):
+        """Run a DB callback in the current app. Never boot a second app during a request."""
+        from flask import has_app_context
+        if has_app_context():
+            return fn()
+        from src.app import create_app
+        app = create_app()
+        with app.app_context():
+            return fn()
     
     def create_new_user(self, request_data: Dict, user_id: Optional[str] = None) -> Dict:
         """Create a new user with full onboarding"""
@@ -102,27 +112,17 @@ class UserOnboarding:
         # Step 4: Save user profile (try database first, fallback to file)
         profile_saved = False
         try:
-            # Try to save to database
-            from src.db.models import db
-            from src.app import create_app
-            
-            app = create_app()
-            with app.app_context():
-                # Check if UserProfile model exists
-                try:
-                    from src.db.models import UserProfile
-                    user = UserProfile(**profile_data)
-                    db.session.add(user)
-                    db.session.commit()
-                    profile_saved = True
-                except ImportError:
-                    # UserProfile model doesn't exist, save to file
-                    profile_saved = self._save_profile_to_file(user_id, profile_data)
-                except Exception as e:
-                    print(f"Error saving to database: {e}")
-                    profile_saved = self._save_profile_to_file(user_id, profile_data)
-        except:
-            # Fallback to file storage
+            from src.db.models import db, UserProfile
+
+            def _save():
+                user = UserProfile(**profile_data)
+                db.session.add(user)
+                db.session.commit()
+                return True
+
+            profile_saved = bool(self._run_with_db(_save))
+        except Exception as e:
+            print(f"Error saving to database: {e}")
             profile_saved = self._save_profile_to_file(user_id, profile_data)
         
         # Step 5: Initialize user points (if system available)
@@ -285,31 +285,34 @@ class UserOnboarding:
     
     def get_user_profile(self, user_id: str) -> Optional[Dict]:
         """Get user profile"""
-        # Try database first
         try:
-            from src.db.models import db, UserProfile
-            from src.app import create_app
-            
-            app = create_app()
-            with app.app_context():
+            from src.db.models import UserProfile
+
+            def _load():
                 user = UserProfile.query.filter_by(user_id=user_id).first()
-                if user:
-                    return {
-                        'id': user.id,
-                        'user_id': user.user_id,
-                        'username': user.username,
-                        'preferences': user.preferences,
-                        'scraped_info': getattr(user, 'scraped_info', '{}'),
-                        'agent_skillset_id': getattr(user, 'agent_skillset_id', None),
-                        'assigned_agent_ids': getattr(user, 'assigned_agent_ids', '[]'),
-                        'onboarding_complete': getattr(user, 'onboarding_complete', False),
-                        'created_at': user.created_at.isoformat() if hasattr(user, 'created_at') else None,
-                        'updated_at': user.updated_at.isoformat() if hasattr(user, 'updated_at') else None
-                    }
-        except:
+                if not user:
+                    return None
+                created = getattr(user, 'created_at', None)
+                updated = getattr(user, 'updated_at', None)
+                return {
+                    'id': user.id,
+                    'user_id': user.user_id,
+                    'username': user.username,
+                    'preferences': user.preferences,
+                    'scraped_info': getattr(user, 'scraped_info', '{}'),
+                    'agent_skillset_id': getattr(user, 'agent_skillset_id', None),
+                    'assigned_agent_ids': getattr(user, 'assigned_agent_ids', '[]'),
+                    'onboarding_complete': getattr(user, 'onboarding_complete', False),
+                    'created_at': created.isoformat() if hasattr(created, 'isoformat') else created,
+                    'updated_at': updated.isoformat() if hasattr(updated, 'isoformat') else updated,
+                }
+
+            found = self._run_with_db(_load)
+            if found:
+                return found
+        except Exception:
             pass
-        
-        # Fallback to file
+
         return self._load_profile_from_file(user_id)
 
     def update_user_profile(self, user_id: str, update_data: Dict) -> Dict:
@@ -332,10 +335,8 @@ class UserOnboarding:
         # Try DB update against raw table `user_profiles` (works even if ORM model missing)
         try:
             from src.db.models import db
-            from src.app import create_app
-            app = create_app()
-            with app.app_context():
-                # Only update known columns if present in update_data
+
+            def _update():
                 fields = {}
                 allowed = {
                     'username', 'preferences', 'scraped_info', 'agent_skillset_id',
@@ -344,17 +345,17 @@ class UserOnboarding:
                 for k in allowed:
                     if k in merged:
                         fields[k] = merged[k]
+                if not fields:
+                    return 0
+                set_clause = ", ".join([f"{k} = :{k}" for k in fields.keys()])
+                fields['user_id'] = user_id
+                sql = text(f"UPDATE user_profiles SET {set_clause} WHERE user_id = :user_id")
+                result = db.session.execute(sql, fields)
+                db.session.commit()
+                return getattr(result, "rowcount", 0)
 
-                if fields:
-                    set_clause = ", ".join([f"{k} = :{k}" for k in fields.keys()])
-                    fields['user_id'] = user_id
-                    sql = text(f"UPDATE user_profiles SET {set_clause} WHERE user_id = :user_id")
-                    result = db.session.execute(sql, fields)
-                    db.session.commit()
-
-                    # If nothing updated (row missing), fall back to file
-                    if getattr(result, "rowcount", 0) > 0:
-                        return {'success': True, 'profile': merged, 'message': 'Profile updated in DB'}
+            if self._run_with_db(_update) > 0:
+                return {'success': True, 'profile': merged, 'message': 'Profile updated in DB'}
         except Exception as e:
             # DB errors should not break file fallback
             try:
@@ -394,20 +395,17 @@ class UserOnboarding:
     
     def _check_user_exists(self, user_id: str) -> bool:
         """Check if user exists"""
-        # Try database
         try:
-            from src.db.models import db, UserProfile
-            from src.app import create_app
-            
-            app = create_app()
-            with app.app_context():
-                user = UserProfile.query.filter_by(user_id=user_id).first()
-                if user:
-                    return True
-        except:
+            from src.db.models import UserProfile
+
+            def _exists():
+                return UserProfile.query.filter_by(user_id=user_id).first() is not None
+
+            if self._run_with_db(_exists):
+                return True
+        except Exception:
             pass
-        
-        # Check file
+
         profile_file = os.path.join(self.base_dir, 'logs', 'user_profiles', f"{user_id}.json")
         return os.path.exists(profile_file)
     
