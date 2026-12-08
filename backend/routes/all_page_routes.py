@@ -41,7 +41,7 @@ PAGES = [
     'gallery', 'battle', 'shop', 'debugger',
     'quests', 'news', 'battlegrounds', 'champions-league',
     'rights-law', 'theme_premium',
-    'agent_support', 'game', 'generator', 'lab',
+    'agent_support', 'game', 'generator', 'lab', 'ops',
     'social', 'profile', 'user', 'trophies',
     'compendium', 'starmap25',
     'aggregator', 'staking-monitor', 'staking-leaderboard', 'staking-teams',
@@ -55,7 +55,7 @@ PAGES = [
 # Legacy page aliases that no longer have standalone index.html files.
 _PAGE_REDIRECTS = {
     'achievements': '/trophies',
-    'chat': '/lab#discussion',
+    'chat': '/ops#discussion',
 }
 
 # Pages removed from PAGES: redirect HTML routes not covered by dashboard_page_routes

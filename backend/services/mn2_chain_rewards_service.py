@@ -36,6 +36,24 @@ def _min_payout() -> float:
         return 0.0001
 
 
+def _already_paid(reference: str) -> bool:
+    ref = (reference or "").strip()
+    if not ref:
+        return False
+    from backend.services.mn2_ledger import _load_entries
+
+    ref_key = f"chain-reward:{ref}"
+    for entry in _load_entries():
+        if (entry.get("type") or "") != "chain_reward_payout":
+            continue
+        meta = entry.get("metadata") or {}
+        if (meta.get("reference") or "").strip() == ref:
+            return True
+        if (entry.get("txid") or "").strip() in (ref, ref_key):
+            return True
+    return False
+
+
 def payout_reward_on_chain(
     user_id: str,
     amount: float,
@@ -57,11 +75,10 @@ def payout_reward_on_chain(
         return {"success": True, "skipped": True, "reason": "below_min_payout"}
 
     from backend.services.mn2_wallet_service import get_or_create_deposit_address
-    from backend.services.mn2_ledger import is_txid_processed
 
-    ref_key = f"chain-reward:{reference}"
-    if is_txid_processed(ref_key):
-        return {"success": True, "duplicate": True, "reference": reference}
+    ref = (reference or "").strip() or f"reward:{user_id}:{round(amt, 8)}"
+    if _already_paid(ref):
+        return {"success": True, "duplicate": True, "reference": ref}
 
     addr_res = get_or_create_deposit_address(str(user_id).strip())
     if not addr_res.get("success"):
@@ -75,6 +92,7 @@ def payout_reward_on_chain(
 
     try:
         from backend.services.mn2_rpc_client import sendtoaddress
+        from backend.services.mn2_ledger import append_entry
 
         send = sendtoaddress(address, round(amt, 8))
         if send.get("error"):
@@ -82,6 +100,21 @@ def payout_reward_on_chain(
         txid = (send.get("result") or "").strip()
         if not txid:
             return {"success": False, "error": "rpc_no_txid"}
+        try:
+            append_entry(
+                str(user_id).strip(),
+                "chain_reward_payout",
+                round(amt, 8),
+                txid=txid,
+                metadata={
+                    "reference": ref,
+                    "source": source,
+                    "address": address,
+                    **(metadata or {}),
+                },
+            )
+        except Exception:
+            pass
         return {"success": True, "txid": txid, "address": address, "amount": amt}
     finally:
         _LOCK.release()
