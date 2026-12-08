@@ -1,6 +1,8 @@
 """HTTP coverage for owner Business Control board APIs."""
 import pytest
 
+pytestmark = pytest.mark.usefixtures("paper_exchange_liquidity")
+
 
 @pytest.fixture
 def board_client(ctl_env, monkeypatch):
