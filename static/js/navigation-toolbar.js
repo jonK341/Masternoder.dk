@@ -7,7 +7,7 @@
     'use strict';
 
     const APP_BASE = (typeof window !== 'undefined' && window.APP_BASE !== undefined) ? window.APP_BASE : '';
-    const NAV_PORTAL_ASSET_V = '20261002';
+    const NAV_PORTAL_ASSET_V = '20261128noability';
 
     /** Every page with the toolbar gets tema CSS before first paint when possible. */
     (function ensureNavPortalThemesCss() {
@@ -43,6 +43,7 @@
         customers: APP_BASE + '/static/img/nav/customers.svg',
         agents_control: APP_BASE + '/static/img/agents/master_dashboard_agent.svg',
         chat: APP_BASE + '/static/img/nav/chat.svg',
+        ops: APP_BASE + '/static/img/nav/lab.svg',
         debugger: APP_BASE + '/static/img/agents/tester_agent.svg',
         lab: APP_BASE + '/static/img/nav/lab.svg',
         starmap25: APP_BASE + '/static/img/nav/starmap.svg',
@@ -62,13 +63,14 @@
             iconImg: APP_BASE + '/static/img/nav/brand.svg',
             url: APP_BASE + '/'
         },
-        favorites: ['generator', 'game', 'battle', 'trophies'], /* overridden by NavPortalTemplate */
+        favorites: ['casino', 'generator', 'game', 'battle', 'exchange'], /* overridden by NavPortalTemplate */
         links: [
             { name: 'Home', icon: '🏠', url: APP_BASE + '/', id: 'home' },
+            { name: 'Casino', icon: '🎰', url: APP_BASE + '/casino/?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'casino', favorite: true, title: 'Crash, slots, small games — fund & play' },
             { name: 'Generator', icon: '🎬', url: APP_BASE + '/generator', id: 'generator', favorite: true },
             { name: 'Game', icon: '🎮', url: APP_BASE + '/game', id: 'game', favorite: true },
             { name: 'Battle', icon: '⚔️', url: APP_BASE + '/battle', id: 'battle', favorite: true },
-            { name: 'Trophies', icon: '🏆', url: APP_BASE + '/trophies', id: 'trophies', favorite: true },
+            { name: 'Trophies', icon: '🏆', url: APP_BASE + '/trophies', id: 'trophies' },
             { name: 'Quests', icon: '📜', url: APP_BASE + '/quests', id: 'quests' },
             { name: 'Shop', icon: '🛒', url: APP_BASE + '/shop', id: 'shop' },
             { name: 'Explorer', icon: '🔎', url: APP_BASE + '/explorer', id: 'explorer', title: 'MN2 Crypto Hub: explorer, staking, reserves, market' },
@@ -78,18 +80,16 @@
             { name: 'Create App', icon: '📱', url: APP_BASE + '/create-app', id: 'create_app', title: 'Play Store + Podcast TWA · Super Encoder nr. 1 · 100 finish checks · MN2 rewards' },
             { name: 'News', icon: '📰', url: APP_BASE + '/news', id: 'news' },
             { name: 'Library', icon: '📖', url: APP_BASE + '/compendium/?calm=1', id: 'library', title: 'Calm reading — rulebooks V1–V16, compendium points' },
-            { name: 'Lab', icon: '🔬', url: APP_BASE + '/lab', id: 'lab', title: 'Discussion, experiments, and system lab' },
+            { name: 'Ops / Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
             { name: 'Agent Support', icon: '🛠️', url: APP_BASE + '/agent_support', id: 'agent_support', title: 'Tickets, AI API keys, tools' },
-            { name: 'Debugger', icon: '🔧', url: APP_BASE + '/debugger', id: 'debugger' },
             { name: 'API Lab', icon: '🧪', url: APP_BASE + '/api-lab', id: 'api_lab', title: 'Browse API categories and try endpoints' },
             { name: 'Aggregator', icon: '📡', url: APP_BASE + '/aggregator', id: 'aggregator', title: '75 AI aggregators — catalog, top 25, control panel' },
-            { name: 'Casino', icon: '🎰', url: APP_BASE + '/casino/', id: 'casino' },
             { name: 'Battlegrounds', icon: '🗺️', url: APP_BASE + '/battlegrounds', id: 'battlegrounds' },
             { name: 'Star Map 25', icon: '🗺️', url: APP_BASE + '/starmap25', id: 'starmap25' },
             { name: 'Gallery', icon: '🖼️', url: APP_BASE + '/gallery', id: 'gallery' },
             { name: 'Social', icon: '👥', url: APP_BASE + '/social', id: 'social' },
             { name: 'Wallets', icon: '💾', url: APP_BASE + '/wallets', id: 'wallets', title: 'MN2 wallet portal: deposit, withdraw, trusted addresses, and downloads' },
-            { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange', id: 'exchange', title: '25-crypto exchange — swap, limits, staking, tax records' },
+            { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'exchange', favorite: true, title: '25-crypto exchange — swap, limits, staking, tax records' },
             { name: 'Market', icon: '📈', url: APP_BASE + '/market', id: 'market', title: 'NFT editions + P2P MN2 marketplace' },
             { name: 'NFT Hub', icon: '💎', url: APP_BASE + '/nft', id: 'nft', title: 'Numbered NFT editions — primary, resale, profile avatar' },
             { name: 'Staking Rank', icon: '🌱', url: APP_BASE + '/staking-leaderboard', id: 'staking_leaderboard', title: 'MN2 staking leaderboard' },
@@ -374,11 +374,11 @@
     }
 
     /**
-     * Initialize navigation toolbar
+     * Wire interactions onto an already-mounted toolbar (static HTML or reinit).
      */
-    function mountToolbar() {
-        const toolbarHTML = createToolbarHTML();
-        document.body.insertAdjacentHTML('afterbegin', toolbarHTML);
+    function wireToolbar() {
+        if (window.__MN_NAV_TOOLBAR_WIRED__) return;
+        window.__MN_NAV_TOOLBAR_WIRED__ = true;
         highlightActiveLink();
         setupMobileMenu();
         setupCategoryMenus();
@@ -388,8 +388,39 @@
         ensureGlobalSystems();
     }
 
+    /**
+     * Initialize navigation toolbar
+     */
+    function mountToolbar() {
+        if (!document.getElementById('navToolbar')) {
+            const toolbarHTML = createToolbarHTML();
+            document.body.insertAdjacentHTML('afterbegin', toolbarHTML);
+        }
+        window.__MN_NAV_TOOLBAR_WIRED__ = false;
+        wireToolbar();
+    }
+
+    function hydrateStaticToolbar() {
+        window.MN_NAV_PORTAL_VOID = true;
+        window.MN_PORTAL_TOPNAV_STATIC = true;
+        ensurePortalTemplate(function () {
+            syncFromPortalTemplate();
+            if (!document.getElementById('navToolbar')) {
+                mountToolbar();
+                return;
+            }
+            window.__MN_NAV_TOOLBAR_WIRED__ = false;
+            wireToolbar();
+        });
+    }
+
     function initToolbar() {
-        if (document.getElementById('navToolbar')) {
+        var existing = document.getElementById('navToolbar');
+        if (existing && (window.MN_PORTAL_TOPNAV_STATIC || existing.getAttribute('data-mn-portal-static') === '1')) {
+            hydrateStaticToolbar();
+            return;
+        }
+        if (existing) {
             return;
         }
         ensurePortalTemplate(function () {
@@ -399,7 +430,7 @@
                     { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile', 'nft', 'market'] },
                     { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'nft', 'wallets', 'explorer', 'profit', 'staking_leaderboard', 'staking_teams', 'hosting', 'market'] },
                     { id: 'create', label: 'Create', menuTitle: 'Create & publish', smiley: '🎬', gif: 'create.gif', ids: ['generator', 'create_app', 'podcast', 'gallery'] },
-                    { id: 'intel', label: 'Lab & agents', menuTitle: 'Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['lab', 'api_lab', 'aggregator', 'agents', 'agent_support', 'agents_control', 'debugger'] },
+                    { id: 'intel', label: 'Ops / Lab', menuTitle: 'Ops / Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'api_lab', 'aggregator', 'agents', 'agent_support', 'agents_control'] },
                     { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls', 'customers'] },
                 ];
             }
@@ -410,7 +441,19 @@
     function reinitToolbar() {
         var el = document.getElementById('navToolbar');
         if (el) el.remove();
+        window.__MN_NAV_TOOLBAR_WIRED__ = false;
         syncFromPortalTemplate();
+        if (window.MN_PORTAL_TOPNAV_STATIC) {
+            // Prefer reloading the static fragment so all pages stay identical.
+            var mountScript = document.querySelector('script[src*="mn-portal-topnav.js"]');
+            if (mountScript) {
+                window.__MN_PORTAL_TOPNAV_BOOTED__ = false;
+                var s = document.createElement('script');
+                s.src = mountScript.src;
+                document.head.appendChild(s);
+                return;
+            }
+        }
         mountToolbar();
     }
 
@@ -418,25 +461,49 @@
      * Load global AI + points integrations for pages that include the nav toolbar.
      */
     function ensureGlobalSystems() {
-        const sharedScripts = [
+        const dependentScripts = [
             APP_BASE + '/static/js/unified-point-counters.js',
-            APP_BASE + '/static/js/stats-achievements-tracker.js',
+            APP_BASE + '/static/js/stats-achievements-tracker.js?v=20260307flood1',
             APP_BASE + '/static/js/comprehensive-api-integration.js',
-            APP_BASE + '/static/js/agent-skill-sets.js',
+            APP_BASE + '/static/js/agent-skill-sets.js?v=20261128noability',
         ];
+        const coalesceSrc = APP_BASE + '/static/js/mn-fetch-coalesce.js?v=20260307flood1';
 
-        sharedScripts.forEach(loadScriptOnce);
+        // Load coalesce helper first so dependent pollers can dedupe requests.
+        loadScriptOnce(coalesceSrc, function () {
+            dependentScripts.forEach(function (src) { loadScriptOnce(src); });
+        });
+        // Hide ability unlock toast CSS even if page already linked an older stylesheet.
+        if (!document.getElementById('mn-hide-ability-unlock')) {
+            var style = document.createElement('style');
+            style.id = 'mn-hide-ability-unlock';
+            style.textContent = '.ability-unlock-notification,.ability-unlock-notification.show{display:none!important}';
+            document.head.appendChild(style);
+        }
     }
 
-    function loadScriptOnce(src) {
-        if (!src) return;
-        const existing = document.querySelector(`script[src*="${src}"]`);
-        if (existing) return;
+    function loadScriptOnce(src, onload) {
+        if (!src) {
+            if (typeof onload === 'function') onload();
+            return;
+        }
+        const bare = String(src).split('?')[0];
+        const existing = document.querySelector(`script[src*="${bare}"]`);
+        if (existing) {
+            if (typeof onload === 'function') {
+                if (window.MnFetch || bare.indexOf('mn-fetch-coalesce') === -1) onload();
+                else existing.addEventListener('load', onload, { once: true });
+            }
+            return;
+        }
         const s = document.createElement('script');
         s.src = src;
-        s.defer = true;
         s.dataset.injectedBy = 'navigation-toolbar';
-        s.onerror = () => console.warn('[NavigationToolbar] Failed to load shared script:', src);
+        if (typeof onload === 'function') s.onload = onload;
+        s.onerror = () => {
+            console.warn('[NavigationToolbar] Failed to load shared script:', src);
+            if (typeof onload === 'function') onload();
+        };
         document.head.appendChild(s);
     }
 
@@ -628,8 +695,13 @@
      */
     async function loadCurrency() {
         try {
+            if (typeof document !== 'undefined' && document.hidden) return;
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            const response = await fetch(`${NAV_CONFIG.apiBase}/api/shop/currency?user_id=${userId}`);
+            if (!userId) return;
+            const url = `${NAV_CONFIG.apiBase}/api/shop/currency?user_id=${encodeURIComponent(userId)}`;
+            const response = (window.MnFetch && window.MnFetch.coalesce)
+                ? await window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: 20000 })
+                : await fetch(url, { credentials: 'same-origin' });
             
             if (response.ok) {
                 const data = await response.json();
@@ -640,7 +712,7 @@
                     currencyElement.textContent = amount.toLocaleString();
                 }
             }
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
+        } catch (error) {
             console.error('Error loading currency:', error);
         }
     }
@@ -715,17 +787,21 @@
         loadCurrency();
     }
 
-    // Initialize when DOM is ready
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initToolbar);
-    } else {
-        initToolbar();
+    // Initialize when DOM is ready.
+    // When mn-portal-topnav.js owns the mount, it calls hydrateStatic after injecting HTML.
+    if (!window.MN_PORTAL_TOPNAV_STATIC) {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initToolbar);
+        } else {
+            initToolbar();
+        }
     }
 
     // Expose API
     window.NavigationToolbar = {
         init: initToolbar,
         reinit: reinitToolbar,
+        hydrateStatic: hydrateStaticToolbar,
         refresh: refreshNavigation,
         updateCurrency: updateCurrency,
         updateBadge: updateBadge,
@@ -843,7 +919,7 @@
                 <div class="nav-toolbar-dropdown-item" onclick="toggleNotifications()">
                     <span>🔔</span> Notifications
                 </div>
-                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/debugger'">
+                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/ops'">
                     <span>🔧</span> Debugger
                 </div>
                 <div class="nav-toolbar-dropdown-item" onclick="clearCache()">
@@ -892,10 +968,11 @@
         const dropdown = document.createElement('div');
         dropdown.innerHTML = menuHTML;
         dropdown.className = 'nav-toolbar-dropdown';
-        dropdown.style.position = 'absolute';
-        dropdown.style.top = button.offsetTop + button.offsetHeight + 'px';
-        dropdown.style.right = '10px';
-        dropdown.style.zIndex = '1000';
+        const rect = button.getBoundingClientRect();
+        dropdown.style.position = 'fixed';
+        dropdown.style.top = (rect.bottom + 6) + 'px';
+        dropdown.style.right = Math.max(8, window.innerWidth - rect.right) + 'px';
+        dropdown.style.zIndex = '20060';
         
         document.body.appendChild(dropdown);
         
@@ -913,10 +990,19 @@
     /**
      * Load notifications count
      */
+    function navFetch(url) {
+        if (window.MnFetch && typeof window.MnFetch.coalesce === 'function') {
+            return window.MnFetch.coalesce(url, { credentials: 'same-origin' }, { ttlMs: 20000 });
+        }
+        return fetch(url, { credentials: 'same-origin' });
+    }
+
     async function loadNotificationsCount() {
         try {
+            if (typeof document !== 'undefined' && document.hidden) return;
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            const response = await fetch(`${NAV_CONFIG.apiBase}/api/notifications/count?user_id=${userId}`);
+            if (!userId) return;
+            const response = await navFetch(`${NAV_CONFIG.apiBase}/api/notifications/count?user_id=${encodeURIComponent(userId)}`);
             const count = response.ok ? ((await response.json()).count || 0) : 0;
             const badge = document.getElementById('navToolbarNotificationsBadge');
             if (badge) {
@@ -927,7 +1013,7 @@
                     badge.style.display = 'none';
                 }
             }
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
+        } catch (error) {
             console.error('Error loading notifications count:', error);
         }
     }
@@ -938,13 +1024,14 @@
     async function loadNotifications() {
         try {
             const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');
-            const response = await fetch(`${NAV_CONFIG.apiBase}/api/notifications?user_id=${userId}`);
+            if (!userId) return [];
+            const response = await navFetch(`${NAV_CONFIG.apiBase}/api/notifications?user_id=${encodeURIComponent(userId)}`);
             
             if (response.ok) {
                 const data = await response.json();
                 return data.notifications || [];
             }
-        } catch (error) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(error instanceof Error ? error : new Error(String(error)), { source: 'navigation-toolbar.js', context: 'catch' }); }
+        } catch (error) {
             console.error('Error loading notifications:', error);
         }
         return [];
@@ -1004,8 +1091,8 @@
     // Refresh currency periodically
     setInterval(loadCurrency, 120000); // Every 2 minutes (reduced from 30 seconds)
     
-    // Refresh notifications count periodically
-    setInterval(loadNotificationsCount, 60000); // Every minute
+    // Refresh notifications count periodically (coalesced; skip when tab hidden)
+    setInterval(loadNotificationsCount, 120000);
 
     // Global MN2 bar + live activity stream on all toolbar pages
     (function loadMn2Global() {
@@ -1018,14 +1105,22 @@
         });
     })();
 
-    // Calm library launcher on non-compendium pages; full reader shell on /compendium/*
+    // Calm reader shell only on /compendium/* — floating Library / Progress launchers removed site-wide.
     (function loadCalmReader() {
         var path = window.location.pathname || '';
         var onComp = /\/compendium(\/|$)/.test(path);
-        var src = onComp ? 'calm-reader.js?v=20260617' : 'reader-launcher.js?v=20260617';
-        if (document.querySelector('script[src*="' + src.split('?')[0] + '"]')) return;
+        // Strip any leftover floating launchers injected by older scripts.
+        ['cr-launcher', 'hypnotic-points-widget', 'hypnotic-particle-canvas', 'accuracy-grade-badge', 'progression-main-widget'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        });
+        document.querySelectorAll('.ability-unlock-notification').forEach(function (el) {
+            if (el.parentNode) el.parentNode.removeChild(el);
+        });
+        if (!onComp) return;
+        if (document.querySelector('script[src*="calm-reader.js"]')) return;
         var s = document.createElement('script');
-        s.src = '/static/js/' + src;
+        s.src = '/static/js/calm-reader.js?v=20261128noprogress';
         s.defer = true;
         document.body.appendChild(s);
     })();
@@ -1034,7 +1129,7 @@
     (function loadPageLengthGuard() {
         if (document.querySelector('script[src*="page-length-guard"]')) return;
         var s = document.createElement('script');
-        s.src = '/static/js/page-length-guard.js?v=20261010';
+        s.src = '/static/js/page-length-guard.js?v=20261122';
         s.defer = true;
         document.body.appendChild(s);
     })();

@@ -11,9 +11,13 @@ class ErrorManager {
         this.sessionId = this.generateSessionId();
         this.errorQueue = [];
         this.isOnline = navigator.onLine;
-        this.maxQueueSize = 100;
+        this.maxQueueSize = 40;
         this.retryDelay = 5000; // 5 seconds
         this.maxRetries = 3;
+        this._recentFingerprints = new Map(); // fingerprint -> lastSentAt
+        this._sentTimestamps = [];
+        this.maxPostsPerMinute = 8;
+        this.dedupeWindowMs = 60000;
         
         // Initialize
         this.init();
@@ -101,18 +105,53 @@ class ErrorManager {
         const src = String((errorData && errorData.error_source) || '');
         const stack = String((errorData && errorData.error_stack) || '');
         const msg = String((errorData && errorData.error_message) || '');
-        const blob = src + '\n' + stack + '\n' + msg;
+        const ctx = errorData && errorData.context_data ? String(errorData.context_data.context || '') : '';
+        const blob = src + '\n' + stack + '\n' + msg + '\n' + ctx;
+        if (!msg || msg === 'console.error' || msg === 'caught' || msg === 'NetworkError when attempting to fetch resource.') {
+            return true;
+        }
         if (/chrome-extension:\/\/|moz-extension:\/\/|safari-web-extension:\/\/|extension:\//i.test(blob)) {
             return true;
         }
         if (/MetaMask|nkbihfbeogaeaoehlefnkodbefgpgknn|inpage\.js/i.test(blob)) {
             return true;
         }
+        if (/AbortError|The operation was aborted|signal is aborted without reason/i.test(blob)) {
+            return true;
+        }
         var initiated = errorData && (errorData.initiatedAbort || errorData.quietAbort);
         if (initiated) return true;
-        var ourAbort = /exchange-hub\.js|profile-mn2-wallet\.js|casino\.js|business-control\.js/.test(stack)
-            && /AbortError|signal is aborted without reason/.test(blob);
-        return !!ourAbort;
+        return false;
+    }
+
+    _fingerprint(errorData) {
+        return [
+            String((errorData && errorData.error_source) || ''),
+            String((errorData && errorData.error_message) || ''),
+            String((errorData && errorData.error_type) || '')
+        ].join('|').slice(0, 300);
+    }
+
+    _allowSend(errorData) {
+        const now = Date.now();
+        const fp = this._fingerprint(errorData);
+        const last = this._recentFingerprints.get(fp);
+        if (last && (now - last) < this.dedupeWindowMs) {
+            return false;
+        }
+        this._sentTimestamps = this._sentTimestamps.filter((t) => (now - t) < 60000);
+        if (this._sentTimestamps.length >= this.maxPostsPerMinute) {
+            return false;
+        }
+        this._recentFingerprints.set(fp, now);
+        this._sentTimestamps.push(now);
+        if (this._recentFingerprints.size > 200) {
+            const cutoff = now - this.dedupeWindowMs;
+            this._recentFingerprints.forEach((ts, key) => {
+                if (ts < cutoff) this._recentFingerprints.delete(key);
+            });
+        }
+        return true;
     }
 
     isTimeout(errorData) {
@@ -172,6 +211,7 @@ class ErrorManager {
         if (this.isTimeout(errorData)) {
             errorData.error_level = 'warning';
         }
+        if (!this._allowSend(errorData)) return;
         try {
             // Add default fields
             const fullErrorData = {
