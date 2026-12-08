@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261208e" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261208e">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261208e">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Earn MN2 — watch &amp; claim — MasterNoder</title>
+    <meta name="description" content="Stay on the page, claim daily MN2, tip, invite friends, climb the board. Simple money loop on masternoder.dk/economy/.">
+    <link rel="canonical" href="https://masternoder.dk/economy/">
+    <link rel="stylesheet" href="/static/css/economy-machine.css?v=20261208e">
+    <style>
+      html, body { margin: 0; background: #061018; color: #e8f2fa; }
+      .econ-page { min-height: 100vh; max-width: 720px; margin: 0 auto; padding: 1.25rem 1rem 3rem;
+        font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+        background:
+          radial-gradient(ellipse 90% 55% at 50% -20%, rgba(61,214,198,0.22), transparent 55%),
+          linear-gradient(180deg, #061018 0%, #0a1620 50%, #0e1a24 100%); }
+      .econ-brand { margin: 0; font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 800; letter-spacing: 0.03em; color: #3dd6c6; }
+      .econ-hero h1 { margin: 0.2rem 0 0.45rem; font-size: clamp(1.05rem, 2.5vw, 1.35rem); font-weight: 600; }
+      .econ-lede { margin: 0 0 1rem; color: #8fa3b8; line-height: 1.4; max-width: 28rem; }
+      .econ-meter { margin: 1rem 0 1.25rem; }
+      .econ-meter-bar { height: 14px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; border: 1px solid rgba(61,214,198,0.25); }
+      .econ-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2bbbad, #6dffd8); transition: width 0.35s ease; }
+      .econ-meter-label { display: flex; justify-content: space-between; margin-top: 0.35rem; font-size: 0.85rem; color: #8fa3b8; }
+      .econ-pills { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.75rem 0 0; }
+      .econ-pill { padding: 0.4rem 0.75rem; border: 1px solid rgba(61,214,198,0.28); background: rgba(12,22,34,0.75); color: #3dd6c6; font-size: 0.9rem; }
+      .econ-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.85rem; }
+      .econ-btn { appearance: none; border: 1px solid rgba(61,214,198,0.45); background: #3dd6c6; color: #061018;
+        font-weight: 700; font-size: 1rem; padding: 0.85rem 1.15rem; cursor: pointer; text-decoration: none; }
+      .econ-btn:active { transform: scale(0.98); }
+      .econ-btn.secondary { background: transparent; color: #3dd6c6; }
+      .econ-btn.tip { min-width: 5.5rem; }
+      .econ-section { margin-top: 1.6rem; }
+      .econ-section h2 { margin: 0 0 0.45rem; font-size: 1rem; letter-spacing: 0.04em; text-transform: uppercase; color: #b7c9d8; }
+      .econ-msg { min-height: 1.25rem; margin: 0.65rem 0 0; color: #9fe8dc; }
+      .econ-msg.err { color: #ff9a9a; }
+      .econ-board, .econ-feed { margin: 0; padding-left: 1.15rem; line-height: 1.55; color: #d7e4ef; }
+      .econ-code { font-family: ui-monospace, Consolas, monospace; color: #6dffd8; }
+      .econ-watch-pulse { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%;
+        background: #3dd6c6; margin-right: 0.35rem; box-shadow: 0 0 0 0 rgba(61,214,198,0.7);
+        animation: econPulse 1.6s ease-out infinite; }
+      @keyframes econPulse {
+        0% { box-shadow: 0 0 0 0 rgba(61,214,198,0.55); }
+        70% { box-shadow: 0 0 0 10px rgba(61,214,198,0); }
+        100% { box-shadow: 0 0 0 0 rgba(61,214,198,0); }
+      }
+    </style>
+</head>
+<body>
+    <div class="econ-page">
+        <header class="econ-hero">
+            <p class="econ-brand">MasterNoder</p>
+            <h1>Earn MN2 while you watch</h1>
+            <p class="econ-lede">Stay here. Tap claim. Tip. Invite. Climb the board. No menus — just money in motion.</p>
+            <div class="econ-pills" aria-live="polite">
+                <span class="econ-pill"><span class="econ-watch-pulse" aria-hidden="true"></span><span id="econ-watch">Watching…</span></span>
+                <span class="econ-pill" id="econ-balance">Balance —</span>
+                <span class="econ-pill" id="econ-earned">Earned —</span>
+                <span class="econ-pill" id="econ-streak">Streak —</span>
+                <span class="econ-pill" id="econ-views">Views —</span>
+            </div>
+            <div class="econ-meter" aria-label="Presence earn meter">
+                <div class="econ-meter-bar"><div class="econ-meter-fill" id="econ-meter-fill"></div></div>
+                <div class="econ-meter-label">
+                    <span id="econ-meter-text">Presence tick 0/5</span>
+                    <span id="econ-tick-earn">+0.002 MN2 / tick</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="econ-section" aria-labelledby="econ-wallet-title">
+            <h2 id="econ-wallet-title">Your MN2 wallet</h2>
+            <p class="econ-lede" style="margin-bottom:0.45rem">Earnings credit your in-app balance and send on-chain MN2 to this deposit address.</p>
+            <div class="econ-pills">
+                <span class="econ-pill" id="econ-wallet-bal">Balance —</span>
+                <span class="econ-pill" id="econ-wallet-addr">Address —</span>
+            </div>
+            <div class="econ-actions">
+                <button type="button" class="econ-btn" id="econ-wallet-ensure">Create / refresh wallet</button>
+                <button type="button" class="econ-btn secondary" id="econ-wallet-copy">Copy address</button>
+                <a class="econ-btn secondary" href="/wallets">Open wallets</a>
+            </div>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-play-title">
+            <h2 id="econ-play-title">Play</h2>
+            <div class="econ-actions">
+                <button type="button" class="econ-btn" id="econ-claim-daily">Claim daily MN2</button>
+                <a class="econ-btn secondary" href="/wallets">Top up wallet</a>
+            </div>
+            <p class="econ-msg" id="econ-msg" role="status"></p>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-tip-title">
+            <h2 id="econ-tip-title">Quick tip</h2>
+            <p class="econ-lede" style="margin-bottom:0.35rem">Spend a little → earn a commit bonus back.</p>
+            <div class="econ-actions">
+                <button type="button" class="econ-btn tip" data-tip="0.01">Tip 0.01</button>
+                <button type="button" class="econ-btn tip secondary" data-tip="0.05">Tip 0.05</button>
+                <button type="button" class="econ-btn tip secondary" data-tip="0.1">Tip 0.10</button>
+            </div>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-invite-title">
+            <h2 id="econ-invite-title">Invite</h2>
+            <div class="econ-actions">
+                <button type="button" class="econ-btn" id="econ-invite-make">Get code</button>
+                <button type="button" class="econ-btn secondary" id="econ-invite-copy">Copy link</button>
+                <code class="econ-code" id="econ-invite-code">—</code>
+            </div>
+            <div class="econ-actions">
+                <input id="econ-invite-in" type="text" maxlength="16" placeholder="Friend code" aria-label="Redeem invite code"
+                       style="padding:0.7rem 0.8rem;background:rgba(12,22,34,0.8);border:1px solid rgba(61,214,198,0.28);color:#e8f2fa;min-width:10rem">
+                <button type="button" class="econ-btn secondary" id="econ-invite-redeem">Redeem</button>
+            </div>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-play-daemon-title">
+            <h2 id="econ-play-daemon-title">Daemon plays</h2>
+            <p class="econ-lede" style="margin-bottom:0.45rem">One-tap the rest of the limb menu — missions, escrow, battle, packs, relay…</p>
+            <div class="econ-actions" id="econ-plays">
+                <button type="button" class="econ-btn secondary" data-play="mission_earn">Mission earn</button>
+                <button type="button" class="econ-btn secondary" data-play="escrow_round">Escrow round</button>
+                <button type="button" class="econ-btn secondary" data-play="battle_house">House battle</button>
+                <button type="button" class="econ-btn secondary" data-play="pack_buy">Buy pack</button>
+                <button type="button" class="econ-btn secondary" data-play="tip">Tip 0.05</button>
+                <button type="button" class="econ-btn secondary" data-play="tour">Play tour</button>
+            </div>
+            <pre class="econ-play-out" id="econ-play-out" style="margin-top:0.75rem;white-space:pre-wrap;color:#8fa3b8;font-size:0.82rem;max-height:12rem;overflow:auto"></pre>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-board-title">
+            <h2 id="econ-board-title">This week</h2>
+            <ol class="econ-board" id="econ-board"></ol>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-feed-title">
+            <h2 id="econ-feed-title">Live activity</h2>
+            <ul class="econ-feed" id="econ-feed"></ul>
+        </section>
+    </div>
+    <script src="/static/js/user-id.js?v=20261010b"></script>
+    <script src="/static/js/nav-portal-template.js?v=20261002"></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/economy-machine.js?v=20261208auth" defer></script>
+</body>
+</html>

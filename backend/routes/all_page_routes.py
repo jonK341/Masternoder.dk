@@ -2,8 +2,11 @@
 All Page Routes
 Generic routes for serving HTML pages from project root (static/, index.html, generator/, etc.)
 """
-from flask import Blueprint, send_from_directory, redirect, request, render_template, make_response
+from flask import Blueprint, send_from_directory, redirect, request, render_template, make_response, jsonify
+import json
 import os
+import urllib.parse
+import urllib.request
 
 all_page_bp = Blueprint('all_pages', __name__)
 
@@ -56,6 +59,8 @@ PAGES = [
 _PAGE_REDIRECTS = {
     'achievements': '/trophies',
     'chat': '/ops#discussion',
+    'lab': '/ops',
+    'debugger': '/ops',
 }
 
 # Pages removed from PAGES: redirect HTML routes not covered by dashboard_page_routes
@@ -149,8 +154,6 @@ def create_page_route(page_name):
                 page_path = os.path.join(base_path, 'champions-league', 'index.html')
             elif _page_name == 'agent_support':
                 page_path = os.path.join(base_path, 'agent_support', 'index.html')
-            elif _page_name == 'lab':
-                page_path = os.path.join(base_path, 'lab', 'index.html')
             elif _page_name == 'compendium':
                 page_path = os.path.join(base_path, 'compendium', 'index.html')
             else:
@@ -258,6 +261,95 @@ def hosting_ui_stylesheet():
     return 'Stylesheet not found', 404
 
 
+def _serve_casino_subdir(subdir: str, fallback_redirect: str):
+    """Serve OG-friendly room/landing HTML under casino/<subdir>/."""
+    try:
+        base_path = _base_path()
+        page_dir = os.path.join(base_path, 'casino', subdir)
+        if os.path.isfile(os.path.join(page_dir, 'index.html')):
+            resp = send_from_directory(page_dir, 'index.html', mimetype='text/html; charset=utf-8')
+            resp.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=60'
+            return resp
+    except Exception as exc:
+        return f'Error loading casino/{subdir}: {exc}', 500
+    return redirect(fallback_redirect, code=302)
+
+
+@all_page_bp.route('/casino/go/', methods=['GET'])
+@all_page_bp.route('/casino/go', methods=['GET'])
+def casino_ads_landing():
+    """Meta ads / paid traffic landing — pixel + Fund & Play CTAs."""
+    return _serve_casino_subdir(
+        'go',
+        '/casino/?utm_source=meta&utm_medium=ads&utm_campaign=casino_traffic#casino-fund-play',
+    )
+
+
+@all_page_bp.route('/casino/slots/', methods=['GET'])
+@all_page_bp.route('/casino/slots', methods=['GET'])
+def casino_slots_room_redirect():
+    """SEO / share deep-link into slots room (OG HTML then client jump)."""
+    return _serve_casino_subdir(
+        'slots',
+        '/casino/?tab=slots&utm_source=seo&utm_medium=deep_link&utm_campaign=casino_traffic',
+    )
+
+
+@all_page_bp.route('/casino/tables/', methods=['GET'])
+@all_page_bp.route('/casino/tables', methods=['GET'])
+def casino_tables_room_redirect():
+    """SEO / share deep-link into Tables room (OG HTML then client jump)."""
+    return _serve_casino_subdir(
+        'tables',
+        '/casino/?tab=tables&utm_source=seo&utm_medium=room_og&utm_campaign=casino_traffic#casino-blackjack',
+    )
+
+
+@all_page_bp.route('/casino/small-games/', methods=['GET'])
+@all_page_bp.route('/casino/small-games', methods=['GET'])
+def casino_small_games_room_redirect():
+    """SEO / share deep-link into small-games room (OG HTML then client jump)."""
+    return _serve_casino_subdir(
+        'small-games',
+        '/casino/?tab=small-games&utm_source=seo&utm_medium=deep_link&utm_campaign=casino_traffic',
+    )
+
+
+@all_page_bp.route('/casino/crash/', methods=['GET'])
+@all_page_bp.route('/casino/crash', methods=['GET'])
+def casino_crash_room_redirect():
+    """SEO / share deep-link into crash (OG HTML then client jump)."""
+    return _serve_casino_subdir(
+        'crash',
+        '/casino/?tab=home&utm_source=seo&utm_medium=deep_link&utm_campaign=casino_traffic#casino-crash',
+    )
+
+
+@all_page_bp.route('/r/', methods=['GET'])
+@all_page_bp.route('/r/<code>', methods=['GET'])
+def invite_party_landing(code: str = ''):
+    """Invite Party referral landing — free, fun, shareable /r/<code>."""
+    try:
+        base_path = _base_path()
+        page_dir = os.path.join(base_path, 'r')
+        if os.path.isfile(os.path.join(page_dir, 'index.html')):
+            resp = send_from_directory(page_dir, 'index.html', mimetype='text/html; charset=utf-8')
+            resp.headers['Cache-Control'] = 'public, max-age=120, stale-while-revalidate=60'
+            if code:
+                resp.headers['X-Invite-Code'] = str(code)[:32]
+            return resp
+    except Exception as exc:
+        return f'Error loading Invite Party: {exc}', 500
+    # Fallback deep-link into casino if landing page missing
+    clean = (code or '').strip()
+    if clean:
+        return redirect(
+            f'/casino/?ref={clean}&utm_source=referral&utm_medium=landing&utm_campaign=invite_party',
+            code=302,
+        )
+    return redirect('/casino/?utm_source=referral&utm_medium=landing&utm_campaign=invite_party', code=302)
+
+
 @all_page_bp.route('/casino/manifest.webmanifest', methods=['GET'])
 def casino_manifest():
     """PWA manifest for casino (Play TWA + installable web app)."""
@@ -275,6 +367,22 @@ def casino_manifest():
     except Exception:
         pass
     return 'Manifest not found', 404
+
+
+@all_page_bp.route('/casino/sw.js', methods=['GET'])
+def casino_service_worker():
+    """Casino PWA service worker (push + notificationclick)."""
+    try:
+        base_path = _base_path()
+        page_dir = os.path.join(base_path, 'casino')
+        if os.path.isfile(os.path.join(page_dir, 'sw.js')):
+            resp = send_from_directory(page_dir, 'sw.js', mimetype='application/javascript; charset=utf-8')
+            resp.headers['Cache-Control'] = 'no-cache'
+            resp.headers['Service-Worker-Allowed'] = '/casino/'
+            return resp
+    except Exception:
+        pass
+    return 'Service worker not found', 404
 
 
 @all_page_bp.route('/.well-known/assetlinks.json', methods=['GET'])
@@ -317,31 +425,11 @@ def well_known_aasa():
 
 @all_page_bp.route('/debugger/flask', methods=['GET'], endpoint='debugger_flask_template')
 @all_page_bp.route('/debugger/flask/', methods=['GET'], endpoint='debugger_flask_template_slash')
+@all_page_bp.route('/vidgenerator/debugger', methods=['GET'], endpoint='vidgenerator_debugger_redirect')
+@all_page_bp.route('/vidgenerator/debugger/', methods=['GET'], endpoint='vidgenerator_debugger_redirect_slash')
 def debugger_from_flask_template():
-    """
-    Same Production Debugger UI as /debugger, served via Flask's template loader
-    (backend/templates/debugger/index.html — kept in sync with root debugger/index.html).
-    """
-    try:
-        body = render_template('debugger/index.html')
-        resp = make_response(body)
-        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
-        resp.headers['Cache-Control'] = 'public, max-age=120, stale-while-revalidate=60'
-        resp.headers['ETag'] = CONTENT_VERSION
-        resp.headers['X-Content-Version'] = CONTENT_VERSION
-        resp.headers['X-Debugger-Served'] = 'flask-template'
-        return resp
-    except Exception as e:
-        base_path = _base_path()
-        fb_dir = os.path.join(base_path, 'debugger')
-        fb_file = os.path.join(fb_dir, 'index.html')
-        if os.path.isfile(fb_file):
-            resp = send_from_directory(fb_dir, 'index.html', mimetype='text/html; charset=utf-8')
-            resp.headers['X-Debugger-Served'] = 'static-fallback'
-            return resp
-        return f'<!DOCTYPE html><html><body><pre>Debugger template error: {e!s}</pre></body></html>', 500, {
-            'Content-Type': 'text/html; charset=utf-8',
-        }
+    """Lab + Debugger merged into /ops."""
+    return redirect('/ops', code=302)
 
 
 # Compendium (Rulebook V2.1) — page-1.html through page-10.html
@@ -512,9 +600,18 @@ _SITEMAP_PATHS = (
     '/camgirls/',
     '/exchange/',
     '/casino/',
+    '/casino/go/',
+    '/casino/slots/',
+    '/casino/tables/',
+    '/casino/small-games/',
+    '/casino/crash/',
+    '/r/',
+    '/discord-play/',
+    '/podcast/',
     '/hosting/',
     '/shop/',
     '/game/',
+    '/battle/',
     '/explorer/',
     '/compendium/',
     '/profile/',
@@ -543,10 +640,18 @@ def sitemap_xml():
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for path in _SITEMAP_PATHS:
         loc = base + (path if path != '/' else '/')
-        priority = '1.0' if path == '/' else ('0.9' if path in ('/hosting/', '/generator/', '/camgirls/', '/exchange/', '/casino/') else '0.7')
+        high = (
+            '/hosting/', '/generator/', '/camgirls/', '/exchange/', '/casino/',
+            '/casino/go/', '/casino/slots/', '/casino/tables/', '/casino/small-games/',
+            '/casino/crash/',
+            '/r/', '/discord-play/', '/podcast/', '/shop/',
+        )
+        priority = '1.0' if path == '/' else ('0.9' if path in high else '0.7')
+        changefreq = 'daily' if path.startswith('/casino') or path == '/' else 'weekly'
+        loc = base + (path if path != '/' else '/')
         lines.append('  <url>')
         lines.append(f'    <loc>{loc}</loc>')
-        lines.append(f'    <changefreq>weekly</changefreq>')
+        lines.append(f'    <changefreq>{changefreq}</changefreq>')
         lines.append(f'    <priority>{priority}</priority>')
         lines.append('  </url>')
     try:
@@ -573,6 +678,64 @@ def sitemap_xml():
     resp.headers['Content-Type'] = 'application/xml; charset=utf-8'
     resp.headers['Cache-Control'] = 'public, max-age=86400'
     return resp
+
+
+def _seo_ops_ok() -> bool:
+    """Ops token for the outbound ping helper; fails closed in production without a secret."""
+    import hmac
+    secret = (os.environ.get('MN2_OPS_SECRET') or '').strip()
+    if not secret:
+        return not (
+            os.environ.get('PRODUCTION', '').strip().lower() in ('1', 'true', 'yes')
+            or os.environ.get('FLASK_ENV', '').strip().lower() == 'production'
+        )
+    token = (request.headers.get('X-Ops-Token') or '').strip()
+    return bool(token) and hmac.compare_digest(token.encode('utf-8'), secret.encode('utf-8'))
+
+
+@all_page_bp.route('/api/seo/ping-sitemap', methods=['POST'])
+def seo_ping_sitemap():
+    """Ping Google/Bing sitemap endpoints + optional IndexNow (ops helper, X-Ops-Token)."""
+    if not _seo_ops_ok():
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')
+    sitemap = f'{base}/sitemap.xml'
+    results = []
+    for name, ping_tmpl in (
+        ('google', 'https://www.google.com/ping?sitemap={sitemap}'),
+        ('bing', 'https://www.bing.com/ping?sitemap={sitemap}'),
+    ):
+        try:
+            ping_url = ping_tmpl.format(sitemap=urllib.parse.quote(sitemap, safe=''))
+            req = urllib.request.Request(ping_url, method='GET')
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                results.append({'engine': name, 'status': getattr(resp, 'status', 200), 'ok': True})
+        except Exception as exc:
+            results.append({'engine': name, 'ok': False, 'error': str(exc)[:200]})
+
+    indexnow_key = (os.environ.get('INDEXNOW_KEY') or '').strip()
+    if indexnow_key:
+        try:
+            payload = json.dumps({
+                'host': urllib.parse.urlparse(base).hostname or 'masternoder.dk',
+                'key': indexnow_key,
+                'keyLocation': f'{base}/{indexnow_key}.txt',
+                'urlList': [base + p for p in _SITEMAP_PATHS[:12]],
+            }).encode('utf-8')
+            req = urllib.request.Request(
+                'https://api.indexnow.org/indexnow',
+                data=payload,
+                headers={'Content-Type': 'application/json; charset=utf-8'},
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                results.append({'engine': 'indexnow', 'status': getattr(resp, 'status', 200), 'ok': True})
+        except Exception as exc:
+            results.append({'engine': 'indexnow', 'ok': False, 'error': str(exc)[:200]})
+    else:
+        results.append({'engine': 'indexnow', 'ok': False, 'skipped': 'INDEXNOW_KEY not set'})
+
+    return jsonify({'success': True, 'sitemap': sitemap, 'results': results})
 
 
 # --- /vidgenerator redirects (301 to root) ---

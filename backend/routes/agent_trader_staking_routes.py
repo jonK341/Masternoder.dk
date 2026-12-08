@@ -54,8 +54,9 @@ def trader_staking_join_pool():
         return jsonify({"success": False, "error": "admin_required"}), 403
     body = request.get_json(silent=True) or {}
     dry_run = bool(body.get("dry_run"))
+    fund = True if body.get("fund") is None else bool(body.get("fund"))
     from backend.services.agent_trader_staking_service import join_trader_agents_to_pool
-    result = join_trader_agents_to_pool(dry_run=dry_run)
+    result = join_trader_agents_to_pool(dry_run=dry_run, fund=fund)
     code = 200 if result.get("success") else 400
     return jsonify(result), code
 

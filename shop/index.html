@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <script>window._pageLoadStart = performance.now();</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,8 +14,6 @@
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css">
     <link rel="stylesheet" href="/static/css/loading-states.css">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css">
-    <link rel="stylesheet" href="/static/css/nav-portal-themes.css?v=20261002">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
@@ -44,7 +47,7 @@
                 <a href="/stats" class="nav-link">Stats</a>
                 <a href="/gallery" class="nav-link">Gallery</a>
                 <a href="/generator" class="nav-link">Generator</a>
-                <a href="/lab" class="nav-link" title="Research, exploration pulse, co-tech">Lab</a>
+                <a href="/ops#research" class="nav-link" title="Research, exploration pulse, co-tech">Ops / Lab</a>
                 <a href="/profile" class="nav-link" title="Profile &amp; account">Profile</a>
             </div>
         </div>
@@ -67,6 +70,7 @@
                 <p class="fp-hero-text">Same account as Profile — earn in-game, buy with coins, top up with PayPal, or pay catalog lines from your MN2 wallet.</p>
                 <div class="fp-hero-actions">
                     <button type="button" class="fp-primary-action" id="shop-hero-refresh">Refresh shop</button>
+                    <a class="fp-secondary-action" href="/casino/?utm_source=shop&utm_medium=hero&utm_campaign=casino_traffic">Play Casino</a>
                     <a class="fp-secondary-action" href="/profile?tab=shop">Your inventory</a>
                     <a class="fp-secondary-action" href="/">Start page</a>
                 </div>
@@ -128,7 +132,7 @@
         <details class="shop-ops">
             <summary>Operator notes and API checks</summary>
         <div class="shop-lab-rulebook-strip">
-            <strong>Lab &amp; rulebooks</strong> — Same <code>game_user_id</code> as this shop: <a href="/lab">open Lab</a> for research and co-tech. See <code>docs/RULEBOOK_CANON.md</code> and <code>data/rulebook_v9_shop.json</code>.
+            <strong>Lab &amp; rulebooks</strong> — Same <code>game_user_id</code> as this shop: <a href="/ops#research">open Ops / Lab</a> for research and co-tech. See <code>docs/RULEBOOK_CANON.md</code> and <code>data/rulebook_v9_shop.json</code>.
         </div>
 
         <div id="shop-product-line-card" class="shop-product-line-card" style="margin: 12px 0; padding: 14px 16px; background: var(--bg-card); border: 1px solid var(--border-primary); border-radius: var(--radius-lg);">
@@ -3436,7 +3440,7 @@
         </div>
     </div>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
-    <script src="/static/js/navigation-toolbar.js" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="shop" defer></script>
     <script src="/static/js/mn2-wallet.js?v=20261010" defer></script>
     <script src="/static/js/mn2-withdrawal-security.js?v=20260614d" defer></script>

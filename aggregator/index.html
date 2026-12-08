@@ -1,11 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aggregator — Monitor play &amp; intelligence hub</title>
     <link rel="stylesheet" href="/static/css/modern-design-system.css">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/page-layout-metrics.css">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
@@ -16,6 +20,15 @@
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
 </head>
 <body class="layout-standard layout-aggregator-tech">
+    <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search || '');
+        if (q.get('embedded') === '1' || q.get('full') === '1') return;
+        window.location.replace('/ops#aggregator');
+      } catch (e) { /* keep page */ }
+    })();
+    </script>
     <div class="bg-animated"></div>
     <nav class="agg-top-nav" aria-label="Primary">
         <div class="agg-top-nav-inner">
@@ -215,7 +228,7 @@
     </main>
 
     <script src="/static/js/user-id.js?v=20261010b"></script>
-<script src="/static/js/navigation-toolbar.js?v=20260618a"></script>
+<script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="aggregator"></script>
     <script src="/static/js/mn2-site-bridge.js?v=20260614a"></script>
     <script src="/static/js/aggregator-mn2-crypto.js?v=20260614d"></script>

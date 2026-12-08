@@ -59,6 +59,7 @@ tests/unit/test_mn2_order_payment.py
 tests/unit/test_mn2_p0_round2.py
 tests/unit/test_mn2_p0_transparency.py
 tests/unit/test_mn2_price_median.py
+tests/unit/test_mn2_rpc_warmup_guard.py
 tests/unit/test_mn2_spork.py
 tests/unit/test_mn2_spork_gates.py
 tests/unit/test_mn2_staking.py
@@ -92,6 +93,12 @@ tests/unit/test_trader_intelligence.py
 tests/unit/test_treasury_pool_sync.py
 tests/unit/test_treasury_signoff.py
 tests/unit/test_user_page_routes.py
+tests/unit/test_economy_auth.py
+tests/unit/test_agent_trader_staking.py
+tests/unit/test_platform_db_enhancements.py
+tests/unit/test_signal_processor_json_get.py
+tests/unit/test_misc_backend_auth_gates.py
+tests/unit/test_mn_portal_topnav_static.py
 tests/unit/test_starmap25_package_atlas.py
 tests/unit/test_mn2_limb_battle.py
 tests/unit/test_mn2_limb_contracts.py

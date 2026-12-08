@@ -699,4 +699,29 @@ def build_seed_shop_items(*, include_dynamic_offers=True):
     for nm, desc, icon, iid, price, rarity in lab_wave_v21:
         add(nm, desc, "lab", price, icon, rarity, tags=["lab", "lab_wave_v21", "shop_wave_jun2026"], item_id=iid)
 
+    # ---- Frontpage Sound System / documentary upgrades (Nov 2026) ----
+    sound_system_upgrades = [
+        ("Sound System Pro Deck", "Unlocks Focus/Stars/Battle presets plus documentary transport on the frontpage console.", "🎛️", "sound-pro-deck", 120, "rare"),
+        ("128 Screen Documentary Pack", "Adds the 128×128 documentary viewport and Neonparagraffen stage styling.", "📺", "sound-128-screen-pack", 95, "rare"),
+        ("Music Biz 30m Pass", "Inventory flair for the 30-minute music-industry documentary in Sound System.", "🎬", "sound-music-biz-30m", 150, "epic"),
+        ("Neonparagraffen Reel Pack", "Styk 1.A + 1.B reel buttons and synced soundtrack unlock badge.", "🎵", "sound-neonparagraffen-pack", 80, "rare"),
+        ("Analog Gain Stage", "Cosmetic dB soundbar upgrade — volume curve stays local.", "📶", "sound-analog-gain", 45, "common"),
+        ("Paper Like Token", "Paper-only likes on the documentary screen (local counter, no wallet debit).", "♡", "sound-paper-like", 15, "common"),
+        ("Podcast Console Link", "Pins podcast deep-link on Sound System extras row.", "🎙️", "sound-podcast-link", 40, "common"),
+        ("Music News Feed Chip", "Shows music-business news chips under the sound console.", "📰", "sound-news-feed", 35, "common"),
+        ("Generator Sync Booster", "Flair: marks generator→sound-system documentary handoff as unlocked.", "⚙️", "sound-generator-sync", 110, "rare"),
+        ("Battle Drive Amp", "Cosmetic amp badge for Battle mode pulses on the frontpage deck.", "⚔️", "sound-battle-amp", 55, "common"),
+    ]
+    for nm, desc, icon, iid, price, rarity in sound_system_upgrades:
+        add(
+            nm,
+            desc,
+            "sound_system",
+            price,
+            icon,
+            rarity,
+            tags=["sound_system", "frontpage", "documentary", "shop_wave_nov2026"],
+            item_id=iid,
+        )
+
     return items

@@ -268,40 +268,20 @@ class AgentSkillSets {
         return unlockedAbilities;
     }
 
-    // Dispatch ability unlock event
+    // Dispatch ability unlock event (no floating widget)
     dispatchAbilityUnlock(pointType, ability) {
         const event = new CustomEvent('abilityUnlocked', {
             detail: { pointType, ability }
         });
         document.dispatchEvent(event);
-        
-        // Show notification
         this.showUnlockNotification(ability);
     }
 
-    // Show unlock notification
+    // Floating ability-unlock widget retired site-wide.
     showUnlockNotification(ability) {
-        const notification = document.createElement('div');
-        notification.className = 'ability-unlock-notification';
-        notification.innerHTML = `
-            <div class="unlock-icon">✨</div>
-            <div class="unlock-content">
-                <div class="unlock-title">Ability Unlocked!</div>
-                <div class="unlock-name">${ability.name}</div>
-                <div class="unlock-multiplier">${ability.multiplier}x Multiplier</div>
-            </div>
-        `;
-        
-        document.body.appendChild(notification);
-        
-        // Animate in
-        setTimeout(() => notification.classList.add('show'), 10);
-        
-        // Remove after animation
-        setTimeout(() => {
-            notification.classList.remove('show');
-            setTimeout(() => notification.remove(), 300);
-        }, 3000);
+        document.querySelectorAll('.ability-unlock-notification').forEach((el) => {
+            if (el.parentNode) el.parentNode.removeChild(el);
+        });
     }
 
     // Get agent skill summary
