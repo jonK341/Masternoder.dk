@@ -69,12 +69,17 @@ def test_legacy_vidgenerator_paths_redirect_to_root_site():
 def test_wallet_and_staking_pages_are_first_class():
     client = _app().test_client()
 
-    expected = {
-        "/wallets/": "Wallets",
-        "/staking-leaderboard/": "Staking leaderboard",
-        "/staking-teams/": "Staking teams",
-    }
-    for path, marker in expected.items():
+    response = client.get("/wallets/")
+    assert response.status_code == 200
+    assert "Wallets" in response.get_data(as_text=True)
+
+    # Staking pages were merged into tabs of the MN2 crypto hub (portal consolidation).
+    for path, tab in {
+        "/staking-leaderboard/": "leaderboard",
+        "/staking-teams/": "teams",
+        "/staking-monitor/": "staking",
+        "/proof-of-reserves/": "reserves",
+    }.items():
         response = client.get(path)
-        assert response.status_code == 200, path
-        assert marker in response.get_data(as_text=True), path
+        assert response.status_code == 301, path
+        assert response.headers["Location"].endswith(f"/explorer?tab={tab}"), path
