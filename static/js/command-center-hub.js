@@ -23,7 +23,7 @@
     battle: [
       { title: 'Quick Battle', href: '/battle/', desc: 'Instant fights', reward: 'MN2 per win' },
       { title: 'Battlegrounds', href: '/battlegrounds/', desc: 'Zone control', reward: 'MN2 pool' },
-      { title: 'Champions League', href: '/champions-league/', desc: 'Season ladder', reward: 'Trophy MN2' },
+      { title: 'Champions League', href: '/battle', desc: 'Season ladder', reward: 'Trophy MN2' },
     ],
     trophies: [
       { title: 'Trophy table', href: '/trophies/', desc: 'All definitions', reward: 'Collector income' },

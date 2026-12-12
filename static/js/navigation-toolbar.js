@@ -82,7 +82,6 @@
             { name: 'Library', icon: '📖', url: APP_BASE + '/compendium/?calm=1', id: 'library', title: 'Calm reading — rulebooks V1–V16, compendium points' },
             { name: 'Ops / Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
             { name: 'Agent Support', icon: '🛠️', url: APP_BASE + '/agent_support', id: 'agent_support', title: 'Tickets, AI API keys, tools' },
-            { name: 'API Lab', icon: '🧪', url: APP_BASE + '/api-lab', id: 'api_lab', title: 'Browse API categories and try endpoints' },
             { name: 'Aggregator', icon: '📡', url: APP_BASE + '/aggregator', id: 'aggregator', title: '75 AI aggregators — catalog, top 25, control panel' },
             { name: 'Battlegrounds', icon: '🗺️', url: APP_BASE + '/battlegrounds', id: 'battlegrounds' },
             { name: 'Star Map 25', icon: '🗺️', url: APP_BASE + '/starmap25', id: 'starmap25' },
@@ -92,11 +91,7 @@
             { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'exchange', favorite: true, title: '25-crypto exchange — swap, limits, staking, tax records' },
             { name: 'Market', icon: '📈', url: APP_BASE + '/market', id: 'market', title: 'NFT editions + P2P MN2 marketplace' },
             { name: 'NFT Hub', icon: '💎', url: APP_BASE + '/nft', id: 'nft', title: 'Numbered NFT editions — primary, resale, profile avatar' },
-            { name: 'Staking Rank', icon: '🌱', url: APP_BASE + '/staking-leaderboard', id: 'staking_leaderboard', title: 'MN2 staking leaderboard' },
-            { name: 'Staking Teams', icon: '🤝', url: APP_BASE + '/staking-teams', id: 'staking_teams', title: 'MN2 staking team leaderboard' },
             { name: 'Profit Daemon', icon: '⚡', url: APP_BASE + '/profit/', id: 'profit', title: '24/7 live profit daemon monitor, news, rentals' },
-            { name: 'Agents Control', icon: '🤖', url: APP_BASE + '/dashboard/agents_control', id: 'agents_control', title: 'Agents control board' },
-            { name: 'Customers', icon: '👥', url: APP_BASE + '/customers', id: 'customers', title: 'Customer directory' },
             { name: 'Hosting', icon: '🖥️', url: APP_BASE + '/hosting', id: 'hosting', title: 'Masternode hosting' },
             { name: 'Camgirls', icon: '💃', url: APP_BASE + '/camgirls', id: 'camgirls' }
         ],
@@ -428,10 +423,10 @@
                 NAV_CATEGORIES = [
                     { id: 'play', label: 'Play', menuTitle: 'Play portals', smiley: '🎮', gif: 'play.gif', ids: ['game', 'battle', 'trophies', 'quests', 'casino', 'battlegrounds', 'starmap25'] },
                     { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile', 'nft', 'market'] },
-                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'nft', 'wallets', 'explorer', 'profit', 'staking_leaderboard', 'staking_teams', 'hosting', 'market'] },
+                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'wallets', 'explorer', 'profit', 'hosting'] },
                     { id: 'create', label: 'Create', menuTitle: 'Create & publish', smiley: '🎬', gif: 'create.gif', ids: ['generator', 'create_app', 'podcast', 'gallery'] },
-                    { id: 'intel', label: 'Ops / Lab', menuTitle: 'Ops / Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'api_lab', 'aggregator', 'agents', 'agent_support', 'agents_control'] },
-                    { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls', 'customers'] },
+                    { id: 'intel', label: 'Ops / Lab', menuTitle: 'Ops / Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'aggregator', 'agents', 'agent_support'] },
+                    { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls'] },
                 ];
             }
             mountToolbar();
@@ -860,7 +855,7 @@
                 <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/profile?tab=points'">
                     <span>📈</span> Points &amp; statistics
                 </div>
-                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/achievements'">
+                <div class="nav-toolbar-dropdown-item" onclick="window.location.href='/trophies'">
                     <span>🏆</span> Achievements
                 </div>
                 <div class="nav-toolbar-dropdown-item" onclick="showUserSettings()">

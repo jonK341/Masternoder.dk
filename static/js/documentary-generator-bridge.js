@@ -156,7 +156,7 @@
     if (header && !document.getElementById('gen-switch-link')) {
         var link = document.createElement('a');
         link.id = 'gen-switch-link';
-        link.href = '/generator/hub';
+        link.href = '/generator';
         link.textContent = 'Previous generator';
         link.style.cssText = 'margin-left:12px;font-size:0.85rem;color:#00d4ff;text-decoration:none;';
         header.appendChild(link);

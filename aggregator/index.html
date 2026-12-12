@@ -183,6 +183,9 @@
         <section class="agg-tab-panel" data-agg-tab="fulfillment" hidden aria-label="Customer fulfillment">
             <h2 style="color:var(--primary);font-size:1.15rem;margin:0 0 12px;">Customer fulfillment</h2>
             <div id="agg-fulfillment-body"><p class="agg-v2-muted">Loading fulfillment playbook…</p></div>
+            <h3 style="color:var(--primary);font-size:1rem;margin:22px 0 8px;">Customer directory</h3>
+            <p class="agg-v2-muted" id="agg-customers-stats">Admin only — open with <code>?ops_secret=…</code>.</p>
+            <div id="agg-customers-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;"></div>
         </section>
 
         <section class="agg-tab-panel" data-agg-tab="progress" hidden aria-label="Progress monitor">
@@ -331,5 +334,41 @@
         }
       });
     </script>
+<script>
+(function () {
+  // Folded in from the retired /customers page (admin only; needs ?ops_secret=…).
+  var done = false;
+  async function loadCustomers() {
+    if (done) return; done = true;
+    var secret = new URLSearchParams(location.search).get('ops_secret') || '';
+    var hdr = secret ? {'X-Ops-Secret': secret} : {};
+    var statsEl = document.getElementById('agg-customers-stats');
+    var grid = document.getElementById('agg-customers-grid');
+    if (!statsEl || !grid) return;
+    try {
+      var s = await fetch('/api/customers/stats', {headers: hdr}).then(function (r) { return r.json(); });
+      if (s.success) statsEl.textContent = 'Total: ' + (s.total || 0) + ' · Active: ' + (s.active || 0);
+    } catch (e) {}
+    try {
+      var r = await fetch('/api/customers?limit=48', {headers: hdr}).then(function (r) { return r.json(); });
+      if (!r.success) { grid.innerHTML = '<p class="agg-v2-muted">Admin access required (ops secret).</p>'; return; }
+      grid.innerHTML = (r.customers || []).map(function (c) {
+        var d = document.createElement('div');
+        d.className = 'agg-v2-card';
+        var img = document.createElement('img'); img.alt = ''; img.width = 48; img.height = 48;
+        img.src = c.avatar_url || '/static/img/agents/default.svg';
+        var u = document.createElement('div'); u.textContent = c.user_id;
+        var b = document.createElement('small'); b.textContent = (c.mn2_balance || 0).toFixed(4) + ' MN2';
+        d.appendChild(img); d.appendChild(u); d.appendChild(b);
+        return d.outerHTML;
+      }).join('');
+    } catch (e) { grid.textContent = 'Failed to load customers.'; }
+  }
+  document.addEventListener('click', function (ev) {
+    if (ev.target.closest && ev.target.closest('[data-agg-tab="fulfillment"]')) loadCustomers();
+  });
+  if (new URLSearchParams(location.search).get('tab') === 'fulfillment') document.addEventListener('DOMContentLoaded', loadCustomers);
+})();
+</script>
 </body>
 </html>
