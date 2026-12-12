@@ -2,12 +2,24 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="refresh" content="0;url=/ops">
-  <link rel="canonical" href="/ops">
-  <title>Redirecting to Ops…</title>
-  <script>location.replace('/ops' + (location.hash || ''));</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="canonical" href="/lab">
+  <title>Moved — MasterNoder</title>
+  <!-- Redirect stub: this page was merged into /ops. Keeps ?query and #hash. -->
+  <script>
+  (function () {
+    var t = "/ops", i = t.indexOf("#"), th = i >= 0 ? t.slice(i) : "";
+    if (i >= 0) t = t.slice(0, i);
+    var j = t.indexOf("?"), tq = j >= 0 ? t.slice(j + 1) : "", path = j >= 0 ? t.slice(0, j) : t;
+    var p = new URLSearchParams(location.search), o = new URLSearchParams(tq);
+    o.forEach(function (v, k) { p.set(k, v); });
+    var qs = p.toString();
+    location.replace(path + (qs ? "?" + qs : "") + (th || location.hash));
+  })();
+  </script>
 </head>
 <body>
-  <p>Lab moved to <a href="/ops">/ops</a>.</p>
+  <p>This page moved to <a href="/ops">/ops</a>.</p>
 </body>
 </html>

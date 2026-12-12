@@ -23,10 +23,10 @@
       "categories": [
         { "id": "play", "label": "Play", "menuTitle": "Play portals", "smiley": "🎮", "gif": "play.gif", "ids": ["game", "battle", "trophies", "quests", "casino", "battlegrounds", "starmap25"] },
         { "id": "account", "label": "Shop & profile", "menuTitle": "Shop & profile", "smiley": "🛒", "gif": "account.gif", "ids": ["shop", "profile", "nft", "market"] },
-        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "staking_leaderboard", "staking_teams", "hosting", "market"] },
+        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "hosting", "market"] },
         { "id": "create", "label": "Create", "menuTitle": "Create & publish", "smiley": "🎬", "gif": "create.gif", "ids": ["generator", "create_app", "podcast", "gallery"] },
-        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["lab", "aggregator", "agents", "agent_support", "agents_control", "debugger"] },
-        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls", "customers"] }
+        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["aggregator", "agents", "agent_support"] },
+        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls"] }
       ]
     },
     "home_portal_void_v1": {
@@ -38,10 +38,10 @@
       "categories": [
         { "id": "play", "label": "Play", "menuTitle": "Play portals", "smiley": "🎮", "gif": "play.gif", "ids": ["game", "battle", "trophies", "quests", "casino", "battlegrounds", "starmap25"] },
         { "id": "account", "label": "Shop & profile", "menuTitle": "Shop & profile", "smiley": "🛒", "gif": "account.gif", "ids": ["shop", "profile", "nft", "market"] },
-        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "staking_leaderboard", "staking_teams", "hosting", "market"] },
+        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "hosting", "market"] },
         { "id": "create", "label": "Create", "menuTitle": "Create & publish", "smiley": "🎬", "gif": "create.gif", "ids": ["generator", "create_app", "podcast", "gallery"] },
-        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["lab", "aggregator", "agents", "agent_support", "agents_control", "debugger"] },
-        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls", "customers"] }
+        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["aggregator", "agents", "agent_support"] },
+        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls"] }
       ]
     },
     "exchange_focus_v1": {
@@ -51,12 +51,12 @@
       "theme": "exchange_ice",
       "favorites": ["exchange", "nft", "wallets", "profit", "shop"],
       "categories": [
-        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "staking_leaderboard", "staking_teams", "hosting", "market"] },
+        { "id": "finance", "label": "MN2 & exchange", "menuTitle": "MN2 & exchange", "smiley": "💠", "gif": "finance.gif", "ids": ["exchange", "nft", "wallets", "explorer", "profit", "hosting", "market"] },
         { "id": "play", "label": "Play", "menuTitle": "Play portals", "smiley": "🎮", "gif": "play.gif", "ids": ["game", "battle", "trophies", "quests", "casino", "battlegrounds", "starmap25"] },
         { "id": "account", "label": "Shop & profile", "menuTitle": "Shop & profile", "smiley": "🛒", "gif": "account.gif", "ids": ["shop", "profile", "nft", "market"] },
         { "id": "create", "label": "Create", "menuTitle": "Create & publish", "smiley": "🎬", "gif": "create.gif", "ids": ["generator", "create_app", "podcast", "gallery"] },
-        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["lab", "aggregator", "agents", "agent_support", "agents_control", "debugger"] },
-        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls", "customers"] }
+        { "id": "intel", "label": "Lab & agents", "menuTitle": "Lab & agents", "smiley": "🤖", "gif": "intel.gif", "ids": ["aggregator", "agents", "agent_support"] },
+        { "id": "social", "label": "Social & news", "menuTitle": "Social & news", "smiley": "💬", "gif": "social.gif", "ids": ["social", "news", "library", "camgirls"] }
       ]
     }
   },

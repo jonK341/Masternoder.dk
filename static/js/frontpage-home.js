@@ -644,8 +644,6 @@
         { href: '/battle', label: 'Battle', icon: '⚔️', tags: ['compete'] },
         { href: '/economy/', label: 'MN2 Economy', icon: '💹', tags: ['economy', 'evening', 'progress'] },
         { href: '/wallets', label: 'Wallets', icon: '💾', tags: ['economy', 'account'] },
-        { href: '/staking-leaderboard', label: 'Staking Rank', icon: '🌱', tags: ['economy', 'progress'] },
-        { href: '/staking-teams', label: 'Staking Teams', icon: '🤝', tags: ['economy', 'progress'] },
         { href: '/shop', label: 'Shop', icon: '🛒', tags: ['economy'] },
         { href: '/nft', label: 'NFT Hub', icon: '💎', tags: ['economy', 'collect'] },
         { href: '/exchange', label: 'Exchange', icon: '💱', tags: ['economy'] },

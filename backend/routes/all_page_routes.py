@@ -2,6 +2,7 @@
 All Page Routes
 Generic routes for serving HTML pages from project root (static/, index.html, generator/, etc.)
 """
+from urllib.parse import urlsplit, urlencode, parse_qsl
 from flask import Blueprint, send_from_directory, redirect, request, render_template, make_response, jsonify
 import json
 import os
@@ -41,27 +42,89 @@ def serve_static(filename):
 # All pages are registered automatically from this list (create_page_route below).
 # Add any new page subdir with index.html at project root here to expose it.
 PAGES = [
-    'gallery', 'battle', 'shop', 'debugger',
-    'quests', 'news', 'battlegrounds', 'champions-league',
+    'gallery', 'battle', 'shop',
+    'quests', 'news', 'battlegrounds',
     'rights-law', 'theme_premium',
-    'agent_support', 'game', 'generator', 'lab', 'ops',
+    'agent_support', 'game', 'generator', 'ops',
     'social', 'profile', 'user', 'trophies',
     'compendium', 'starmap25',
-    'aggregator', 'staking-monitor', 'staking-leaderboard', 'staking-teams',
-    'social-monitor', 'explorer', 'proof-of-reserves',
-    'market', 'nft', 'exchange', 'casino', 'customers', 'camgirls', 'command-center', 'hosting',
+    'aggregator', 'explorer',
+    'market', 'nft', 'exchange', 'casino', 'camgirls', 'command-center', 'hosting',
     'profit',
     'wallets', 'podcast', 'create-app', 'business-control',
-    'api-lab',
+    'discord-play',
 ]
 
-# Legacy page aliases that no longer have standalone index.html files.
+# Retired / merged pages (portal consolidation). Every key is an old page path (no leading slash)
+# and every value is its new home. Redirects are 301 and keep the original query string; targets may
+# carry their own ?tab= / #hash. The same map is enforced by a before_app_request hook below so the
+# redirect wins even when another blueprint also registers the old URL, and in LITE_APP mode.
+# Mirrored by redirect-stub index.html files in the old page directories (nginx serves those
+# straight from disk before Flask is asked).
 _PAGE_REDIRECTS = {
+    # earlier aliases
     'achievements': '/trophies',
     'chat': '/ops#discussion',
     'lab': '/ops',
     'debugger': '/ops',
+    'debugger/dashboard': '/ops',
+    # MN2 crypto hub: staking pages are tabs of /explorer
+    'staking-leaderboard': '/explorer?tab=leaderboard',
+    'staking-teams': '/explorer?tab=teams',
+    'staking-monitor': '/explorer?tab=staking',
+    'proof-of-reserves': '/explorer?tab=reserves',
+    # admin / monitor pages folded into their parent portal page
+    'dashboard/agents_control': '/agents?tab=control',
+    'social-monitor': '/social?tab=network',
+    'customers': '/aggregator?tab=fulfillment',
+    'api-lab': '/ops#apis',
+    'generator/hub': '/generator',
+    'dashboard/points': '/profile?tab=points',
+    # legal: /legal/terms is the full terms page
+    'terms': '/legal/terms',
+    # retired, zero-hit, unlinked pages -> nearest equivalent
+    'academic-perspective': '/compendium',
+    'advanced_calculator': '/game',
+    'beta_testing': '/ops',
+    'champions-league': '/battle',
+    'danish-divine-tech-tree': '/game',
+    'editor': '/generator',
+    'milkyway': '/starmap25',
+    'monetization': '/shop',
+    'tech-tree': '/game',
+    'time-achievement-guides': '/trophies',
+    'trophie': '/trophies',
+    'victory-tech-tree': '/game',
 }
+
+# Real pages that exist as files but had no route (404). Served as-is.
+_STATIC_PAGE_FILES = {
+    '/legal/terms': ('legal', 'terms'),
+    '/legal/privacy': ('legal', 'privacy'),
+}
+
+
+def _norm_page_path(path: str) -> str:
+    p = path or '/'
+    if p.endswith('/index.html'):
+        p = p[:-len('/index.html')] or '/'
+    if len(p) > 1:
+        p = p.rstrip('/')
+    return p
+
+
+def _redirect_with_query(target: str):
+    """301 to target, keeping the request's query string (target's own params win)."""
+    parts = urlsplit(target)
+    params = dict(parse_qsl(request.query_string.decode('utf-8', 'ignore'), keep_blank_values=True))
+    params.update(dict(parse_qsl(parts.query, keep_blank_values=True)))
+    url = parts.path
+    if params:
+        url += '?' + urlencode(params)
+    if parts.fragment:
+        url += '#' + parts.fragment
+    return redirect(url, code=301)
+
 
 # Pages removed from PAGES: redirect HTML routes not covered by dashboard_page_routes
 _CONSOLIDATED_PROFILE_TABS = {
@@ -95,19 +158,51 @@ def _register_page_redirects():
 
     def _make_handler(target: str, name: str):
         def _redirect():
-            return redirect(target, code=301)
+            return _redirect_with_query(target)
 
         _redirect.__name__ = name
         return _redirect
 
     for slug, target in _PAGE_REDIRECTS.items():
-        safe = slug.replace('-', '_')
+        safe = slug.replace('-', '_').replace('/', '_')
         handler = _make_handler(target, f'redirect_{safe}_page')
         all_page_bp.add_url_rule(f'/{slug}', view_func=handler, strict_slashes=False)
         all_page_bp.add_url_rule(f'/{slug}/index.html', view_func=handler)
 
 
 _register_page_redirects()
+
+
+@all_page_bp.before_app_request
+def _retired_page_redirect():
+    """Enforce the retired-page map before routing, whichever blueprint also claims the URL."""
+    if request.method not in ('GET', 'HEAD'):
+        return None
+    target = _PAGE_REDIRECTS.get(_norm_page_path(request.path).lstrip('/'))
+    if target:
+        return _redirect_with_query(target)
+    return None
+
+
+def _register_static_page_files():
+    def _make_handler(dir_parts):
+        def _serve():
+            base_path = _base_path()
+            resp = send_from_directory(os.path.join(base_path, *dir_parts), 'index.html',
+                                       mimetype='text/html; charset=utf-8')
+            resp.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=60'
+            return resp
+
+        _serve.__name__ = 'static_page_' + '_'.join(dir_parts)
+        return _serve
+
+    for route, dir_parts in _STATIC_PAGE_FILES.items():
+        h = _make_handler(dir_parts)
+        all_page_bp.add_url_rule(route, view_func=h, strict_slashes=False)
+        all_page_bp.add_url_rule(route + '/index.html', view_func=h)
+
+
+_register_static_page_files()
 
 
 @all_page_bp.route('/', methods=['GET'])
@@ -546,23 +641,6 @@ def compendium_hunters_rulebook():
     except Exception:
         pass
     return "Page not found", 404
-
-
-@all_page_bp.route('/dashboard/agents_control', methods=['GET'])
-@all_page_bp.route('/dashboard/agents_control/', methods=['GET'])
-@all_page_bp.route('/dashboard/agents_control/index.html', methods=['GET'])
-def dashboard_agents_control():
-    """Serve dashboard/agents_control/index.html."""
-    try:
-        base_path = _base_path()
-        page_path = os.path.join(base_path, 'dashboard', 'agents_control', 'index.html')
-        if os.path.exists(page_path):
-            with open(page_path, 'r', encoding='utf-8') as f:
-                content = f.read()
-            return content, 200, {'Content-Type': 'text/html; charset=utf-8', 'X-Content-Version': CONTENT_VERSION}
-    except Exception:
-        pass
-    return '<html><body><h1>Agents Control</h1><p>Not found</p></body></html>', 404
 
 
 # Agents page — dedicated route to avoid endpoint-naming conflicts with create_page_route loop

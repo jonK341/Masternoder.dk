@@ -94,10 +94,10 @@
   var NAV_GROUPS = [
     { id: 'all', label: 'All', ids: [] },
     { id: 'play', label: 'Play', ids: ['game', 'battle', 'trophies', 'quests', 'casino', 'battlegrounds', 'starmap25'] },
-    { id: 'create', label: 'Create', ids: ['generator', 'podcast', 'gallery', 'lab', 'library'] },
-    { id: 'market', label: 'Market', ids: ['shop', 'exchange', 'market', 'wallets', 'explorer', 'staking_leaderboard', 'staking_teams'] },
-    { id: 'people', label: 'People', ids: ['profile', 'agents', 'social', 'chat', 'customers', 'camgirls'] },
-    { id: 'ops', label: 'Ops', ids: ['agent_support', 'debugger', 'aggregator', 'agents_control', 'hosting', 'profit', 'news'] },
+    { id: 'create', label: 'Create', ids: ['generator', 'podcast', 'gallery', 'library'] },
+    { id: 'market', label: 'Market', ids: ['shop', 'exchange', 'market', 'wallets', 'explorer'] },
+    { id: 'people', label: 'People', ids: ['profile', 'agents', 'social', 'chat', 'camgirls'] },
+    { id: 'ops', label: 'Ops', ids: ['agent_support', 'aggregator', 'hosting', 'profit', 'news'] },
   ];
 
   var MARKETPLACE_TIERS = [
