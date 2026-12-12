@@ -226,7 +226,7 @@
       if (rpcErr) staleEl.textContent = 'RPC stale: ' + rpcErr;
     }
 
-    applySoldOut(open);
+    applySoldOut(d.checkout_open !== false ? open : 0, d.checkout_closed_reason);
     applyPricing();
     fleetCache = d.hosts || [];
     renderFleet(fleetCache);
@@ -344,16 +344,26 @@
     }
     var subBtn = q('host-subscribe-monthly');
     if (subBtn) subBtn.style.display = lease ? '' : 'none';
-    applySoldOut(lastService ? lastService.slots_available : null);
+    applySoldOut(
+      lastService ? (lastService.checkout_open !== false ? lastService.slots_available : 0) : null,
+      lastService ? lastService.checkout_closed_reason : null
+    );
   }
 
-  function applySoldOut(open) {
+  function applySoldOut(open, reason) {
     var inv = inventoryAvail();
     var lease = checkoutMode === 'lease';
     var soldOut = lease ? (inv <= 0) : (open != null && Number(open) <= 0);
     var banner = q('host-sold-out');
     var card = q('host-checkout-card');
-    if (banner) banner.hidden = !soldOut || lease;
+    if (banner) {
+      banner.hidden = !soldOut || lease;
+      if (soldOut && !lease && reason === 'no_collateral_utxos') {
+        banner.textContent = 'Checkout paused — no free 5,000 MN2 collateral outputs in the ops wallet.';
+      } else if (soldOut && !lease) {
+        banner.textContent = 'No hosting slots open right now — check back after ops adds capacity.';
+      }
+    }
     if (card) card.classList.toggle('host-checkout-card--sold-out', soldOut);
     document.querySelectorAll('#host-checkout-actions .host-btn').forEach(function (btn) {
       if (btn.id === 'host-subscribe-monthly') {
