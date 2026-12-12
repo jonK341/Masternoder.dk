@@ -3,16 +3,75 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
+import tempfile
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-_LOCK = threading.RLock()
+try:  # POSIX only; Windows dev boxes fall back to the thread lock.
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
+
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _STORE = os.path.join(_BASE, "data", "economy_engagement.json")
+
+
+class _StoreLock:
+    """Re-entrant lock for the JSON store.
+
+    A thread RLock covers threads in one process; an advisory flock on
+    <store>.lock covers the several gunicorn worker processes (ports 5000
+    and 5001) that share the file. Every read-modify-write runs inside
+    "with _LOCK:" so no process can overwrite another's update.
+    """
+
+    def __init__(self) -> None:
+        self._tlock = threading.RLock()
+        self._depth = 0
+        self._fh = None
+
+    def __enter__(self) -> "_StoreLock":
+        self._tlock.acquire()
+        try:
+            if self._depth == 0 and fcntl is not None:
+                try:
+                    os.makedirs(os.path.dirname(_STORE), exist_ok=True)
+                    fh = open(_STORE + ".lock", "a+")
+                    try:
+                        fcntl.flock(fh, fcntl.LOCK_EX)
+                    except Exception:
+                        fh.close()
+                        raise
+                    self._fh = fh
+                except OSError as exc:
+                    logger.warning("economy store flock unavailable, thread lock only: %s", exc)
+                    self._fh = None
+            self._depth += 1
+        except BaseException:
+            self._tlock.release()
+            raise
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._depth -= 1
+        if self._depth == 0 and self._fh is not None:
+            try:
+                fcntl.flock(self._fh, fcntl.LOCK_UN)
+            finally:
+                self._fh.close()
+                self._fh = None
+        self._tlock.release()
+
+
+_LOCK = _StoreLock()
 
 DAILY_VISIT_MN2 = 0.01
 HEARTBEAT_REWARD_MN2 = 0.002
@@ -28,6 +87,13 @@ PLEDGE_YIELD_BPS = 800  # 8% on unlock after hold
 PLEDGE_HOLD_SEC = 24 * 3600
 STREAK_BONUS_PER_DAY = 0.005
 STREAK_BONUS_CAP = 0.05
+RECENT_ACTIVITY_LIMIT = 10
+
+# Short-lived cache of limb-head calls so every poll does not wait on an 8 s timeout.
+HEAD_CACHE_OK_SEC = 4.0
+HEAD_CACHE_FAIL_SEC = 3.0
+_HEAD_CACHE: Dict[str, tuple] = {}
+_HEAD_CACHE_LOCK = threading.Lock()
 
 CHALLENGES: tuple[dict[str, Any], ...] = (
     {
@@ -87,6 +153,59 @@ def _now() -> float:
     return time.time()
 
 
+def seconds_until_utc_midnight(now: Optional[float] = None) -> int:
+    ts = float(now if now is not None else _now())
+    nxt = (datetime.fromtimestamp(ts, timezone.utc) + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return max(0, int(nxt.timestamp() - ts) + 1)
+
+
+def reset_head_cache() -> None:
+    with _HEAD_CACHE_LOCK:
+        _HEAD_CACHE.clear()
+
+
+def head_call(key: str, fn) -> Dict[str, Any]:
+    """Call a limb-head getter through a short TTL cache (failures cached briefly too)."""
+    now = time.monotonic()
+    with _HEAD_CACHE_LOCK:
+        hit = _HEAD_CACHE.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+    try:
+        result = fn()
+    except Exception as exc:  # noqa: BLE001
+        result = {"ok": False, "error": "head_exception", "detail": str(exc)[:200]}
+    if not isinstance(result, dict):
+        result = {"ok": False, "error": "head_bad_response"}
+    note_head_result(key, result)
+    return result
+
+
+def note_head_result(key: str, result: Dict[str, Any]) -> None:
+    ttl = HEAD_CACHE_OK_SEC if result.get("ok") else HEAD_CACHE_FAIL_SEC
+    with _HEAD_CACHE_LOCK:
+        _HEAD_CACHE[key] = (time.monotonic() + ttl, result)
+
+
+def head_recently_down() -> bool:
+    """True while a cached head call failed within the last few seconds."""
+    now = time.monotonic()
+    with _HEAD_CACHE_LOCK:
+        return any(v[0] > now and not v[1].get("ok") for v in _HEAD_CACHE.values())
+
+
+def head_state(result: Optional[Dict[str, Any]]) -> str:
+    """online | starting | offline for a limb-head result."""
+    if result and result.get("ok"):
+        return "online"
+    text = ("%s %s" % ((result or {}).get("error"), (result or {}).get("detail"))).lower()
+    if "daemon_starting" in text or "http_503" in text or "warm" in text or "-28" in text:
+        return "starting"
+    return "offline"
+
+
 def _prev_utc_day(day: str) -> str:
     try:
         dt = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
@@ -95,25 +214,86 @@ def _prev_utc_day(day: str) -> str:
         return ""
 
 
-def _read() -> Dict[str, Any]:
-    if not os.path.isfile(_STORE):
-        return {"users": {}, "views": 0, "events": [], "updated_at": None}
+def _empty_store() -> Dict[str, Any]:
+    return {"users": {}, "views": 0, "events": [], "updated_at": None}
+
+
+def _load_file(path: str):
+    """Return (data, error). data is a dict, or None when missing or corrupt."""
     try:
-        with open(_STORE, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        return data if isinstance(data, dict) else {"users": {}, "views": 0, "events": []}
-    except Exception:
-        return {"users": {}, "views": 0, "events": []}
+    except FileNotFoundError:
+        return None, None
+    except ValueError as exc:  # JSONDecodeError / UnicodeDecodeError
+        return None, exc
+    # other OSError (permissions, I/O): propagate, never treat as an empty store
+    if not isinstance(data, dict):
+        return None, ValueError("store is not a JSON object")
+    return data, None
+
+
+def _read() -> Dict[str, Any]:
+    """Load the store. Call inside "with _LOCK".
+
+    A corrupt file is moved aside (.corrupt-<ts>) and the last good .bak is
+    used, instead of returning an empty store that the next write would
+    persist over every user's data.
+    """
+    data, err = _load_file(_STORE)
+    if data is not None:
+        return data
+    if err is None:
+        return _empty_store()
+    aside = "%s.corrupt-%d" % (_STORE, int(time.time()))
+    try:
+        os.replace(_STORE, aside)
+    except OSError:
+        pass
+    logger.error("economy store corrupt (%s); moved to %s", err, aside)
+    bak, _ = _load_file(_STORE + ".bak")
+    if bak is not None:
+        logger.warning("economy store restored from .bak")
+        return bak
+    return _empty_store()
 
 
 def _write(data: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(_STORE), exist_ok=True)
+    """Atomically replace the store. Call inside "with _LOCK"."""
+    directory = os.path.dirname(_STORE)
+    os.makedirs(directory, exist_ok=True)
     data["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    tmp = _STORE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, _STORE)
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(_STORE) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write(chr(10))
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.isfile(_STORE):
+            try:
+                shutil.copyfile(_STORE, _STORE + ".bak")
+            except OSError:
+                pass
+        os.replace(tmp, _STORE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _fingerprint(data: Dict[str, Any]) -> str:
+    return json.dumps(data, sort_keys=True, default=str)
+
+
+def _write_if_changed(data: Dict[str, Any], before: str) -> bool:
+    """Write only when data differs from the _fingerprint taken right after reading."""
+    if _fingerprint(data) == before:
+        return False
+    _write(data)
+    return True
 
 
 def _user_row(data: Dict[str, Any], user_id: str) -> Dict[str, Any]:
@@ -450,6 +630,7 @@ def claim_daily_visit(*, user_id: str) -> Dict[str, Any]:
         row = _user_row(data, uid)
         if row.get("daily_visit_claimed") == day:
             return {"ok": False, "error": "already_claimed_today", "earned_mn2": 0, "streak_days": int(row.get("streak_days") or 0)}
+        saved = {k: row.get(k) for k in ("daily_visit_claimed", "streak_days", "streak_best")}
         prev = _prev_utc_day(day)
         if row.get("daily_visit_claimed") == prev:
             streak = int(row.get("streak_days") or 0) + 1
@@ -477,13 +658,17 @@ def claim_daily_visit(*, user_id: str) -> Dict[str, Any]:
     out["day"] = day
     out["streak_days"] = streak
     out["streak_bonus_mn2"] = streak_bonus
+    if not out.get("ok") and out.get("error") == "daily_cap_reached":
+        out["seconds_until_reset"] = seconds_until_utc_midnight()
     if not out.get("ok"):
         # allow reclaim next call if credit failed
         with _LOCK:
             data = _read()
             row = _user_row(data, uid)
             if row.get("daily_visit_claimed") == day and float(out.get("earned_mn2") or 0) <= 0:
-                row["daily_visit_claimed"] = ""
+                # Credit failed: put back exactly what was there so the streak survives.
+                for k, v in saved.items():
+                    row[k] = v if v is not None else ("" if k == "daily_visit_claimed" else 0)
                 _write(data)
     return out
 
@@ -629,15 +814,32 @@ def _challenge_views(row: Dict[str, Any]) -> list[dict[str, Any]]:
 
 def user_stats(user_id: str) -> Dict[str, Any]:
     uid = (user_id or "").strip()
+    recent: List[Dict[str, Any]] = []
     with _LOCK:
         data = _read()
-        row = dict(_user_row(data, uid)) if uid else {}
+        before = _fingerprint(data)
+        row = {}
         if uid:
-            _roll_week(row)
-            _progress_challenges(data, row)
-            _write(data)
-            row = dict(_user_row(data, uid))
+            live_row = _user_row(data, uid)
+            _roll_week(live_row)
+            _progress_challenges(data, live_row)
+            _write_if_changed(data, before)
+            row = dict(live_row)
+            for ev in data.get("events") or []:
+                if ev.get("user_id") == uid and ev.get("kind") != "view":
+                    recent.append({
+                        "id": ev.get("id"),
+                        "kind": ev.get("kind"),
+                        "amount_mn2": ev.get("amount_mn2"),
+                        "bonus_mn2": ev.get("bonus_mn2"),
+                        "source": ev.get("source"),
+                        "ts": ev.get("ts"),
+                    })
+                    if len(recent) >= RECENT_ACTIVITY_LIMIT:
+                        break
     now = _now()
+    claimed_today = row.get("daily_visit_claimed") == _utc_day()
+    reset_in = seconds_until_utc_midnight(now)
     boost_left = max(0.0, float(row.get("boost_until") or 0) - now)
     pledge = row.get("pledge") if isinstance(row.get("pledge"), dict) else None
     return {
@@ -653,7 +855,12 @@ def user_stats(user_id: str) -> Dict[str, Any]:
         "packs_bought": int(row.get("packs_bought") or 0),
         "daily_earned_mn2": float(row.get("daily_earned_mn2") or 0),
         "daily_cap_mn2": DAILY_EARN_CAP_MN2,
-        "daily_visit_claimed": row.get("daily_visit_claimed") == _utc_day(),
+        "daily_visit_claimed": claimed_today,
+        "daily_claim_seconds_left": reset_in if claimed_today else 0,
+        "daily_reset_seconds_left": reset_in,
+        "daily_cap_reached": float(row.get("daily_earned_mn2") or 0) + 1e-12 >= DAILY_EARN_CAP_MN2,
+        "server_time": now,
+        "recent_activity": recent,
         "streak_days": int(row.get("streak_days") or 0),
         "streak_best": int(row.get("streak_best") or 0),
         "boost_active": boost_left > 0,
@@ -669,10 +876,11 @@ def user_stats(user_id: str) -> Dict[str, Any]:
 def leaderboard(*, limit: int = 20, period: str = "all") -> Dict[str, Any]:
     with _LOCK:
         data = _read()
+        before = _fingerprint(data)
         rows = list((data.get("users") or {}).values())
         for r in rows:
             _roll_week(r)
-        _write(data)
+        _write_if_changed(data, before)
         rows = list((data.get("users") or {}).values())
     key = "weekly_earned_mn2" if period == "weekly" else "earned_mn2"
     rows.sort(key=lambda r: float(r.get(key) or 0), reverse=True)
@@ -727,10 +935,7 @@ def monitor(*, user_id: str = "") -> Dict[str, Any]:
     live = 0
     revenue = 0.0
     head_ok = False
-    try:
-        snap = limb.economy_status() if hasattr(limb, "economy_status") else {"ok": False}
-    except Exception:
-        snap = {"ok": False}
+    snap = head_call("status", limb.economy_status) if hasattr(limb, "economy_status") else {"ok": False}
     if snap.get("ok"):
         head_ok = True
         resp = snap.get("response") if isinstance(snap.get("response"), dict) else {}
@@ -743,6 +948,8 @@ def monitor(*, user_id: str = "") -> Dict[str, Any]:
     return {
         "ok": True,
         "head_online": head_ok,
+        "head_state": head_state(snap),
+        "server_time": _now(),
         "views_total": views_total,
         "viewers_live": live,
         "house_revenue_mn2": revenue,
@@ -1077,4 +1284,41 @@ def mechanics_catalog() -> Dict[str, Any]:
             {"id": "battle", "label": "Battle bridge", "earn": False, "spend": False, "proxy": "/api/economy/tools/battle"},
             {"id": "mobile", "label": "Mobile companion", "earn": False, "spend": False, "proxy": "/api/economy/tools/mobile"},
         ],
+    }
+
+
+def revenue_breakdown() -> Dict[str, Any]:
+    """Read-only revenue split from the limb head snapshot (cached a few seconds)."""
+    from backend.services import mn2_limb_head_bridge as limb
+
+    snap = head_call("snapshot", limb.economy_snapshot)
+    state = head_state(snap)
+    if not snap.get("ok"):
+        return {"ok": True, "head_online": False, "head_state": state, "revenue_mn2": 0.0,
+                "slices": [], "fee_bps": 0, "pack_sales": 0, "heartbeats": 0, "viewers_live": 0}
+    resp = snap.get("response") if isinstance(snap.get("response"), dict) else {}
+    br = resp.get("breakdown") if isinstance(resp.get("breakdown"), dict) else {}
+
+    def _f(k: str) -> float:
+        try:
+            return float(br.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    slices = [
+        {"id": "tips", "label": "Tips", "mn2": _f("tips_mn2")},
+        {"id": "packs", "label": "Packs", "mn2": _f("pack_volume_mn2")},
+        {"id": "battles", "label": "Battles", "mn2": _f("battle_volume_mn2")},
+        {"id": "treasury", "label": "Treasury (fee share)", "mn2": _f("treasury_volume_mn2")},
+    ]
+    return {
+        "ok": True,
+        "head_online": True,
+        "head_state": "online",
+        "revenue_mn2": float(resp.get("revenue_mn2") or 0),
+        "fee_bps": int(br.get("fee_bps") or 0),
+        "pack_sales": int(br.get("pack_sales") or 0),
+        "heartbeats": int(resp.get("heartbeats") or 0),
+        "viewers_live": int(resp.get("viewers_live") or 0),
+        "slices": slices,
     }

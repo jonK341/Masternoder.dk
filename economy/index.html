@@ -9,7 +9,7 @@
     <title>Earn MN2 — watch &amp; claim — MasterNoder</title>
     <meta name="description" content="Stay on the page, claim daily MN2, tip, invite friends, climb the board. Simple money loop on masternoder.dk/economy/.">
     <link rel="canonical" href="https://masternoder.dk/economy/">
-    <link rel="stylesheet" href="/static/css/economy-machine.css?v=20261208e">
+    <link rel="stylesheet" href="/static/css/economy-machine.css?v=20261212a">
     <style>
       html, body { margin: 0; background: #061018; color: #e8f2fa; }
       .econ-page { min-height: 100vh; max-width: 720px; margin: 0 auto; padding: 1.25rem 1rem 3rem;
@@ -61,6 +61,11 @@
                 <span class="econ-pill" id="econ-streak">Streak —</span>
                 <span class="econ-pill" id="econ-views">Views —</span>
             </div>
+            <div id="econ-status" class="econ-status info" role="status" aria-live="polite">Loading your economy…</div>
+            <div class="econ-actions econ-refresh-row">
+                <button type="button" class="econ-btn secondary" id="econ-refresh">Refresh</button>
+                <span class="econ-updated" id="econ-updated" aria-live="off"></span>
+            </div>
             <div class="econ-meter" aria-label="Presence earn meter">
                 <div class="econ-meter-bar"><div class="econ-meter-fill" id="econ-meter-fill"></div></div>
                 <div class="econ-meter-label">
@@ -90,6 +95,7 @@
                 <button type="button" class="econ-btn" id="econ-claim-daily">Claim daily MN2</button>
                 <a class="econ-btn secondary" href="/wallets">Top up wallet</a>
             </div>
+            <p class="econ-claim-count" id="econ-claim-count" aria-live="off"></p>
             <p class="econ-msg" id="econ-msg" role="status"></p>
         </section>
 
@@ -136,6 +142,17 @@
             <ol class="econ-board" id="econ-board"></ol>
         </section>
 
+        <section class="econ-section" aria-labelledby="econ-mine-title">
+            <h2 id="econ-mine-title">Your recent activity</h2>
+            <ul class="econ-feed" id="econ-mine"><li>Loading…</li></ul>
+        </section>
+
+        <section class="econ-section" aria-labelledby="econ-rev-title">
+            <h2 id="econ-rev-title">Revenue breakdown <span class="econ-code" id="econ-rev-total">—</span></h2>
+            <div id="econ-rev-bars" class="econ-bars" aria-live="polite"><p class="econ-muted">Loading…</p></div>
+            <p class="econ-muted" id="econ-rev-note"></p>
+        </section>
+
         <section class="econ-section" aria-labelledby="econ-feed-title">
             <h2 id="econ-feed-title">Live activity</h2>
             <ul class="econ-feed" id="econ-feed"></ul>
@@ -144,6 +161,6 @@
     <script src="/static/js/user-id.js?v=20261010b"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
-    <script src="/static/js/economy-machine.js?v=20261208auth" defer></script>
+    <script src="/static/js/economy-machine.js?v=20261212repeat" defer></script>
 </body>
 </html>
