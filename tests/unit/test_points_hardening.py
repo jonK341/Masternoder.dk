@@ -33,6 +33,10 @@ def pdb(tmp_path, monkeypatch):
     monkeypatch.setattr(upd.UnifiedPointsDatabase, "add_points", _REAL_ADD)
     monkeypatch.setattr(upd.UnifiedPointsDatabase, "get_all_points", _REAL_GET_ALL)
     monkeypatch.setattr(upd.UnifiedPointsDatabase, "_mirror_to_sql", lambda *a, **k: None)
+    # add_points pings the sync device, which boots the whole Flask app (~5s). Not under test here.
+    fake_sync = types.ModuleType("backend.services.unified_points_sync")
+    fake_sync.unified_points_sync_device = types.SimpleNamespace(record_points_activity=lambda *a, **k: None)
+    monkeypatch.setitem(__import__("sys").modules, "backend.services.unified_points_sync", fake_sync)
     upd._IDEMPOTENCY_CACHE.clear()
     return upd.UnifiedPointsDatabase(base_dir=str(tmp_path))
 
