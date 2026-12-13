@@ -123,6 +123,8 @@
         .cg-explorer-bridge form { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
         .cg-explorer-bridge input { min-width: 220px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: #161b22; color: #fff; }
         .cg-card .cg-infobar { margin-bottom: 10px; }
+        .cg-actions button:disabled, .cg-filter-bar button:disabled, .cg-studio-btn:disabled { opacity: 0.55; cursor: wait; }
+        .cg-loading { opacity: 0.75; }
     </style>
 </head>
 <body>
@@ -133,14 +135,15 @@
             <p class="cg-casino-cross" style="margin:12px 0 0;">
                 <a class="cg-studio-btn" href="/casino/?utm_source=camgirls&utm_medium=header&utm_campaign=casino_traffic" style="display:inline-block;text-decoration:none;background:linear-gradient(135deg,#7c3aed,#ff00aa);border:none;padding:8px 14px;font-weight:700;">Play Casino →</a>
             </p>
-            <div id="cg-explorer-bridge" class="cg-explorer-bridge" data-base="https://camgirls.masternoder.dk">
-                <p style="font-size:0.85rem;opacity:0.75;margin:0;">MN2 block explorer and this studio stay on separate URLs. Look up a chain address or transaction without moving the studio behind nginx.</p>
+            <div id="cg-explorer-bridge" class="cg-explorer-bridge">
+                <p style="font-size:0.85rem;opacity:0.75;margin:0;">Look up an MN2 chain address or transaction on the block explorer (opens in a new tab).</p>
                 <form id="cg-explorer-jump">
                     <input id="cg-explorer-query" type="text" placeholder="MN2 address or tx hash" autocomplete="off">
                     <button type="submit" class="cg-studio-btn">Open on explorer</button>
                 </form>
             </div>
         </div>
+        <p id="cg-viewer" class="cg-info-note" style="display:none;text-align:center;margin:0 0 12px;"></p>
         <div id="cg-agents" class="cg-agents-strip" style="display:none;">
             <h2>🤖 AI companions</h2>
             <p style="font-size:0.85rem;opacity:0.75;margin:0 0 8px;">Each performer has a linked agent persona. Platform agents can call <code>/api/camgirls/agent-action</code>.</p>
@@ -148,7 +151,7 @@
         </div>
         <div id="cg-age-gate" style="display:none;">
             <strong>18+ required</strong> before MN2 unlock or tip.
-            <label style="display:block;margin:8px 0;">Birth year <input type="number" id="cg-birth-year" min="1920" max="2010" style="width:100px;margin-left:8px;padding:4px 8px;border-radius:6px;border:1px solid #444;background:#161b22;color:#fff;"></label>
+            <label style="display:block;margin:8px 0;">Birth year <input type="number" id="cg-birth-year" min="1920" max="2008" style="width:100px;margin-left:8px;padding:4px 8px;border-radius:6px;border:1px solid #444;background:#161b22;color:#fff;"></label>
             <button type="button" id="cg-age-btn" class="cg-unlock">I am 18 or older</button>
         </div>
         <p class="cg-shop-strip" style="font-size:0.88rem;margin:0 0 16px;padding:10px 14px;border-radius:10px;background:rgba(0,212,255,0.08);border:1px solid rgba(0,212,255,0.25);">
@@ -160,7 +163,10 @@
         <div id="cg-filter-bar" class="cg-filter-bar">
             <button type="button" class="cg-filter-active" data-filter="all">All performers</button>
             <button type="button" data-filter="favorites">⭐ Favorites</button>
+            <input type="search" id="cg-search" placeholder="Search performers…" aria-label="Search performers" autocomplete="off" style="flex:1;min-width:160px;padding:8px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.15);background:#161b22;color:#fff;">
+            <button type="button" id="cg-refresh" title="Reload performers and studio status">↻ Refresh</button>
         </div>
+        <p id="cg-count" class="cg-info-note" style="margin:0 0 8px;"></p>
         <div id="cg-status-strip" class="cg-info-bar" style="display:none;">
             <h2>Studio info bar</h2>
             <div id="cg-info-chips" class="cg-infobar cg-infobar-platform">Loading tech stack…</div>
@@ -172,13 +178,14 @@
         </div>
         <div id="cg-msg"></div>
         <div id="cg-grid" class="cg-grid">Loading performers…</div>
+        <p style="text-align:center;margin:20px 0 0;"><button type="button" id="cg-more" class="cg-studio-btn" style="display:none;">Load more</button></p>
     </div>
-    <script src="/static/js/camgirls-api-base.js?v=20261010p4c"></script>
+    <script src="/static/js/camgirls-api-base.js?v=20261213a"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.9.3/dist/livekit-client.umd.min.js" crossorigin="anonymous"></script>
     <script src="/static/js/camgirls-livekit-voice.js?v=20261010p3"></script>
     <script src="/static/js/user-id.js?v=20261213a"></script>
-    <script src="/static/js/camgirls-studio.js?v=20261010p3"></script>
-    <script src="/static/js/camgirls.js?v=20261122a"></script>
+    <script src="/static/js/camgirls-studio.js?v=20261213a"></script>
+    <script src="/static/js/camgirls.js?v=20261213a"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/camgirls-nav-fix.js?v=20261010"></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="camgirls" defer></script>
