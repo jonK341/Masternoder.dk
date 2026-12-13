@@ -551,7 +551,8 @@ def _clawback(orders: Dict[str, Any], listings: Dict[str, Any], order: Dict[str,
     clawed = round(min(want, max(0.0, bal)), 8)
     if clawed > 0:
         _points().add_points(bid, "mn2_balance", -clawed, source="mn2_p2p_clawback",
-                             metadata={"order_id": order["order_id"], "reason": reason})
+                             metadata={"order_id": order["order_id"], "reason": reason,
+                                       "reference": f"p2p_clawback:{order['order_id']}"})
         _ledger(bid, "p2p_clawback", clawed, metadata={"order_id": order["order_id"], "reason": reason})
 
     shortfall = round(want - clawed, 8)

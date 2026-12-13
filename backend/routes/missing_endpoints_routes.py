@@ -673,6 +673,9 @@ def points_json_increment():
         user_id = data.get('user_id', request.args.get('user_id', 'default_user'))
         point_type = data.get('point_type', '')
         amount = int(data.get('amount', 1))
+        from backend.services.points_api_auth import points_add_type_blocked
+        if points_add_type_blocked(str(point_type)):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
         try:
             from backend.services.unified_points_database import unified_points_db
             if hasattr(unified_points_db, 'increment_points'):

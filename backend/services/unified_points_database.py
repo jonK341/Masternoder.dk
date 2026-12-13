@@ -149,6 +149,49 @@ class UnifiedPointsDatabase:
                 return {}
         return {}
 
+    @staticmethod
+    def _effective_systems(store: Dict[str, Any]) -> Dict[str, Any]:
+        """The store's "systems" plus legacy top-level money keys the "systems" block lacks.
+
+        Old files kept mn2_balance / coins at the top level. Every reader and writer resolves a
+        balance through this one view, so the fast path, the merged path and the writer agree.
+        """
+        raw = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        eff = dict(raw)
+        for k in _MONEY_POINT_TYPES:
+            if k not in eff and k in store and isinstance(store.get(k), (int, float)):
+                eff[k] = store[k]
+        return eff
+
+    def _sql_seed_value(self, user_id: str, point_type: str) -> float:
+        """Latest SQL snapshot for a money type the user's file has no key for (0 when none / no DB)."""
+        try:
+            db_pts = self._points_payload_from_db(user_id)
+        except Exception:
+            return 0.0
+        if not db_pts:
+            return 0.0
+        try:
+            return float((db_pts.get("systems") or {}).get(point_type, 0) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def get_money_balance(self, user_id: str, point_type: str = "mn2_balance", *, allow_sql: bool = True) -> float:
+        """THE balance of a money type: file key, else legacy top-level key, else SQL snapshot, else 0.
+
+        This is exactly the value get_all_points reports and the value a debit is checked against.
+        """
+        store = self._load_file_store(user_id)
+        eff = self._effective_systems(store)
+        if point_type in eff:
+            try:
+                return float(eff[point_type] or 0)
+            except (TypeError, ValueError):
+                return 0.0
+        if allow_sql and point_type in _MONEY_POINT_TYPES:
+            return self._sql_seed_value(user_id, point_type)
+        return 0.0
+
     def _flock_path(self, user_id: str) -> str:
         return os.path.join(self.points_dir, f"{user_id}.lock")
 
@@ -247,6 +290,8 @@ class UnifiedPointsDatabase:
             with self._store_lock(user_id):
                 store = self._load_file_store(user_id)
                 systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+                for _k, _v in self._effective_systems(store).items():
+                    systems.setdefault(_k, _v)
 
                 ref_key = self._durable_ref_key(pt, metadata)
                 refs = store.get("refs") if isinstance(store.get("refs"), dict) else {}
@@ -261,7 +306,16 @@ class UnifiedPointsDatabase:
                     }
 
                 is_xp = pt in ("xp", "xp_points", "xp_total")
-                current = float(store.get("xp_total", 0) or 0) if is_xp else float(systems.get(pt, 0) or 0)
+                if is_xp:
+                    current = float(store.get("xp_total", 0) or 0)
+                elif pt in systems:
+                    current = float(systems.get(pt, 0) or 0)
+                elif pt in _MONEY_POINT_TYPES:
+                    # The file has no key yet: start from what the user is shown (the SQL snapshot), so a
+                    # first credit or debit does not make the visible balance jump or fail.
+                    current = self._sql_seed_value(user_id, pt)
+                else:
+                    current = 0.0
                 if _require_funds and amt < 0 and current + 1e-12 < -amt:
                     return {
                         "success": False,
@@ -340,7 +394,11 @@ class UnifiedPointsDatabase:
             dup["amount"] = amt
             return dup
 
-        file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata)
+        meta_d = metadata if isinstance(metadata, dict) else {}
+        # A debit of a money type can never overdraw (the check runs under the same lock as the write).
+        # Clawbacks that must be allowed to go negative say so with metadata["allow_overdraft"].
+        guard = amt < 0 and pt in _MONEY_POINT_TYPES and not meta_d.get("allow_overdraft")
+        file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata, _require_funds=guard)
         if not file_result.get("success") or file_result.get("duplicate"):
             return file_result
         self._after_file_write(user_id, pt, amt, source, metadata, file_result)
@@ -505,7 +563,7 @@ class UnifiedPointsDatabase:
     def _points_payload_from_file(self, user_id: str) -> Dict[str, Any]:
         """Normalized points dict from JSON file store only (no game_time keys)."""
         store = self._load_file_store(user_id)
-        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        systems = self._effective_systems(store)
         xp_total = int(float(store.get("xp_total", 0) or 0))
         level = int(store.get("level", max(1, int(xp_total // 1000) + 1)) or 1)
         trophies_collected = int(float(systems.get("trophies_collected", 0) or 0))
@@ -720,8 +778,7 @@ class UnifiedPointsDatabase:
         file_pts = self._points_payload_from_file(user_id)
         db_pts = self._points_payload_from_db(user_id)
         if db_pts:
-            raw_systems = self._load_file_store(user_id).get("systems")
-            file_keys = set(raw_systems) if isinstance(raw_systems, dict) else set()
+            file_keys = set(self._effective_systems(self._load_file_store(user_id)))
             points = self._merge_points_payloads(file_pts, db_pts, file_keys=file_keys)
         else:
             points = dict(file_pts)

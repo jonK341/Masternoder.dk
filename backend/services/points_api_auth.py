@@ -49,3 +49,18 @@ def claimed_user(body: Optional[dict], request) -> str:
     """User id the client claims (body, then query). Only used to detect a mismatch with the session."""
     val = str((body or {}).get("user_id") or "").strip()
     return val or str(request.args.get("user_id") or "").strip()
+
+
+# Cash, balance and crypto-like point types can never be minted or removed through a public HTTP route.
+POINTS_ADD_BLOCKED = frozenset({
+    "mn2_balance", "coins", "credits", "crypto_points", "casino_fiat_balance", "mn2_staked", "shop_balance",
+})
+_BLOCKED_FRAGMENTS = (
+    "mn2", "crypto", "fiat", "balance", "staked", "wallet", "coin", "credit", "cash", "money", "token",
+)
+
+
+def points_add_type_blocked(point_type: str) -> bool:
+    """True for any balance / money style point type. Public routes must refuse these."""
+    pt = (point_type or "").strip().lower()
+    return pt in POINTS_ADD_BLOCKED or any(f in pt for f in _BLOCKED_FRAGMENTS)

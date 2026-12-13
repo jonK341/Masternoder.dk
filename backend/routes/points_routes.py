@@ -41,8 +41,15 @@ def _default_points_payload():
 
 
 @points_bp.route("/api/points/all", methods=["GET"])
-@cached_response(ttl=60)
 def points_all():
+    """Balances are never served from a cache (see response_cache_middleware._NEVER_CACHE)."""
+    resp = _points_all_impl()
+    body, status = (resp if isinstance(resp, tuple) else (resp, 200))
+    body.headers["Cache-Control"] = "no-store, max-age=0"
+    return body, status
+
+
+def _points_all_impl():
     """Return all points used by the frontend counters. Returns 200 with empty points on failure so pages still load."""
     raw_user_id = request.args.get("user_id")
     if raw_user_id is not None:
@@ -119,24 +126,10 @@ def points_analytics():
         }), 200
 
 
-# Cash, balance and crypto-like point types can never be minted or removed through this route.
-_POINTS_ADD_BLOCKED = frozenset({
-    "mn2_balance",
-    "coins",
-    "credits",
-    "crypto_points",
-    "casino_fiat_balance",
-    "mn2_staked",
-    "shop_balance",
-})
-_POINTS_ADD_BLOCKED_FRAGMENTS = (
-    "mn2", "crypto", "fiat", "balance", "staked", "wallet", "coin", "credit", "cash", "money", "token",
+from backend.services.points_api_auth import (  # noqa: E402  (shared with the other public points routes)
+    POINTS_ADD_BLOCKED as _POINTS_ADD_BLOCKED,
+    points_add_type_blocked as _points_add_type_blocked,
 )
-
-
-def _points_add_type_blocked(point_type: str) -> bool:
-    pt = (point_type or "").strip().lower()
-    return pt in _POINTS_ADD_BLOCKED or any(f in pt for f in _POINTS_ADD_BLOCKED_FRAGMENTS)
 
 
 @points_bp.route("/api/points/add", methods=["POST"])
