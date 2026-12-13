@@ -396,8 +396,9 @@ def test_page_sends_age_confirmation_and_never_user_mismatch_bodies():
 def test_pages_load_the_current_script_versions():
     index = _read("camgirls", "index.html")
     perf = _read("backend", "templates", "camgirls", "performer.html")
-    for page in (index, perf):
-        assert "camgirls.js?v=20261213a" in page and "camgirls-studio.js?v=20261213a" in page
+    # The index page ships a newer camgirls.js cache buster (b) than the performer template (a).
+    assert "camgirls.js?v=20261213b" in index and "camgirls-studio.js?v=20261213a" in index
+    assert "camgirls.js?v=20261213a" in perf and "camgirls-studio.js?v=20261213a" in perf
     assert 'id="cg-search"' in index and 'id="cg-more"' in index
     assert "data-base=\"https://camgirls.masternoder.dk\"" not in index
 
