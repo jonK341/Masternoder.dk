@@ -110,15 +110,17 @@
         .cg-infobar-platform { margin-bottom: 4px; }
         .cg-infobar-pill { font-size: 0.72rem; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(0,0,0,0.25); color: rgba(255,255,255,0.65); }
         .cg-infobar-on { border-color: rgba(0,212,255,0.45); color: #00d4ff; background: rgba(0,212,255,0.1); }
-        .cg-next-todo-block ol { margin: 0; padding-left: 1.2rem; font-size: 0.82rem; opacity: 0.9; }
-        .cg-next-todo-block li { margin: 4px 0; }
-        .cg-todo-cat { margin-top: 10px; }
-        .cg-todo-cat-title { margin: 0 0 4px; font-size: 0.78rem; color: #00ff88; font-weight: 600; text-transform: none; letter-spacing: 0; }
-        .cg-todo-cat-desc { margin: 0 0 6px; font-size: 0.75rem; opacity: 0.65; line-height: 1.35; }
-        .cg-todo-pri { font-size: 0.68rem; padding: 1px 6px; border-radius: 4px; background: rgba(255,209,102,0.2); color: #ffd166; margin-right: 6px; }
-        .cg-todo-done { opacity: 0.62; }
-        .cg-todo-done .cg-todo-pri { background: rgba(0,255,136,0.15); color: #00ff88; }
-        .cg-todo-summary { margin: 0 0 8px; font-size: 0.8rem; color: #ffd166; }
+        .cg-feeds { margin-top: 36px; display: grid; gap: 20px; }
+        .cg-feeds-panel { border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 16px; background: rgba(0,0,0,0.25); }
+        .cg-feeds-panel h2 { margin: 0 0 12px; font-size: 1.05rem; color: #00d4ff; }
+        .cg-news-list { display: grid; gap: 10px; }
+        .cg-news-card { padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
+        .cg-news-card h3 { margin: 0 0 6px; font-size: 0.95rem; }
+        .cg-news-card h3 a { color: #00ff88; text-decoration: none; }
+        .cg-news-card .date { font-size: 0.75rem; opacity: 0.7; margin-bottom: 6px; }
+        .cg-news-card p { margin: 0; font-size: 0.85rem; opacity: 0.85; line-height: 1.4; }
+        .cg-feeds-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+        .cg-feeds-links a { color: #00d4ff; font-size: 0.85rem; }
         .cg-explorer-bridge { margin: 10px 0 0; font-size: 0.85rem; }
         .cg-explorer-bridge form { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
         .cg-explorer-bridge input { min-width: 220px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: #161b22; color: #fff; }
@@ -168,26 +170,91 @@
         </div>
         <p id="cg-count" class="cg-info-note" style="margin:0 0 8px;"></p>
         <div id="cg-status-strip" class="cg-info-bar" style="display:none;">
-            <h2>Studio info bar</h2>
-            <div id="cg-info-chips" class="cg-infobar cg-infobar-platform">Loading tech stack…</div>
+            <h2>Studio status</h2>
+            <div id="cg-info-chips" class="cg-infobar cg-infobar-platform">Loading…</div>
             <p id="cg-status-text" class="cg-info-note">Loading…</p>
-            <div class="cg-next-todo-block">
-                <h3>Next todos</h3>
-                <div id="cg-next-todos" class="cg-next-todos-root"></div>
-            </div>
         </div>
         <div id="cg-msg"></div>
         <div id="cg-grid" class="cg-grid">Loading performers…</div>
         <p style="text-align:center;margin:20px 0 0;"><button type="button" id="cg-more" class="cg-studio-btn" style="display:none;">Load more</button></p>
+
+        <section class="cg-feeds" aria-label="News and intelligence">
+            <div class="cg-feeds-panel">
+                <h2>Platform news</h2>
+                <div id="cg-news-status" class="cg-info-note">Loading news…</div>
+                <div id="cg-news-feed" class="cg-news-list"></div>
+                <div class="cg-feeds-links">
+                    <a href="/news/">All news</a>
+                    <a href="/podcast/">Podcast</a>
+                </div>
+            </div>
+            <div class="cg-feeds-panel">
+                <h2>Intelligence</h2>
+                <div id="intelligence-panels"></div>
+                <div class="loading intel-loading" style="opacity:0.75;font-size:0.85rem;"><p>Loading intelligence…</p></div>
+                <div class="cg-feeds-links">
+                    <a href="/aggregator">Aggregator hub</a>
+                    <a href="/ops#research">Ops research</a>
+                </div>
+            </div>
+        </section>
     </div>
+    <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260322cg">
     <script src="/static/js/camgirls-api-base.js?v=20261213a"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.9.3/dist/livekit-client.umd.min.js" crossorigin="anonymous"></script>
     <script src="/static/js/camgirls-livekit-voice.js?v=20261010p3"></script>
     <script src="/static/js/user-id.js?v=20261213a"></script>
     <script src="/static/js/camgirls-studio.js?v=20261213a"></script>
-    <script src="/static/js/camgirls.js?v=20261213a"></script>
+    <script src="/static/js/camgirls.js?v=20261213b"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/camgirls-nav-fix.js?v=20261010"></script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="camgirls" defer></script>
+    <script src="/static/js/intelligence-widget.js?v=20260322cg" defer></script>
+    <script>
+      (function () {
+        function esc(s) {
+          return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+        function loadCamgirlsNews() {
+          var feed = document.getElementById('cg-news-feed');
+          var status = document.getElementById('cg-news-status');
+          if (!feed) return;
+          fetch('/api/news/platform?limit=6', { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              var items = (d && d.news) || [];
+              if (!items.length) {
+                feed.innerHTML = '<div class="cg-news-card"><p>No platform news yet.</p></div>';
+                if (status) status.textContent = '0 items';
+                return;
+              }
+              feed.innerHTML = items.map(function (item) {
+                return '<article class="cg-news-card"><h3><a href="' + esc(item.href || '/news/') + '">' +
+                  esc(item.title || 'Update') + '</a></h3><div class="date">' + esc(item.date || '') +
+                  '</div><p>' + esc(item.summary || '') + '</p></article>';
+              }).join('');
+              if (status) status.textContent = items.length + ' latest update(s)';
+            })
+            .catch(function () {
+              if (status) status.textContent = 'News unavailable';
+            });
+        }
+        document.addEventListener('DOMContentLoaded', function () {
+          loadCamgirlsNews();
+          if (window.IntelligenceWidget) {
+            window.IntelligenceWidget.load({
+              panelsSelector: 'intelligence-panels',
+              loadingSelector: '.intel-loading'
+            });
+            if (typeof window.IntelligenceWidget.startAutoRefresh === 'function') {
+              window.IntelligenceWidget.startAutoRefresh({
+                panelsSelector: 'intelligence-panels',
+                loadingSelector: '.intel-loading'
+              });
+            }
+          }
+        });
+      })();
+    </script>
 </body>
 </html>

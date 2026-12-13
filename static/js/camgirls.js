@@ -397,7 +397,6 @@
     var strip = $('cg-status-strip');
     var chips = $('cg-info-chips');
     var text = $('cg-status-text');
-    var todos = $('cg-next-todos');
     var needsStrip = strip && chips && text;
     if (statusInFlight) return;
     statusInFlight = true;
@@ -420,29 +419,8 @@
         infobarPill(d.paypal_configured ? 'PayPal on' : 'PayPal off', !!d.paypal_configured) +
         infobarPill('MN2 wallet', true) +
         infobarPill((pays.join(' + ') || 'mn2').toUpperCase(), true) +
-        infobarPill('Catalog: ' + (d.catalog_source || 'json'), true) +
         (ex.degraded ? infobarPill('Explorer: fallback', false) : '');
       text.textContent = d.note || 'AI studio ready';
-      if (todos) {
-        var byCat = d.next_todos_by_category || [];
-        if (byCat.length) {
-          var openTotal = byCat.reduce(function (sum, cat) {
-            return sum + countOpen(cat.items || []);
-          }, 0);
-          todos.innerHTML =
-            '<p class="cg-todo-summary">' + openTotal + ' open</p>' +
-            byCat.map(function (cat) {
-              var catItems = cat.items || [];
-              if (!catItems.length) return '';
-              var head = '<div class="cg-todo-cat"><h4 class="cg-todo-cat-title">' + esc(cat.title || cat.id || '') + '</h4>';
-              if (cat.description) head += '<p class="cg-todo-cat-desc">' + esc(cat.description) + '</p>';
-              return head + '<ol>' + catItems.map(todoLi).join('') + '</ol></div>';
-            }).join('');
-        } else {
-          var items = d.next_todos || [];
-          todos.innerHTML = items.length ? '<ol>' + items.map(todoLi).join('') + '</ol>' : '<ol><li>All Phase 0 items shipped — see MN2_TODO for ops.</li></ol>';
-        }
-      }
     });
   }
 

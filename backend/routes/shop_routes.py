@@ -241,9 +241,42 @@ def _apply_shop_item_effects(user_id: str, item_id: str, item: dict, quantity: i
 
 # Legacy fallback if data/monetization_config.json is missing or empty
 _PAYPAL_COIN_PACKS_LEGACY = [
-    {"id": "coin-pack-s", "name": "100 Coins", "description": "100 coins via PayPal", "price_usd": 0.99, "coins_granted": 100, "icon": "🪙"},
-    {"id": "coin-pack-m", "name": "500 Coins", "description": "500 coins via PayPal — best value", "price_usd": 4.99, "coins_granted": 500, "icon": "🪙"},
-    {"id": "coin-pack-l", "name": "2000 Coins", "description": "2000 coins via PayPal — best deal", "price_usd": 9.99, "coins_granted": 2000, "icon": "🪙"},
+    {
+        "id": "coin-pack-s",
+        "name": "100 Coins",
+        "description": (
+            "Starter PayPal pack that credits 100 coins to your MasterNoder profile after capture. "
+            "Use it for a first catalog purchase, a small booster, or tipping without touching MN2. "
+            "Best for trying checkout safely on a real account before larger packs."
+        ),
+        "price_usd": 0.99,
+        "coins_granted": 100,
+        "icon": "🪙",
+    },
+    {
+        "id": "coin-pack-m",
+        "name": "500 Coins",
+        "description": (
+            "Mid PayPal pack that credits 500 coins after a successful capture — the everyday value tier. "
+            "Covers several boosters, themes, or stall listing fees in one top-up. "
+            "Recommended once your profile is created and you are ready for regular catalog spending."
+        ),
+        "price_usd": 4.99,
+        "coins_granted": 500,
+        "icon": "🪙",
+    },
+    {
+        "id": "coin-pack-l",
+        "name": "2000 Coins",
+        "description": (
+            "Large PayPal pack that credits 2000 coins for generators, bundles, and longer grind sessions. "
+            "Lowest per-coin fiat rate in the default pack ladder and ideal before a weekend of boosts. "
+            "Funds land on the signed-in account only — create or log in before you approve PayPal."
+        ),
+        "price_usd": 9.99,
+        "coins_granted": 2000,
+        "icon": "🪙",
+    },
 ]
 
 

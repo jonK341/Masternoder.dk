@@ -1,5 +1,65 @@
 """Static shop catalog seed data (no Flask routes). Used by migrations and shop_routes."""
 
+
+def enrich_sales_description(item: dict) -> str:
+    """Build a unique, sell-oriented multi-sentence description for a catalog item."""
+    name = (item.get("name") or "This item").strip()
+    cat = (item.get("category") or "catalog").replace("_", " ").strip()
+    rarity = (item.get("rarity") or "common").strip()
+    base = (item.get("description") or "").strip()
+    item_id = (item.get("id") or "").strip()
+    tags = item.get("tags") or []
+    tag_bit = ""
+    if isinstance(tags, list) and tags:
+        tag_bit = f" Tagged for {', '.join(str(t).replace('_', ' ') for t in tags[:3])}."
+
+    price = item.get("price")
+    price_bit = ""
+    if isinstance(price, (int, float)):
+        price_bit = f" Listed at {int(price)} coins."
+    elif isinstance(price, dict):
+        if price.get("coins") is not None:
+            price_bit = f" Listed at {int(price.get('coins'))} coins."
+        elif price.get("game_points") is not None:
+            price_bit = f" Earnable with {int(price.get('game_points'))} game points."
+        elif price.get("usd") is not None:
+            price_bit = f" Priced from ${price.get('usd')}."
+
+    benefit = base if base else f"Unlock {name} for your MasterNoder profile and gameplay loop."
+    if not benefit.endswith("."):
+        benefit += "."
+
+    who = {
+        "themes": "Best for players who want the UI to match their vibe before long sessions.",
+        "boosts": "Built for grinders who want faster XP, quests, and battle payoff.",
+        "starmap25": "Aimed at Hunters clearing Star Map 25 lore and fortresses.",
+        "cosmetic": "For collectors who want visible flair without changing core balances.",
+        "digital_goods": "For creators and affiliates who need ready-to-use brand packs.",
+        "sound_system": "For frontpage Sound System and documentary console fans.",
+        "lab": "For Lab researchers leveling co-tech and chapter progression.",
+        "bundles": "For buyers who prefer one checkout over hunting single SKUs.",
+    }.get(item.get("category") or "", "For MasterNoder players who want a clear upgrade with account-bound value.")
+
+    rarity_line = {
+        "common": "Everyday pickup — easy to try, easy to stack.",
+        "rare": "Rare tier — stronger payoff and stronger signal in your inventory.",
+        "epic": "Epic tier — premium positioning for serious sessions.",
+        "legendary": "Legendary tier — flagship prestige for top spenders and showcases.",
+    }.get(rarity, "Solid catalog quality with account delivery after purchase.")
+
+    # Keep each item unique: weave id/name/category into the close.
+    close = (
+        f"Delivered to your shop inventory under id {item_id or 'auto'} "
+        f"in the {cat} aisle so you can find it again after checkout."
+    )
+    return " ".join([
+        f"{name}: {benefit}",
+        who,
+        rarity_line + price_bit + tag_bit,
+        close,
+    ]).strip()
+
+
 def build_seed_shop_items(*, include_dynamic_offers=True):
     """Return 100+ shop items across categories (themes, boosts, cosmetic, etc.)."""
     items = []
@@ -724,4 +784,12 @@ def build_seed_shop_items(*, include_dynamic_offers=True):
             item_id=iid,
         )
 
+    for row in items:
+        full = enrich_sales_description(row)
+        row["description"] = full
+        if len(full) > 140:
+            clipped = full[:140].rsplit(" ", 1)[0].rstrip(".,;:")
+            row["short_description"] = clipped + "…"
+        else:
+            row["short_description"] = full
     return items
