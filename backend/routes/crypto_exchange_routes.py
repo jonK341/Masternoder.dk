@@ -23,6 +23,25 @@ def _uid(from_body: bool = False) -> str:
     return resolve_user_id(from_body=from_body, from_query=True)
 
 
+
+def _owner_read():
+    """Identity for per-user balance/history reads: the signed-in user only.
+
+    The ops secret may read any user_id (admin tooling). Otherwise no session -> 401 and a
+    query/body user_id naming someone else -> 403. Returns (user_id, None) or (None, (response, status)).
+    """
+    from backend.services.points_api_auth import claimed_user, ops_authorized, session_uid
+
+    claimed = claimed_user(request.get_json(silent=True), request)
+    if claimed and (ops_authorized(request) or _admin_authorized()):
+        return claimed, None
+    uid = session_uid()
+    if not uid:
+        return None, (jsonify({"success": False, "error": "Sign in to see your wallet.", "code": "SESSION_REQUIRED"}), 401)
+    if claimed and claimed != uid:
+        return None, (jsonify({"success": False, "error": "user_id does not match the signed-in account.", "code": "USER_MISMATCH"}), 403)
+    return uid, None
+
 def _num(value, default=None):
     """Finite float or default (NaN/inf/garbage/bool never reach money code)."""
     if isinstance(value, bool):
@@ -200,7 +219,10 @@ def exchange_ticker(symbol):
 
 @crypto_exchange_bp.route("/api/exchange/wallet", methods=["GET"])
 def exchange_wallet():
-    return jsonify(ex.get_wallet(_uid()))
+    uid, err = _owner_read()
+    if err:
+        return err
+    return jsonify(ex.get_wallet(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/wallets/ensure", methods=["POST"])
@@ -253,18 +275,24 @@ def exchange_withdraw_stable():
 
 @crypto_exchange_bp.route("/api/exchange/multi-wallet", methods=["GET"])
 def exchange_multi_wallet():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.exchange_multi_wallet_service import multi_wallet_overview
-    return jsonify(multi_wallet_overview(_uid()))
+    return jsonify(multi_wallet_overview(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/deposit", methods=["GET"])
 def exchange_deposit_info():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.exchange_multi_wallet_service import get_deposit_instructions
     amount = request.args.get("amount")
     if amount not in (None, "") and _num(amount) is None:
         return _bad_request("invalid_amount")
     return jsonify(get_deposit_instructions(
-        _uid(),
+        uid,
         (request.args.get("asset") or request.args.get("symbol") or "").strip(),
         amount=_num(amount) if amount not in (None, "") else None,
         network=request.args.get("network"),
@@ -448,13 +476,19 @@ def exchange_staking_claim():
 
 @crypto_exchange_bp.route("/api/exchange/tax-report", methods=["GET"])
 def exchange_tax_report():
+    uid, err = _owner_read()
+    if err:
+        return err
     year = _num(request.args.get("year"))
-    return jsonify(ex.get_tax_report(_uid(), int(year) if year else None))
+    return jsonify(ex.get_tax_report(uid, int(year) if year else None))
 
 
 @crypto_exchange_bp.route("/api/exchange/rewards", methods=["GET"])
 def exchange_rewards():
-    return jsonify(ex.get_rewards_status(_uid()))
+    uid, err = _owner_read()
+    if err:
+        return err
+    return jsonify(ex.get_rewards_status(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/user-progress", methods=["GET"])
@@ -913,9 +947,12 @@ def exchange_daemon_run():
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/portfolio", methods=["GET"])
 def exchange_marketplace_portfolio():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.agent_marketplace_service import user_portfolio
 
-    return jsonify(user_portfolio(_uid()))
+    return jsonify(user_portfolio(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/claim-profit", methods=["POST"])
