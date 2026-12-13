@@ -1094,7 +1094,9 @@ def shop_v3_categories():
 def shop_discord_promo_redeem():
     """Redeem M8 #52 shop-wide Discord promo code."""
     data = request.get_json(silent=True) or {}
-    user_id = (data.get("user_id") or request.args.get("user_id") or _resolve_user_id()).strip()
+    user_id, denied = _resolve_money_user_id(data.get("user_id") or request.args.get("user_id"))
+    if denied:
+        return denied
     code = (data.get("code") or data.get("promo_code") or "").strip()
     from backend.services.shop_discord_promo_service import redeem
     result = redeem(user_id, code)
@@ -1703,7 +1705,10 @@ def shop_auction_cancel_listing():
 def super_stack_inventory():
     """One-click super stack inventory bundle for a user."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        data = request.get_json(silent=True) or {}
+        user_id, denied = _resolve_money_user_id(data.get('user_id') or request.args.get('user_id'))
+        if denied:
+            return denied
         entries = _super_stack_bundle_entries()
 
         try:
