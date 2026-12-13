@@ -368,7 +368,67 @@ ACHIEVEMENT_DEFS = [
     {"id": "rich", "title": "Wealthy", "description": "Accumulate 1000 coins", "tier": "silver", "xp": 200, "check": "coins", "threshold": 1000},
     {"id": "social_butterfly", "title": "Social Butterfly", "description": "Earn 100 social points", "tier": "silver", "xp": 200, "check": "social_points", "threshold": 100},
     {"id": "knowledge_seeker", "title": "Knowledge Seeker", "description": "Earn 200 knowledge points", "tier": "silver", "xp": 200, "check": "knowledge_points", "threshold": 200},
+    {"id": "password_set", "title": "Account Guardian", "description": "Create an account password", "tier": "bronze", "xp": 50, "check": "event", "threshold": 1},
+    {"id": "username_changed", "title": "Name Claimed", "description": "Choose a custom username", "tier": "bronze", "xp": 50, "check": "event", "threshold": 1},
 ]
+
+
+def _award_achievement_row(user_id: str, ach: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist one achievement unlock + XP/notification side effects."""
+    unlock = {"id": ach["id"], "unlocked_at": datetime.utcnow().isoformat()}
+    data.setdefault("unlocked", []).append(unlock)
+    data.setdefault("unlocked_ids", []).append(ach["id"])
+    try:
+        from backend.services.unified_points_database import unified_points_db
+        if unified_points_db and ach.get("xp", 0) > 0:
+            unified_points_db.add_points(
+                user_id, "xp_total", ach["xp"], source="achievement",
+                metadata={"achievement_id": ach["id"]},
+            )
+            unified_points_db.add_points(
+                user_id, "achievements_earned", 1, source="achievement",
+                metadata={"achievement_id": ach["id"]},
+            )
+    except Exception:
+        pass
+    try:
+        from backend.services.unified_points_sync import unified_points_sync_device
+        unified_points_sync_device.record_domain_sync("achievements")
+    except Exception:
+        pass
+    add_notification(
+        user_id,
+        f"Achievement Unlocked: {ach['title']}",
+        ach["description"],
+        category="achievement",
+        metadata={"achievement_id": ach["id"], "tier": ach.get("tier"), "xp": ach.get("xp")},
+    )
+    return unlock
+
+
+def award_event_achievement(user_id: str, achievement_id: str) -> Dict[str, Any]:
+    """Unlock an event-based achievement (password_set, username_changed, …)."""
+    uid = (user_id or "").strip()
+    aid = (achievement_id or "").strip()
+    if not uid or not aid:
+        return {"success": False, "error": "user_id and achievement_id required"}
+    ach = next((a for a in ACHIEVEMENT_DEFS if a["id"] == aid), None)
+    if not ach:
+        return {"success": False, "error": f"Unknown achievement: {aid}"}
+    data = _load(uid, "achievements.json")
+    if not data.get("unlocked"):
+        data = {"unlocked": [], "unlocked_ids": []}
+    if aid in data.get("unlocked_ids", []):
+        return {"success": True, "already_unlocked": True, "achievement_id": aid}
+    _award_achievement_row(uid, ach, data)
+    _save(uid, "achievements.json", data)
+    return {
+        "success": True,
+        "newly_unlocked": True,
+        "achievement_id": aid,
+        "title": ach.get("title"),
+        "xp": ach.get("xp", 0),
+    }
 
 
 def check_achievements(user_id: str, points: Optional[Dict] = None) -> Dict[str, Any]:
@@ -398,30 +458,13 @@ def check_achievements(user_id: str, points: Optional[Dict] = None) -> Dict[str,
     for ach in ACHIEVEMENT_DEFS:
         if ach["id"] in data.get("unlocked_ids", []):
             continue
+        # Event achievements are awarded explicitly via award_event_achievement.
+        if ach.get("check") == "event":
+            continue
         value = lookup.get(ach["check"], 0)
         if isinstance(value, (int, float)) and value >= ach["threshold"]:
-            unlock = {"id": ach["id"], "unlocked_at": datetime.utcnow().isoformat()}
-            data["unlocked"].append(unlock)
-            data["unlocked_ids"].append(ach["id"])
+            _award_achievement_row(user_id, ach, data)
             newly_unlocked.append(ach)
-
-            try:
-                from backend.services.unified_points_database import unified_points_db
-                if unified_points_db and ach.get("xp", 0) > 0:
-                    unified_points_db.add_points(user_id, "xp_total", ach["xp"], source="achievement",
-                                                 metadata={"achievement_id": ach["id"]})
-                    unified_points_db.add_points(user_id, "achievements_earned", 1, source="achievement",
-                                                 metadata={"achievement_id": ach["id"]})
-            except Exception:
-                pass
-            try:
-                from backend.services.unified_points_sync import unified_points_sync_device
-                unified_points_sync_device.record_domain_sync('achievements')
-            except Exception:
-                pass
-
-            add_notification(user_id, f"Achievement Unlocked: {ach['title']}", ach["description"], category="achievement",
-                           metadata={"achievement_id": ach["id"], "tier": ach["tier"], "xp": ach["xp"]})
 
     _save(user_id, "achievements.json", data)
     return {

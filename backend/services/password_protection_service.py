@@ -483,7 +483,21 @@ def set_password(user_id: str, new_password: str, current_password: Optional[str
             pass
     data["users"] = users
     _save_protection(data)
-    return {"success": True, "user_id": user_id, "points_awarded": points_awarded, "message": "Password set. Account protected."}
+    achievement = None
+    # First-time password create unlocks Account Guardian.
+    if not existing_hash:
+        try:
+            from backend.services.user_engagement import award_event_achievement
+            achievement = award_event_achievement(user_id, "password_set")
+        except Exception as ach_err:
+            achievement = {"success": False, "error": str(ach_err)}
+    return {
+        "success": True,
+        "user_id": user_id,
+        "points_awarded": points_awarded,
+        "achievement": achievement,
+        "message": "Password set. Account protected.",
+    }
 
 def verify_password(user_id: str, password: str) -> Dict[str, Any]:
     """Verify password for sensitive actions. Returns success and optional token/session hint."""

@@ -1,7 +1,7 @@
-"""Soft-delete retention: list accounts past the keep window; optional preference purge.
+"""Soft-delete retention + hard-delete ops for expired accounts.
 
-Hard-delete of ledgers/wallets is not performed here — only marks / clears profile
-preferences for expired soft-deletes when explicitly requested.
+Hard-delete purges profile/session/oauth identity surfaces. Ledgers and wallets
+are retained by default (money safety).
 """
 from __future__ import annotations
 
@@ -53,8 +53,6 @@ def list_expired_soft_deletes(limit: int = 200) -> Dict[str, Any]:
 
     cutoff = _utcnow() - timedelta(days=retention_days())
     expired: List[Dict[str, Any]] = []
-    profiles_dir = getattr(user_onboarding, "base_dir", None)
-    # Prefer DB enumeration when available; fall back to file profiles under logs/user_profiles.
     candidates: List[str] = []
     root = os.path.join(BASE_DIR, "logs", "user_profiles")
     onboarding_root = None
@@ -68,7 +66,6 @@ def list_expired_soft_deletes(limit: int = 200) -> Dict[str, Any]:
         for name in os.listdir(path):
             if name.endswith(".json"):
                 candidates.append(name[:-5])
-    # Unique preserve order
     seen = set()
     uniq = []
     for uid in candidates:
@@ -98,7 +95,8 @@ def list_expired_soft_deletes(limit: int = 200) -> Dict[str, Any]:
         expired.append({
             "user_id": uid,
             "deleted_at": deleted_at.isoformat(),
-            "eligible_for_hard_delete_mark": True,
+            "eligible_for_hard_delete": True,
+            "hard_delete_status": prefs.get("hard_delete_status") or "eligible",
             "ledgers_retained": True,
         })
 
@@ -108,13 +106,13 @@ def list_expired_soft_deletes(limit: int = 200) -> Dict[str, Any]:
         "cutoff": cutoff.isoformat(),
         "count": len(expired),
         "accounts": expired,
-        "hard_delete": "mark_only",
-        "note": "Ledgers/wallets are retained. Call mark_hard_delete_candidates to stamp preferences.",
+        "hard_delete": "ops_available",
+        "note": "Ledgers/wallets are retained. Call mark then execute hard-delete ops to purge identity surfaces.",
     }
 
 
 def mark_hard_delete_candidates(user_ids: Optional[List[str]] = None, limit: int = 50) -> Dict[str, Any]:
-    """Stamp expired soft-deletes with hard_delete_eligible; does not wipe ledgers."""
+    """Stamp expired soft-deletes with hard_delete_eligible."""
     from backend.services.user_onboarding import user_onboarding
 
     listing = list_expired_soft_deletes(limit=limit)
@@ -143,5 +141,133 @@ def mark_hard_delete_candidates(user_ids: Optional[List[str]] = None, limit: int
         "marked": marked,
         "errors": errors,
         "retention_days": retention_days(),
-        "note": "Preferences marked only — no ledger wipe. Ops must run a separate hard-delete job.",
+        "note": "Preferences marked — run execute_hard_delete to purge profile/oauth identity (ledgers kept).",
+    }
+
+
+def _purge_oauth_tokens_for_user(user_id: str) -> bool:
+    path = os.path.join(BASE_DIR, "data", "oauth_tokens.json")
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        users = data.get("users") or {}
+        if user_id not in users:
+            return False
+        users.pop(user_id, None)
+        data["users"] = users
+        from backend.services.user_identity_store import atomic_write_json
+        atomic_write_json(path, data)
+        return True
+    except Exception:
+        return False
+
+
+def _purge_profile_file(user_id: str) -> bool:
+    removed = False
+    roots = [os.path.join(BASE_DIR, "logs", "user_profiles")]
+    try:
+        from backend.services.user_onboarding import user_onboarding
+        roots.append(os.path.join(str(getattr(user_onboarding, "base_dir", "") or ""), "logs", "user_profiles"))
+    except Exception:
+        pass
+    for root in roots:
+        path = os.path.join(root, f"{user_id}.json")
+        if os.path.isfile(path):
+            try:
+                os.remove(path)
+                removed = True
+            except Exception:
+                pass
+    return removed
+
+
+def _scrub_profile_preferences(user_id: str) -> Dict[str, Any]:
+    from backend.services.user_onboarding import user_onboarding
+
+    profile = user_onboarding.get_user_profile(user_id) or {}
+    if not profile:
+        return {"success": True, "skipped": True, "reason": "no_profile"}
+    prefs = _prefs_from_profile(profile)
+    now = _utcnow().isoformat()
+    scrubbed = {
+        "account_deleted": True,
+        "hard_delete_status": "completed",
+        "hard_deleted_at": now,
+        "profile_visibility": "private",
+        "notifications_enabled": False,
+        "email_notifications": False,
+        "linked_providers": [],
+        "social_auth": None,
+        "display_name": "deleted",
+        "deleted_at": prefs.get("deleted_at") or now,
+        "hard_delete_eligible": True,
+    }
+    return user_onboarding.update_user_profile(user_id, {
+        "username": f"deleted_{user_id[:12]}",
+        "preferences": scrubbed,
+    })
+
+
+def execute_hard_delete(
+    user_ids: Optional[List[str]] = None,
+    *,
+    limit: int = 50,
+    dry_run: bool = False,
+    require_eligible: bool = True,
+) -> Dict[str, Any]:
+    """Purge identity surfaces for expired soft-deletes. Ledgers/wallets retained."""
+    from backend.services.user_onboarding import user_onboarding
+
+    listing = list_expired_soft_deletes(limit=max(limit, 200))
+    eligible = {a["user_id"] for a in listing.get("accounts") or []}
+    targets = user_ids or list(eligible)[:limit]
+    results = []
+    errors = []
+
+    for uid in targets[:limit]:
+        try:
+            profile = user_onboarding.get_user_profile(uid) or {}
+            prefs = _prefs_from_profile(profile)
+            if require_eligible and uid not in eligible and not prefs.get("hard_delete_eligible"):
+                errors.append({"user_id": uid, "error": "not_eligible_for_hard_delete"})
+                continue
+            if not prefs.get("account_deleted"):
+                errors.append({"user_id": uid, "error": "account_not_soft_deleted"})
+                continue
+            if dry_run:
+                results.append({
+                    "user_id": uid,
+                    "dry_run": True,
+                    "would_purge": ["profile_file", "oauth_tokens", "preferences_scrub"],
+                })
+                continue
+            oauth_purged = _purge_oauth_tokens_for_user(uid)
+            profile_removed = _purge_profile_file(uid)
+            scrub = _scrub_profile_preferences(uid)
+            # Best-effort: also stamp hard_delete on engagement settings.
+            try:
+                from backend.services.user_engagement import update_settings
+                update_settings(uid, {"privacy": "private", "notifications_enabled": False})
+            except Exception:
+                pass
+            results.append({
+                "user_id": uid,
+                "oauth_tokens_purged": oauth_purged,
+                "profile_file_removed": profile_removed,
+                "preferences_scrubbed": bool(scrub.get("success")),
+                "ledgers_retained": True,
+                "wallets_retained": True,
+            })
+        except Exception as e:
+            errors.append({"user_id": uid, "error": str(e)})
+
+    return {
+        "success": len(errors) == 0,
+        "dry_run": dry_run,
+        "purged": results,
+        "errors": errors,
+        "retention_days": retention_days(),
+        "note": "Identity surfaces purged. Points ledgers and MN2 wallets were not wiped.",
     }

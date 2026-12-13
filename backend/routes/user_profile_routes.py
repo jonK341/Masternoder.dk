@@ -207,6 +207,15 @@ def create_user():
                     result["mn2_deposit_address"] = ensure_user_address(uid)
                 except Exception:
                     pass
+                # Default account name = wallet address until the user customizes it.
+                try:
+                    from backend.services.account_identity_service import apply_wallet_as_display_name
+                    wallet_name = apply_wallet_as_display_name(uid)
+                    result["wallet_display_name"] = wallet_name
+                    if wallet_name.get("display_name"):
+                        result["display_name"] = wallet_name.get("display_name")
+                except Exception:
+                    pass
                 try:
                     from backend.services.ai_user_controller import on_user_created
                     ai_result = on_user_created(uid, data.get('preferences', {}).get('username', ''))
@@ -814,6 +823,36 @@ def update_profile():
             return jsonify({'success': False, 'error': 'user_id is required'}), 400
         if not isinstance(update_data, dict) or not update_data:
             return jsonify({'success': False, 'error': 'update_data must be a non-empty object'}), 400
+
+        # Explicit username/display_name change → customize + Name Claimed achievement.
+        preferred_name = None
+        if isinstance(update_data.get("username"), str) and update_data.get("username").strip():
+            preferred_name = update_data.get("username").strip()
+        prefs_in = update_data.get("preferences")
+        if isinstance(prefs_in, dict):
+            dn = prefs_in.get("display_name") or prefs_in.get("username")
+            if isinstance(dn, str) and dn.strip():
+                preferred_name = dn.strip()
+        if preferred_name:
+            try:
+                from backend.services.account_identity_service import mark_username_customized
+                name_result = mark_username_customized(user_id, preferred_name)
+                result = {
+                    "success": bool(name_result.get("success")),
+                    "profile": (name_result.get("profile_result") or {}).get("profile"),
+                    "display_name": preferred_name,
+                    "achievement": name_result.get("achievement"),
+                    "message": "Username updated",
+                }
+                if result.get("success"):
+                    try:
+                        from backend.services.generator_context_cache import invalidate_user
+                        result["context_cache_invalidated"] = invalidate_user(str(user_id))
+                    except Exception:
+                        pass
+                return jsonify(result), 200 if result.get("success") else 400
+            except Exception:
+                pass
 
         result = user_onboarding.update_user_profile(user_id, update_data)
         if result.get('success'):

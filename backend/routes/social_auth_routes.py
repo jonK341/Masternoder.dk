@@ -6,6 +6,7 @@ from flask import Blueprint, jsonify, redirect, request
 from backend.services.account_resolution_service import set_session_user
 
 from backend.services.social_auth_service import (
+    ALLOWED_OAUTH_PROVIDERS,
     build_start_url,
     handle_callback,
     list_providers,
@@ -14,7 +15,7 @@ from backend.services.social_auth_service import (
 
 social_auth_bp = Blueprint("social_auth", __name__)
 _AUTH_RATE = {}
-_ALLOWED_PROVIDERS = frozenset({"github", "google"})
+_ALLOWED_PROVIDERS = ALLOWED_OAUTH_PROVIDERS
 
 
 def _client_ip() -> str:
@@ -38,11 +39,11 @@ def _rate_limit(key: str, limit: int, window_sec: int) -> bool:
 
 @social_auth_bp.route("/api/auth/providers", methods=["GET"])
 def auth_providers():
-    """Return enabled social auth providers (GitHub, Google)."""
+    """Return configured social auth providers (GitHub, Google, Discord, Facebook)."""
     data = list_providers()
     providers = data.get("providers", []) if isinstance(data, dict) else []
     out = []
-    for pid in _ALLOWED_PROVIDERS:
+    for pid in sorted(_ALLOWED_PROVIDERS):
         p = next((x for x in providers if x.get("id") == pid), {})
         out.append({
             "id": pid,
@@ -51,7 +52,11 @@ def auth_providers():
             "start_path": f"/api/auth/{pid}/start",
             "callback_path": f"/api/auth/{pid}/callback",
         })
-    return jsonify({"success": True, "providers": out}), 200
+    return jsonify({
+        "success": True,
+        "providers": out,
+        "oauth_token_storage": True,
+    }), 200
 
 
 @social_auth_bp.route("/api/auth/<provider>/start", methods=["GET"])
