@@ -148,7 +148,11 @@ def audit(root, db_path=None, limit=10):
     finding("duplicate.account_rows_same_user_id", acct_dupes, "user_accounts.user_id should be UNIQUE")
     finding("duplicate.profile_rows_same_user_id", prof_dupes)
     by_norm = collections.defaultdict(set)
-    for uid in for_ref | addr_ids | econ_users | sessions | exch_wallets | pw_users | acct_ids:
+    # The exchange and trophy stores write ids as file names with spaces etc. turned into "_"
+    # ("Sander Sahk" -> wallets/Sander_Sahk.json). That is the same account, not a duplicate.
+    sanitised_of_accounts = {re.sub(r"[^A-Za-z0-9_-]", "_", u) for u in acct_ids}
+    wallet_ids = {w for w in exch_wallets if w in acct_ids or w not in sanitised_of_accounts}
+    for uid in for_ref | addr_ids | econ_users | sessions | wallet_ids | pw_users | acct_ids:
         by_norm[re.sub(r"[\s_-]+", "_", uid.strip().lower())].add(uid)
     case_dupes = ["|".join(sorted(v)) for v in by_norm.values() if len(v) > 1]
     finding("duplicate.same_id_different_case_or_spacing", case_dupes,
@@ -183,7 +187,7 @@ def audit(root, db_path=None, limit=10):
     finding("orphan.identifier_record_without_account", ident_ids - acct_ids, "logs/user_identifiers/<id>.json but no user_accounts row")
     finding("orphan.points_or_levels_without_account", {u for u in (levels | points_users | unified_files) - acct_ids if not _is_system(u) and not _is_test(u)})
     finding("orphan.wallet_address_without_account", {u for u in addr_ids - acct_ids if not _is_system(u) and not _is_test(u)})
-    finding("orphan.exchange_wallet_without_account", {u for u in exch_wallets - acct_ids if not _is_system(u) and not _is_test(u)})
+    finding("orphan.exchange_wallet_without_account", {u for u in exch_wallets - acct_ids - sanitised_of_accounts if not _is_system(u) and not _is_test(u)})
     finding("orphan.session_entries_without_account", sessions - acct_ids)
     finding("orphan.password_entries_without_account", pw_users - acct_ids)
     finding("orphan.economy_users_without_account", {u for u in econ_users - acct_ids if not _is_test(u)}, "economy ids are client minted (v_...) until the visitor signs in")
