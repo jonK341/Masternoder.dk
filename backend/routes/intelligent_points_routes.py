@@ -7,21 +7,28 @@ from backend.middleware.intelligent_point_middleware import intelligent_point_mi
 from backend.services.enhanced_178_systems_sync import enhanced_178_systems_sync
 from backend.services.skills_abilities_tracker import skills_abilities_tracker
 import logging
+from flask import g
+from backend.services.points_api_auth import require_points_caller, points_add_type_blocked
 
 logger = logging.getLogger(__name__)
 
 intelligent_points_bp = Blueprint('intelligent_points', __name__)
 
 @intelligent_points_bp.route('/api/points/intelligent-update', methods=['POST'])
+@require_points_caller
 def intelligent_point_update():
     """Process point update through intelligent middleware"""
     try:
-        data = request.get_json()
-        user_id = data.get('user_id', 'default')
+        data = request.get_json(silent=True) or {}
+        user_id = g.points_user
         point_type = data.get('point_type', 'unknown')
         amount = float(data.get('amount', 0))
         metadata = data.get('metadata', {})
         layers = data.get('layers', {})
+        if points_add_type_blocked(str(point_type)):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
+        if amount != amount or amount < 0:
+            return jsonify({'success': False, 'error': 'amount must be >= 0'}), 400
         
         # Process through middleware
         result = intelligent_point_middleware.process_point_update(
@@ -93,8 +100,11 @@ def skills_abilities_endpoint():
     else:
         # POST: Update skills and abilities
         try:
-            data = request.get_json() or {}
-            user_id = data.get('user_id', 'default_user')
+            from backend.services.points_api_auth import authorize_points_request
+            data = request.get_json(silent=True) or {}
+            user_id, auth_err = authorize_points_request(request, data)
+            if auth_err:
+                return jsonify(auth_err[0]), auth_err[1]
             skill_category = data.get('skill_category')
             skill_name = data.get('skill_name')
             ability_name = data.get('ability_name')
@@ -127,11 +137,12 @@ def skills_abilities_endpoint():
             }), 200  # Return 200 to avoid breaking frontend
 
 @intelligent_points_bp.route('/api/points/special-systems', methods=['POST'])
+@require_points_caller
 def update_special_systems():
     """Update special point systems"""
     try:
-        data = request.get_json()
-        user_id = data.get('user_id', 'default')
+        data = request.get_json(silent=True) or {}
+        user_id = g.points_user
         system_type = data.get('system_type')  # pussyhul_32, birthday_rewards, tech_power, shadows_power, secret_resources
         amount = float(data.get('amount', 0))
         metadata = data.get('metadata', {})

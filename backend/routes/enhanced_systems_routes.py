@@ -270,6 +270,9 @@ def increment_point():
                 'success': False,
                 'error': 'point_type required'
             }), 400
+        from backend.services.points_api_auth import points_add_type_blocked
+        if points_add_type_blocked(str(point_type)):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
         
         result = unified_point_json_storage.increment_point(user_id, point_type, amount)
         return jsonify(result), 200

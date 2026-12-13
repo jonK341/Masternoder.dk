@@ -1123,7 +1123,7 @@
 
     // Global MN2 bar + live activity stream on all toolbar pages
     (function loadMn2Global() {
-        ['mn2-site-bridge.js?v=20260614d', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
+        ['mn2-site-bridge.js?v=20261213a', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
             if (document.querySelector('script[src*="' + src.split('?')[0] + '"]')) return;
             var s = document.createElement('script');
             s.src = '/static/js/' + src;

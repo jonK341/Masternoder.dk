@@ -48,13 +48,33 @@ def load_mn2_config() -> Dict[str, Any]:
         return {}
 
 
+WALLET_MODES = ("ledger", "hybrid", "onchain")
+
+
 def wallet_mode(config: Optional[Dict[str, Any]] = None) -> str:
-    """Shop settlement mode. Default ledger so live shop purchases stay in-app."""
+    """The configured wallet mode: "ledger", "hybrid" or "onchain". Anything else is "ledger".
+
+    - ledger: balances live in the in-app ledger; shop and games settle in-app.
+    - hybrid: the in-app ledger is the spendable balance (shop and games settle in-app), while deposits,
+      withdrawals and transfers are real on-chain transactions and the on-chain balance is always reconciled
+      and shown next to it.
+    - onchain: shop purchases are paid straight to the shop revenue address on-chain.
+
+    "hybrid" used to fall through to "ledger" here, so every caller that asked saw ledger.
+    """
     cfg = config if config is not None else load_mn2_config()
     mode = str(cfg.get("wallet_mode") or "ledger").strip().lower()
-    if mode not in ("ledger", "onchain"):
-        return "ledger"
-    return mode
+    return mode if mode in WALLET_MODES else "ledger"
+
+
+def settlement_mode(config: Optional[Dict[str, Any]] = None) -> str:
+    """How a shop purchase is settled: "onchain" only in onchain mode, else "ledger" (also for hybrid)."""
+    return "onchain" if wallet_mode(config) == "onchain" else "ledger"
+
+
+def shows_onchain_balance(config: Optional[Dict[str, Any]] = None) -> bool:
+    """Hybrid and onchain always carry the on-chain balance and reconcile result in the wallet payload."""
+    return wallet_mode(config) in ("hybrid", "onchain")
 
 
 def fee_payer_config(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

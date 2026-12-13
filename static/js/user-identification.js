@@ -1,4 +1,4 @@
-﻿/**
+/**
  * User Identification Utility
  * Handles user identification and replaces default_user fallbacks
  */
@@ -28,7 +28,8 @@ class UserIdentification {
      */
     async _identifyUser() {
         // Check localStorage first
-        const storedUserId = localStorage.getItem('game_user_id') || 
+        const storedUserId = (window.MnUserId && typeof window.MnUserId.read === 'function' && window.MnUserId.read()) ||
+                            localStorage.getItem('game_user_id') ||
                             localStorage.getItem('user_id');
         
         if (this._isUsableUserId(storedUserId)) {
@@ -78,9 +79,14 @@ class UserIdentification {
                 if (data.success && this._isUsableUserId(data.user_id)) {
                     this.userId = String(data.user_id).trim();
                     
-                    // Store in localStorage
-                    localStorage.setItem('game_user_id', this.userId);
-                    localStorage.setItem('user_id', this.userId);
+                    // Store under every key the site reads (MnUserId keeps them identical)
+                    if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                        window.MnUserId.set(this.userId);
+                    } else {
+                        localStorage.setItem('game_user_id', this.userId);
+                        localStorage.setItem('user_id', this.userId);
+                        localStorage.setItem('mn_user_id', this.userId);
+                    }
                     
                     // Store identification timestamp
                     localStorage.setItem('user_identified_at', new Date().toISOString());

@@ -3321,12 +3321,30 @@ def _run_video_generation_impl(doc_id: str, config: Dict, job_store_get, job_sto
         )
         return
     if not (_svc_detail.get("llm") or {}).get("ok") and config.get("use_context", True):
-        _set_job_failed(
-            doc_id, "Video generation failed",
-            _svc_msg or "No AI provider configured — cannot build a unique scene plan",
-            job_store_get, job_store_set,
-        )
-        return
+        if config.get("require_ai_content"):
+            _set_job_failed(
+                doc_id, "Video generation failed",
+                _svc_msg or "No AI provider configured — cannot build a unique scene plan",
+                job_store_get, job_store_set,
+            )
+            return
+        # No LLM key is configured: keep going with the built-in template scenes instead of
+        # failing a job that was already accepted (202). The job reports the degraded mode.
+        config["use_context"] = False
+        config["_degraded"] = "no_llm"
+        try:
+            _write_status_sidecar(
+                doc_id=doc_id,
+                status="processing",
+                message="AI planning is unavailable - rendering with template scenes",
+                progress=5,
+                title=config.get("title"),
+                prompt=config.get("prompt") or config.get("description"),
+                generation_meta={"degraded": "no_llm"},
+                stage="planning",
+            )
+        except Exception:
+            pass
 
     _prepare_generation_config(doc_id, config)
 

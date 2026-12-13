@@ -9,6 +9,16 @@ from typing import Dict, Optional, Any
 from datetime import datetime
 from sqlalchemy import text
 
+from backend.services.user_identity_store import (
+    atomic_write_json,
+    creation_lock,
+    normalize_user_id,
+    read_json,
+    safe_filename_id,
+    stable_hash_id,
+    validate_new_user_id,
+)
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 class UserOnboarding:
@@ -53,11 +63,22 @@ class UserOnboarding:
             return fn()
     
     def create_new_user(self, request_data: Dict, user_id: Optional[str] = None) -> Dict:
-        """Create a new user with full onboarding"""
-        # Generate user_id if not provided
+        """Create a new user with full onboarding.
+
+        Idempotent per user id: creation runs under a cross-process lock and re-checks
+        existence inside it, so two parallel requests create one record and grant the
+        welcome bonus once. The loser gets `existing: True`.
+        """
         if not user_id:
             user_id = self._generate_user_id(request_data)
-        
+        ok, user_id, why = validate_new_user_id(user_id)
+        if not ok:
+            return {'success': False, 'error': why, 'code': 'invalid_user_id', 'user_id': user_id}
+
+        with creation_lock(user_id, self.base_dir):
+            return self._create_new_user_locked(request_data, user_id)
+
+    def _create_new_user_locked(self, request_data: Dict, user_id: str) -> Dict:
         # Check if user already exists
         existing_user = self._check_user_exists(user_id)
         if existing_user:
@@ -113,15 +134,29 @@ class UserOnboarding:
         profile_saved = False
         try:
             from src.db.models import db, UserProfile
+            from backend.services.user_db_service import ensure_user_account
 
             def _save():
-                user = UserProfile(**profile_data)
-                db.session.add(user)
+                # user_profiles.user_id is a foreign key to user_accounts, so the account row
+                # comes first. The integer primary key is left to the database: the old code
+                # passed a uuid string as `id`, which the INTEGER column rejects.
+                acct = ensure_user_account(user_id, username=profile_data['username'])
+                if acct.get('error'):
+                    raise RuntimeError(acct['error'])
+                # created_at/updated_at stay as ISO strings in profile_data (files and the JSON
+                # response use them), but the DateTime columns only accept datetime objects.
+                fields = {k: v for k, v in profile_data.items() if k not in ('id', 'created_at', 'updated_at')}
+                db.session.add(UserProfile(**fields))
                 db.session.commit()
                 return True
 
             profile_saved = bool(self._run_with_db(_save))
         except Exception as e:
+            try:
+                from src.db.models import db as _db
+                _db.session.rollback()
+            except Exception:
+                pass
             print(f"Error saving to database: {e}")
             profile_saved = self._save_profile_to_file(user_id, profile_data)
         
@@ -133,7 +168,10 @@ class UserOnboarding:
                 # Initialize with welcome bonus
                 unified_points_db.add_points(user_id, 'xp_points', 100, source='onboarding_welcome')
                 # Start new accounts with 5.5 coins
-                unified_points_db.add_points(user_id, 'coins', 5.5, source='onboarding_welcome')
+                unified_points_db.add_points(
+                    user_id, 'coins', 5.5, source='onboarding_welcome',
+                    metadata={'reference': f'onboarding_welcome:{user_id}'},
+                )
                 points_initialized = True
         except:
             pass
@@ -370,15 +408,15 @@ class UserOnboarding:
     
     def _generate_user_id(self, request_data: Dict) -> str:
         """Generate unique user ID"""
-        # Try to use device fingerprint
+        # Client-supplied hints are hashed: the raw value is attacker-controlled (it could be
+        # a non-string, contain path characters, or be chosen to collide with someone's id).
         device_fingerprint = request_data.get('device_fingerprint')
-        if device_fingerprint:
-            return f"user_{device_fingerprint[:16]}"
-        
-        # Use MAC address if available
+        if isinstance(device_fingerprint, str) and device_fingerprint.strip():
+            return stable_hash_id('user_', 'fp', device_fingerprint.strip())
+
         mac_address = request_data.get('mac_address')
-        if mac_address:
-            return f"user_{mac_address.replace(':', '')[:16]}"
+        if isinstance(mac_address, str) and mac_address.strip():
+            return stable_hash_id('user_', 'mac', mac_address.strip().lower())
         
         # Generate random ID
         return f"user_{uuid.uuid4().hex[:16]}"
@@ -394,31 +432,36 @@ class UserOnboarding:
         return f"Player_{uuid.uuid4().hex[:8]}"
     
     def _check_user_exists(self, user_id: str) -> bool:
-        """Check if user exists"""
+        """Check if user exists (account row, profile row or profile file)."""
         try:
-            from src.db.models import UserProfile
+            from src.db.models import UserProfile, UserAccount
 
             def _exists():
-                return UserProfile.query.filter_by(user_id=user_id).first() is not None
+                return (
+                    UserProfile.query.filter_by(user_id=user_id).first() is not None
+                    or UserAccount.query.filter_by(user_id=user_id).first() is not None
+                )
 
             if self._run_with_db(_exists):
                 return True
         except Exception:
             pass
 
-        profile_file = os.path.join(self.base_dir, 'logs', 'user_profiles', f"{user_id}.json")
+        safe = safe_filename_id(user_id)
+        if not safe:
+            return False
+        profile_file = os.path.join(self.base_dir, 'logs', 'user_profiles', f"{safe}.json")
         return os.path.exists(profile_file)
     
     def _save_profile_to_file(self, user_id: str, profile_data: Dict) -> bool:
         """Save profile to file"""
         try:
+            safe = safe_filename_id(user_id)
+            if not safe:
+                return False
             profiles_dir = os.path.join(self.base_dir, 'logs', 'user_profiles')
-            os.makedirs(profiles_dir, exist_ok=True)
-            
-            file_path = os.path.join(profiles_dir, f"{user_id}.json")
-            with open(file_path, 'w') as f:
-                json.dump(profile_data, f, indent=2)
-            
+            file_path = os.path.join(profiles_dir, f"{safe}.json")
+            atomic_write_json(file_path, profile_data)
             return True
         except Exception as e:
             print(f"Error saving profile to file: {e}")
@@ -427,7 +470,10 @@ class UserOnboarding:
     def _load_profile_from_file(self, user_id: str) -> Optional[Dict]:
         """Load profile from file"""
         try:
-            file_path = os.path.join(self.base_dir, 'logs', 'user_profiles', f"{user_id}.json")
+            safe = safe_filename_id(user_id)
+            if not safe:
+                return None
+            file_path = os.path.join(self.base_dir, 'logs', 'user_profiles', f"{safe}.json")
             if os.path.exists(file_path):
                 with open(file_path, 'r') as f:
                     return json.load(f)

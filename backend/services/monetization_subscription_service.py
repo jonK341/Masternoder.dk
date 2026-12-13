@@ -235,6 +235,8 @@ def _grant_subscription_cycle(
                     "plan_id": plan_id,
                     "webhook_event_id": event_id,
                     "generation_credits": mgen,
+                    # a redelivered webhook must not grant the monthly coins twice
+                    **({"reference": f"paypal_sub:{event_id}"} if event_id else {}),
                 },
             )
             result["coins_granted"] = mcoins

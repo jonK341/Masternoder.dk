@@ -317,7 +317,7 @@ def buy_listing(
                 point_type="mn2_balance",
                 amount=seller_payout_mn2,
                 source="auction_sale_mn2",
-                metadata={"listing_id": lid, "item_id": item_id, "buyer_id": buyer, "gross_mn2": price_mn2, "fee_mn2": fee_mn2, "price_coins": price},
+                metadata={"reference": f"auction_sale_mn2:{lid}:{seller}", "listing_id": lid, "item_id": item_id, "buyer_id": buyer, "gross_mn2": price_mn2, "fee_mn2": fee_mn2, "price_coins": price},
             )
         else:
             payout = unified_points_db.add_points(
@@ -385,7 +385,8 @@ def _release_bid_escrow(unified_points_db: Any, bid: Dict[str, Any], listing_id:
         point_type="coins",
         amount=amount,
         source="marketplace_bid_escrow_release",
-        metadata={"listing_id": listing_id, "bid_id": bid.get("bid_id"), "reason": reason},
+        metadata={"listing_id": listing_id, "bid_id": bid.get("bid_id"), "reason": reason,
+                  "reference": f"bid_release:{listing_id}:{bid.get('bid_id')}"},
     )
     bid["escrowed"] = False
     if bid.get("status") == "active":

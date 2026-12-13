@@ -17,6 +17,9 @@ _LIMITS = {
     '/api/game/': (30, 60),
     '/api/battle/': (30, 60),
     '/api/star-map/': (20, 60),
+    # v2 must come before the generic /api/generator/ prefix (first match wins). Job polling is
+    # every few seconds; create/active-job caps are enforced per user in generator_v2_service.
+    '/api/generator/v2/': (90, 60),
     '/api/generator/': (15, 60),
     '/api/user/login': (12, 60),
     '/api/user/security/verify': (20, 60),

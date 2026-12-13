@@ -1,10 +1,11 @@
 """Camgirls social — favorites, fan club, goals, private show, offline."""
 from __future__ import annotations
 
-import json
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Set
+
+from backend.services import camgirls_store as store
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _FAVORITES_FILE = os.path.join(_ROOT, "data", "camgirls_favorites.json")
@@ -26,25 +27,34 @@ def _iso() -> str:
 
 
 def _read_json(path: str, default: Any) -> Any:
-    if not os.path.isfile(path):
-        return default
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    return store.read_json(path, default)
 
 
 def _write_json(path: str, data: Any) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    store.write_json(path, data)
 
 
 def _append_jsonl(path: str, row: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
+    store.append_jsonl(path, row)
+
+
+def _lock_dir() -> str:
+    return os.path.dirname(_FANCLUB_FILE) or "."
+
+
+def _as_int(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def mask_user_id(user_id: str) -> str:
+    """Public leaderboards must not expose account ids."""
+    uid = str(user_id or "").strip()
+    if not uid or uid == "anonymous":
+        return "anonymous"
+    return (uid[:2] + "…" + uid[-1:]) if len(uid) > 4 else (uid[:1] + "…")
 
 
 def _catalog_pricing() -> Dict[str, Any]:
@@ -67,7 +77,7 @@ def private_show_price_mn2(minutes: int) -> float:
     ps = cat.get("private_show") if isinstance(cat.get("private_show"), dict) else {}
     per_min = float(ps.get("mn2_per_minute") or 5)
     max_m = int(ps.get("max_minutes") or 60)
-    mins = max(1, min(int(minutes or 5), max_m))
+    mins = max(1, min(_as_int(minutes, 5) or 5, max_m))
     return per_min * mins
 
 
@@ -82,32 +92,55 @@ def list_favorites(user_id: str) -> Dict[str, Any]:
 
 
 def toggle_favorite(user_id: str, performer_id: str) -> Dict[str, Any]:
-    data = _read_json(_FAVORITES_FILE, {})
-    favs = set(data.get(user_id) or [])
-    if performer_id in favs:
-        favs.remove(performer_id)
-        on = False
-    else:
-        favs.add(performer_id)
-        on = True
-    data[user_id] = sorted(favs)
-    _write_json(_FAVORITES_FILE, data)
-    return {"success": True, "favorite": on}
+    state = {"on": False}
+
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {}
+        favs = set(data.get(user_id) or [])
+        if performer_id in favs:
+            favs.remove(performer_id)
+            state["on"] = False
+        else:
+            favs.add(performer_id)
+            state["on"] = True
+        data[user_id] = sorted(favs)
+        return data
+
+    store.update_json(_FAVORITES_FILE, {}, _mut)
+    return {"success": True, "favorite": state["on"]}
 
 
 def is_fan_club_member(user_id: str, performer_id: str) -> bool:
     data = _read_json(_FANCLUB_FILE, {})
-    return user_id in (data.get(performer_id) or [])
+    return isinstance(data, dict) and user_id in (data.get(performer_id) or [])
+
+
+def fan_club_ids_for_user(user_id: str) -> Set[str]:
+    """Every performer whose fan club `user_id` is in, from a single file read."""
+    data = _read_json(_FANCLUB_FILE, {})
+    if not isinstance(data, dict):
+        return set()
+    return {str(pid) for pid, members in data.items() if user_id in (members or [])}
 
 
 def _add_fan_club_member(user_id: str, performer_id: str) -> Dict[str, Any]:
-    data = _read_json(_FANCLUB_FILE, {})
-    members = set(data.get(performer_id) or [])
-    if user_id in members:
+    state = {"already": False}
+
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {}
+        members = set(data.get(performer_id) or [])
+        if user_id in members:
+            state["already"] = True
+            return data
+        members.add(user_id)
+        data[performer_id] = sorted(members)
+        return data
+
+    store.update_json(_FANCLUB_FILE, {}, _mut)
+    if state["already"]:
         return {"success": True, "already_member": True}
-    members.add(user_id)
-    data[performer_id] = sorted(members)
-    _write_json(_FANCLUB_FILE, data)
     return {"success": True}
 
 
@@ -132,13 +165,20 @@ def join_fan_club(user_id: str, performer_id: str) -> Dict[str, Any]:
         return {"success": False, "code": "age_verification_required"}
     if not _is_unlocked(user_id, performer_id):
         return {"success": False, "code": "unlock_required"}
-    if is_fan_club_member(user_id, performer_id):
-        return {"success": True, "already_member": True}
     price = fan_club_price_mn2()
-    debit = _debit_mn2(user_id, price, "camgirls_fan_club", {"performer_id": performer_id})
-    if debit.get("error"):
-        return debit
-    out = _add_fan_club_member(user_id, performer_id)
+    with store.money_lock(user_id, _lock_dir()):
+        if is_fan_club_member(user_id, performer_id):
+            return {"success": True, "already_member": True}
+        debit = _debit_mn2(user_id, price, "camgirls_fan_club", {"performer_id": performer_id})
+        if debit.get("error"):
+            return debit
+        try:
+            out = _add_fan_club_member(user_id, performer_id)
+        except Exception:
+            from backend.services.camgirls_service import _refund_mn2
+
+            _refund_mn2(user_id, price, "camgirls_fan_club_refund", {"performer_id": performer_id})
+            return {"success": False, "error": "fan_club_failed", "code": "fan_club_failed"}
     out["amount_mn2"] = price
     return out
 
@@ -155,10 +195,17 @@ def start_private_show(user_id: str, performer_id: str, minutes: int) -> Dict[st
     if not _is_unlocked(user_id, performer_id):
         return {"success": False, "code": "unlock_required"}
     price = private_show_price_mn2(minutes)
-    debit = _debit_mn2(user_id, price, "camgirls_private_show", {"performer_id": performer_id, "minutes": minutes})
-    if debit.get("error"):
-        return debit
-    return _activate_private_show(user_id, performer_id, minutes, amount_mn2=price, payment_method="mn2")
+    with store.money_lock(user_id, _lock_dir()):
+        debit = _debit_mn2(user_id, price, "camgirls_private_show", {"performer_id": performer_id, "minutes": minutes})
+        if debit.get("error"):
+            return debit
+        try:
+            return _activate_private_show(user_id, performer_id, minutes, amount_mn2=price, payment_method="mn2")
+        except Exception:
+            from backend.services.camgirls_service import _refund_mn2
+
+            _refund_mn2(user_id, price, "camgirls_private_show_refund", {"performer_id": performer_id})
+            return {"success": False, "error": "private_show_failed", "code": "private_show_failed"}
 
 
 def _activate_private_show(
@@ -172,13 +219,12 @@ def _activate_private_show(
     cat = _catalog_pricing()
     ps = cat.get("private_show") if isinstance(cat.get("private_show"), dict) else {}
     max_m = int(ps.get("max_minutes") or 60)
-    mins = max(1, min(int(minutes or 5), max_m))
+    mins = max(1, min(_as_int(minutes, 5) or 5, max_m))
     if amount_mn2 <= 0:
         amount_mn2 = private_show_price_mn2(mins)
     ends = datetime.now(timezone.utc) + timedelta(minutes=mins)
-    data = _read_json(_PRIVATE_FILE, {})
     key = f"{user_id}:{performer_id}"
-    data[key] = {
+    row = {
         "user_id": user_id,
         "performer_id": performer_id,
         "minutes": mins,
@@ -187,21 +233,41 @@ def _activate_private_show(
         "amount_mn2": amount_mn2,
         "payment_method": payment_method,
     }
-    _write_json(_PRIVATE_FILE, data)
+
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {}
+        data[key] = row
+        # Drop shows that ended more than a day ago so the file does not grow forever.
+        cutoff = datetime.now(timezone.utc) - timedelta(days=1)
+        for k in [k for k, v in data.items() if isinstance(v, dict) and _ended_before(v, cutoff)]:
+            if k != key:
+                del data[k]
+        return data
+
+    store.update_json(_PRIVATE_FILE, {}, _mut)
     return {
         "success": True,
         "action": "private_show",
         "performer_id": performer_id,
         "minutes": mins,
-        "ends_at": data[key]["ends_at"],
+        "ends_at": row["ends_at"],
         "amount_mn2": amount_mn2,
     }
+
+
+def _ended_before(row: Dict[str, Any], cutoff: datetime) -> bool:
+    try:
+        ends = datetime.fromisoformat(str(row.get("ends_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    return ends < cutoff
 
 
 def get_private_show_status(user_id: str, performer_id: str) -> Dict[str, Any]:
     data = _read_json(_PRIVATE_FILE, {})
     key = f"{user_id}:{performer_id}"
-    row = data.get(key)
+    row = data.get(key) if isinstance(data, dict) else None
     if not isinstance(row, dict):
         return {"success": True, "active": False}
     ends_raw = row.get("ends_at") or ""
@@ -240,24 +306,35 @@ def send_offline_message(user_id: str, performer_id: str, message: str) -> Dict[
     return {"success": True, "amount_mn2": price}
 
 
-def get_leaderboard(performer_id: str, limit: int = 10) -> Dict[str, Any]:
-    totals: Dict[str, float] = {}
-    if os.path.isfile(_TIPS_FILE):
-        with open(_TIPS_FILE, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except Exception:
-                    continue
-                if row.get("performer_id") != performer_id:
-                    continue
-                uid = str(row.get("user_id") or "anonymous")
-                totals[uid] = totals.get(uid, 0.0) + float(row.get("amount_mn2") or 0)
-    ranked = sorted(totals.items(), key=lambda x: x[1], reverse=True)[: max(1, limit)]
-    rows: List[Dict[str, Any]] = [{"user_id": u, "amount_mn2": a} for u, a in ranked]
+def _tip_totals() -> Dict[str, Dict[str, float]]:
+    """{performer_id: {user_id: total_mn2}} from one pass over the tips log."""
+    out: Dict[str, Dict[str, float]] = {}
+    for row in store.iter_jsonl(_TIPS_FILE):
+        pid = str(row.get("performer_id") or "")
+        if not pid:
+            continue
+        try:
+            amt = float(row.get("amount_mn2") or 0)
+        except (TypeError, ValueError):
+            continue
+        uid = str(row.get("user_id") or "anonymous")
+        bucket = out.setdefault(pid, {})
+        bucket[uid] = bucket.get(uid, 0.0) + amt
+    return out
+
+
+def goal_progress_map() -> Dict[str, float]:
+    """MN2 raised per performer (single pass, used by the catalog and goal bars)."""
+    return {pid: sum(users.values()) for pid, users in _tip_totals().items()}
+
+
+def get_leaderboard(performer_id: str, limit: Any = 10) -> Dict[str, Any]:
+    totals = _tip_totals().get(performer_id, {})
+    n = max(1, min(_as_int(limit, 10), 50))
+    ranked = sorted(totals.items(), key=lambda x: x[1], reverse=True)[:n]
+    rows: List[Dict[str, Any]] = [
+        {"user_id": mask_user_id(u), "amount_mn2": round(a, 2)} for u, a in ranked
+    ]
     return {"success": True, "leaderboard": rows}
 
 
@@ -273,18 +350,6 @@ def get_goal_status(performer_id: str) -> Dict[str, Any]:
 
     p = _get_performer(performer_id) or {}
     goal = float(p.get("goal_mn2") or 100)
-    raised = 0.0
-    if os.path.isfile(_TIPS_FILE):
-        with open(_TIPS_FILE, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except Exception:
-                    continue
-                if row.get("performer_id") == performer_id:
-                    raised += float(row.get("amount_mn2") or 0)
+    raised = float(goal_progress_map().get(performer_id, 0.0))
     percent = min(100, int((raised / goal) * 100)) if goal > 0 else 0
     return {"success": True, "raised_mn2": raised, "goal_mn2": goal, "percent": percent}

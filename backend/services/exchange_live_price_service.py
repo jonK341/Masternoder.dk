@@ -79,7 +79,15 @@ def _update_price_drift(symbol_mids: Dict[str, float]) -> None:
             drift[sym] = round(live_mid / base, 8)
     if drift:
         try:
-            ex._write_json(ex._PRICE_CACHE_PATH, drift)
+            # Merge into the existing cache: assets missing from this refresh keep their last drift
+            # instead of snapping back to the (old) config base price.
+            with ex._LOCK:
+                with ex._xlock("price_cache"):
+                    cache = ex._read_json(ex._PRICE_CACHE_PATH, {})
+                    if not isinstance(cache, dict):
+                        cache = {}
+                    cache.update(drift)
+                    ex._write_json(ex._PRICE_CACHE_PATH, cache)
         except Exception:
             pass
 

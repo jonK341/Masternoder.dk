@@ -149,6 +149,49 @@ class UnifiedPointsDatabase:
                 return {}
         return {}
 
+    @staticmethod
+    def _effective_systems(store: Dict[str, Any]) -> Dict[str, Any]:
+        """The store's "systems" plus legacy top-level money keys the "systems" block lacks.
+
+        Old files kept mn2_balance / coins at the top level. Every reader and writer resolves a
+        balance through this one view, so the fast path, the merged path and the writer agree.
+        """
+        raw = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        eff = dict(raw)
+        for k in _MONEY_POINT_TYPES:
+            if k not in eff and k in store and isinstance(store.get(k), (int, float)):
+                eff[k] = store[k]
+        return eff
+
+    def _sql_seed_value(self, user_id: str, point_type: str) -> float:
+        """Latest SQL snapshot for a money type the user's file has no key for (0 when none / no DB)."""
+        try:
+            db_pts = self._points_payload_from_db(user_id)
+        except Exception:
+            return 0.0
+        if not db_pts:
+            return 0.0
+        try:
+            return float((db_pts.get("systems") or {}).get(point_type, 0) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def get_money_balance(self, user_id: str, point_type: str = "mn2_balance", *, allow_sql: bool = True) -> float:
+        """THE balance of a money type: file key, else legacy top-level key, else SQL snapshot, else 0.
+
+        This is exactly the value get_all_points reports and the value a debit is checked against.
+        """
+        store = self._load_file_store(user_id)
+        eff = self._effective_systems(store)
+        if point_type in eff:
+            try:
+                return float(eff[point_type] or 0)
+            except (TypeError, ValueError):
+                return 0.0
+        if allow_sql and point_type in _MONEY_POINT_TYPES:
+            return self._sql_seed_value(user_id, point_type)
+        return 0.0
+
     def _flock_path(self, user_id: str) -> str:
         return os.path.join(self.points_dir, f"{user_id}.lock")
 
@@ -217,9 +260,9 @@ class UnifiedPointsDatabase:
     @staticmethod
     def _durable_ref_key(point_type: str, metadata: Optional[Dict[str, Any]]) -> str:
         """``<type>:<reference>`` for money types that carry a reference, else ''."""
-        if point_type not in _MONEY_POINT_TYPES:
-            return ""
         meta = metadata if isinstance(metadata, dict) else {}
+        if point_type not in _MONEY_POINT_TYPES and not meta.get("durable_reference"):
+            return ""
         ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
         return f"{point_type}:{ref}" if ref else ""
 
@@ -247,6 +290,8 @@ class UnifiedPointsDatabase:
             with self._store_lock(user_id):
                 store = self._load_file_store(user_id)
                 systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+                for _k, _v in self._effective_systems(store).items():
+                    systems.setdefault(_k, _v)
 
                 ref_key = self._durable_ref_key(pt, metadata)
                 refs = store.get("refs") if isinstance(store.get("refs"), dict) else {}
@@ -261,7 +306,16 @@ class UnifiedPointsDatabase:
                     }
 
                 is_xp = pt in ("xp", "xp_points", "xp_total")
-                current = float(store.get("xp_total", 0) or 0) if is_xp else float(systems.get(pt, 0) or 0)
+                if is_xp:
+                    current = float(store.get("xp_total", 0) or 0)
+                elif pt in systems:
+                    current = float(systems.get(pt, 0) or 0)
+                elif pt in _MONEY_POINT_TYPES:
+                    # The file has no key yet: start from what the user is shown (the SQL snapshot), so a
+                    # first credit or debit does not make the visible balance jump or fail.
+                    current = self._sql_seed_value(user_id, pt)
+                else:
+                    current = 0.0
                 if _require_funds and amt < 0 and current + 1e-12 < -amt:
                     return {
                         "success": False,
@@ -311,7 +365,7 @@ class UnifiedPointsDatabase:
         """In-process fast path; the durable check in the file store is authoritative."""
         meta = metadata if isinstance(metadata, dict) else {}
         ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
-        if not (ref and pt in _MONEY_POINT_TYPES):
+        if not (ref and (pt in _MONEY_POINT_TYPES or meta.get("durable_reference"))):
             return None
         cache_key = f"{user_id}:{pt}:{ref}"
         with _IDEMPOTENCY_LOCK:
@@ -325,6 +379,80 @@ class UnifiedPointsDatabase:
                 }
             _IDEMPOTENCY_CACHE[cache_key] = datetime.now().isoformat()
         return None
+
+    def _forget_idempotency(self, user_id: str, pt: str, metadata: Optional[Dict[str, Any]]) -> None:
+        meta = metadata if isinstance(metadata, dict) else {}
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        if ref:
+            with _IDEMPOTENCY_LOCK:
+                _IDEMPOTENCY_CACHE.pop(f"{user_id}:{pt}:{ref}", None)
+
+    def transfer_points(
+        self,
+        from_user_id: str,
+        to_user_id: str,
+        point_type: str,
+        amount: float,
+        reason: str = "transfer",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict:
+        """Move non-money points from one user to another: atomic debit, then credit, refund if the credit fails.
+
+        Needs metadata["reference"]. Each leg carries its own durable reference, so a retry or a double click
+        applies once; if a crash left only the debit applied, the retry finishes the credit. Money types, XP
+        and self-transfers are refused (MN2 and coins move through the MN2 transfer and gift services).
+        """
+        pt = (point_type or "").strip()
+        src, dst = str(from_user_id or "").strip(), str(to_user_id or "").strip()
+        try:
+            amt = float(amount)
+        except (TypeError, ValueError):
+            return {"success": False, "error": "invalid_amount"}
+        if amt != amt or amt in (float("inf"), float("-inf")) or amt <= 0:
+            return {"success": False, "error": "amount must be positive"}
+        if not (pt and src and dst):
+            return {"success": False, "error": "from_user_id, to_user_id and point_type are required"}
+        if src == dst:
+            return {"success": False, "error": "cannot_transfer_to_self"}
+        if pt in _MONEY_POINT_TYPES or pt in ("xp", "xp_points", "xp_total", "credits"):
+            return {"success": False, "error": "point_type_not_allowed"}
+        meta = dict(metadata) if isinstance(metadata, dict) else {}
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        if not ref:
+            return {"success": False, "error": "reference_required"}
+        base = {k: v for k, v in meta.items() if k not in ("reference", "idempotency_key")}
+        base.update({"durable_reference": True, "reason": reason, "from": src, "to": dst})
+        debit = self.spend_points(src, pt, amt, source="transfer_out", metadata={**base, "reference": f"transfer:{ref}:out:{src}"})
+        if not debit.get("success"):
+            return debit
+        credit = self.add_points(dst, pt, amt, source="transfer_in", metadata={**base, "reference": f"transfer:{ref}:in:{dst}"})
+        if not credit.get("success"):
+            self.add_points(src, pt, amt, source="transfer_refund", metadata={**base, "reference": f"transfer:{ref}:refund:{src}"})
+            return {"success": False, "error": "credit_failed_refunded"}
+        return {
+            "success": True,
+            "duplicate": bool(debit.get("duplicate") and credit.get("duplicate")),
+            "from_user_id": src, "to_user_id": dst, "point_type": pt, "amount": amt, "reference": ref,
+        }
+
+    def add_points_batch(self, user_id: str, items: Any, source: str = "batch") -> Dict:
+        """Apply several non-money credits. The whole batch is validated first; nothing is applied if any item is bad."""
+        if not isinstance(items, list) or not items:
+            return {"success": False, "error": "points_batch must be a non-empty list"}
+        clean = []
+        for it in items[:100]:
+            if not isinstance(it, dict):
+                return {"success": False, "error": "invalid_item"}
+            pt = str(it.get("point_type") or it.get("type") or "").strip()
+            try:
+                amt = float(it.get("amount") or 0)
+            except (TypeError, ValueError):
+                return {"success": False, "error": "invalid_amount"}
+            if not pt or pt in _MONEY_POINT_TYPES or amt != amt or amt <= 0:
+                return {"success": False, "error": "invalid_item", "point_type": pt}
+            clean.append((pt, amt, it.get("metadata") if isinstance(it.get("metadata"), dict) else None))
+        results = [self.add_points(user_id, pt, amt, source, meta) for pt, amt, meta in clean]
+        return {"success": all(r.get("success") for r in results), "user_id": user_id, "applied": len(results)}
 
     def add_points(self, user_id: str, point_type: str, amount: float, source: str = "system", metadata: Optional[Dict[str, Any]] = None) -> Dict:
         """Add (or, with a negative amount, remove) points. File store first, SQL mirror best-effort."""
@@ -340,7 +468,13 @@ class UnifiedPointsDatabase:
             dup["amount"] = amt
             return dup
 
-        file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata)
+        meta_d = metadata if isinstance(metadata, dict) else {}
+        # A debit of a money type can never overdraw (the check runs under the same lock as the write).
+        # Clawbacks that must be allowed to go negative say so with metadata["allow_overdraft"].
+        guard = amt < 0 and pt in _MONEY_POINT_TYPES and not meta_d.get("allow_overdraft")
+        file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata, _require_funds=guard)
+        if not file_result.get("success"):
+            self._forget_idempotency(user_id, pt, metadata)  # a refused write must stay retryable
         if not file_result.get("success") or file_result.get("duplicate"):
             return file_result
         self._after_file_write(user_id, pt, amt, source, metadata, file_result)
@@ -373,6 +507,8 @@ class UnifiedPointsDatabase:
         file_result = self._award_points_file_fallback(
             user_id, pt, -amt, source, metadata, _require_funds=True
         )
+        if not file_result.get("success"):
+            self._forget_idempotency(user_id, pt, metadata)  # insufficient funds must stay retryable
         if not file_result.get("success") or file_result.get("duplicate"):
             return file_result
         self._after_file_write(user_id, pt, -amt, source, metadata, file_result)
@@ -505,7 +641,7 @@ class UnifiedPointsDatabase:
     def _points_payload_from_file(self, user_id: str) -> Dict[str, Any]:
         """Normalized points dict from JSON file store only (no game_time keys)."""
         store = self._load_file_store(user_id)
-        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+        systems = self._effective_systems(store)
         xp_total = int(float(store.get("xp_total", 0) or 0))
         level = int(store.get("level", max(1, int(xp_total // 1000) + 1)) or 1)
         trophies_collected = int(float(systems.get("trophies_collected", 0) or 0))
@@ -720,8 +856,7 @@ class UnifiedPointsDatabase:
         file_pts = self._points_payload_from_file(user_id)
         db_pts = self._points_payload_from_db(user_id)
         if db_pts:
-            raw_systems = self._load_file_store(user_id).get("systems")
-            file_keys = set(raw_systems) if isinstance(raw_systems, dict) else set()
+            file_keys = set(self._effective_systems(self._load_file_store(user_id)))
             points = self._merge_points_payloads(file_pts, db_pts, file_keys=file_keys)
         else:
             points = dict(file_pts)

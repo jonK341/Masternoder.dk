@@ -13,6 +13,12 @@ from flask import Blueprint, jsonify, request
 _log = logging.getLogger(__name__)
 
 from backend.services.account_resolution_service import resolve_user_id
+from backend.routes.wallet_canonical_routes import (
+    no_store,
+    resolve_wallet_user,
+    wallet_balance as _wallet_balance_view,
+    wallet_payload,
+)
 from backend.services.mn2_wallet_service import (
     frame_user_mn2_wallet,
     generate_daemon_address,
@@ -98,121 +104,62 @@ def _cached_mn2_config() -> dict:
     return data
 
 
+mn2_bp.add_url_rule("/api/wallet/balance", "wallet_balance", _wallet_balance_view, methods=["GET"])
+
+
 @mn2_bp.route("/api/mn2/balance", methods=["GET"])
 def mn2_balance():
     """Return the current user's in-app MN2 balance (unified points) and shop rate (coins_per_mn2).
 
+    Serves the same canonical snapshot as /api/wallet/balance (backend.services.wallet_canonical), plus the
+    legacy shop fields older clients read. The signed-in session user wins over a user_id query parameter.
+
     Query:
-      lite=1  — ledger + holds only (fast; for first paint)
-      enrich=1 — also attach on-chain reconcile + USD ticker (slower)
-    Default keeps enrich for older clients; profile uses lite then enrich.
+      lite=1   - skip the on-chain call (fast first paint). Amounts are identical to the full payload.
+      enrich=1 - also attach the on-chain balance, reconcile and the USD ticker (slower).
+    With neither flag the payload is enriched (older clients).
     """
-    # Prefer explicit query user_id — skip session/identification work on the hot path.
-    q_uid = (request.args.get("user_id") or "").strip()
-    if q_uid and q_uid.lower() != "default_user":
-        user_id = q_uid
-    else:
-        user_id = resolve_user_id(from_body=False, from_query=True, use_identification=False)
+    # Owner only (same rule as /api/wallet/balance): session user, a user_id query must match it; ops secret reads any id.
+    user_id, info = resolve_wallet_user()
+    if info.get("error"):
+        return no_store(jsonify(info["error"][0])), info["error"][1]
     want_lite = str(request.args.get("lite") or "").strip().lower() in ("1", "true", "yes")
     want_enrich = str(request.args.get("enrich") or "").strip().lower() in ("1", "true", "yes")
-    # lite wins; otherwise enrich when explicitly requested OR when neither flag is set (compat)
     do_enrich = (not want_lite) and (want_enrich or ("lite" not in request.args and "enrich" not in request.args))
     config = _cached_mn2_config()
-    coins_per_mn2 = float(config.get("coins_per_mn2") or 100)
+    if not user_id or user_id.lower() == "default_user":
+        return no_store(jsonify({"success": False, "error": "sign_in_required", "signed_in": False})), 200
+    try:
+        snap = wallet_payload(user_id, enrich=do_enrich)
+    except Exception as exc:
+        return no_store(jsonify({"success": False, "error": str(exc)})), 500
+    if not snap.get("success"):
+        return no_store(jsonify({"success": False, "error": snap.get("error", "Unknown error")})), 500
+
     shop_revenue_address = (config.get("shop_revenue_address") or "").strip()
-    base = _explorer_base_url().rstrip("/")
     try:
         from backend.services.mn2_explorer_urls import explorer_address_url
 
-        shop_revenue_explorer_url = (
-            explorer_address_url(shop_revenue_address) if shop_revenue_address else ""
-        )
+        shop_revenue_explorer_url = explorer_address_url(shop_revenue_address) if shop_revenue_address else ""
     except Exception:
-        shop_revenue_explorer_url = (
-            f"{base}/address.dws?addr={shop_revenue_address}" if shop_revenue_address else ""
-        )
+        base = _explorer_base_url().rstrip("/")
+        shop_revenue_explorer_url = f"{base}/address.dws?addr={shop_revenue_address}" if shop_revenue_address else ""
 
-
-    if not do_enrich:
-        result = get_balance_fast(user_id)
-        if not result.get("success"):
-            return jsonify({"success": False, "error": result.get("error", "Unknown error")}), 500
-        bal = float(result.get("mn2_balance") or 0)
-        return jsonify({
-            "success": True,
-            "user_id": result.get("user_id") or user_id,
-            "mn2_balance": bal,
-            "coins_per_mn2": coins_per_mn2,
-            "shop_revenue_address": shop_revenue_address or None,
-            "shop_revenue_explorer_url": shop_revenue_explorer_url or None,
-            "wallet_mode": str(config.get("wallet_mode") or "ledger"),
-            "liquid_mn2": bal,
-            "held_mn2": 0.0,
-            "withdrawable_mn2": bal,
-            "holds": [],
-            "onchain": None,
-            "reconcile": None,
-            "lite": True,
-        }), 200
-
-    # Prefer file-fast ledger for enrich paint; on-chain/ticker are the heavy bits.
-    result = get_balance_fast(user_id)
-    if not result.get("success"):
-        result = get_balance(user_id)
-    if not result.get("success"):
-        return jsonify({"success": False, "error": result.get("error", "Unknown error")}), 500
-    payload = {
-        "success": True,
-        "user_id": result.get("user_id"),
-        "mn2_balance": result.get("mn2_balance", 0),
-        "coins_per_mn2": coins_per_mn2,
-        "shop_revenue_address": shop_revenue_address or None,
-        "shop_revenue_explorer_url": shop_revenue_explorer_url or None,
-        "wallet_mode": str(config.get("wallet_mode") or "ledger"),
-    }
-    uid = result.get("user_id") or user_id
-    try:
-        from backend.services.mn2_hold_registry import get_holds
-        holds = get_holds(uid)
-        payload["liquid_mn2"] = holds.get("liquid_mn2")
-        payload["held_mn2"] = holds.get("held_mn2")
-        payload["withdrawable_mn2"] = holds.get("withdrawable_mn2")
-        payload["holds"] = holds.get("holds")
-    except Exception:
-        pass
-
-    def _onchain_pack():
-        from backend.services.mn2_onchain_wallet import chain_balance_for_user, reconcile_user
-
-        onchain = chain_balance_for_user(uid)
-        # Pass chain through so reconcile does not issue a second listunspent.
-        return onchain, reconcile_user(uid, payload["mn2_balance"], chain=onchain)
-
-    onchain_pack = _run_brief(_onchain_pack, timeout_sec=2.5, default=(None, None))
-    if isinstance(onchain_pack, tuple):
-        payload["onchain"], payload["reconcile"] = onchain_pack
-    else:
-        payload["onchain"] = None
-        payload["reconcile"] = None
+    payload = dict(snap)
+    payload["shop_revenue_address"] = shop_revenue_address or None
+    payload["shop_revenue_explorer_url"] = shop_revenue_explorer_url or None
+    payload["signed_in"] = bool(info["session_user"])
+    payload["user_mismatch"] = bool(info["mismatch"])
+    if info["mismatch"]:
+        payload["requested_user_id"] = info["requested_user"]
     if config.get("withdrawal_requires_verification"):
         try:
             from backend.services.mn2_verification import is_verified
-            payload["withdrawal_verified"] = is_verified(result.get("user_id") or "")
+
+            payload["withdrawal_verified"] = is_verified(user_id)
         except Exception:
             payload["withdrawal_verified"] = False
-
-    def _ticker_pack():
-        from backend.services.mn2_chainz import chainz_ticker_usd_with_updated
-        return chainz_ticker_usd_with_updated()
-
-    # Keep ticker opportunistic — cache hit is free; miss should not dominate enrich.
-    ticker = _run_brief(_ticker_pack, timeout_sec=0.35, default=None)
-    if isinstance(ticker, dict) and ticker.get("price") is not None:
-        payload["mn2_usd_price"] = round(ticker["price"], 8)
-        if ticker.get("last_updated_iso"):
-            payload["mn2_usd_price_updated_iso"] = ticker["last_updated_iso"]
-    payload["lite"] = False
-    return jsonify(payload), 200
+    return no_store(jsonify(payload)), 200
 
 
 @mn2_bp.route("/api/mn2/price", methods=["GET"])
@@ -1097,10 +1044,11 @@ def mn2_withdraw():
     from backend.services.mn2_rpc_client import validateaddress, sendtoaddress
     from backend.services.unified_points_database import unified_points_db
 
-    # Identity for withdrawals is resolved server-side ONLY (session > IP/fingerprint
-    # identification). A caller-supplied user_id in the body/query is NOT trusted here —
-    # otherwise anyone could drain another account by passing its id to this endpoint.
-    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=True)
+    # Identity for on-chain withdrawals comes from the signed-in session ONLY.
+    # A caller-supplied user_id is never trusted, and neither is IP/browser-fingerprint
+    # identification: a fingerprint can be guessed or shared, which would let one
+    # visitor withdraw another account's MN2. (Security fix 2026-12-13.)
+    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=False)
     if not user_id or user_id == "default_user":
         return jsonify({
             "success": False,
