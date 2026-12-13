@@ -296,6 +296,8 @@ def podcast_sound_lab():
 
 @podcast_bp.route("/api/podcast/rss", methods=["GET"])
 @podcast_bp.route("/api/podcast/rss.xml", methods=["GET"])
+@podcast_bp.route("/api/podcast/feed.xml", methods=["GET"])
+@podcast_bp.route("/podcast/feed.xml", methods=["GET"])
 def podcast_rss():
     from flask import Response
     from backend.services.podcast_expansions_service import build_rss_feed
@@ -367,3 +369,28 @@ def podcast_news_add_comment(news_id: str):
     result = add_news_comment(news_id, uid, data.get("content", ""))
     code = 200 if result.get("success") else 400
     return jsonify(result), code
+
+
+# ---- daily news reports + briefing pipeline (backend/services/podcast_news_pipeline.py) ----
+
+@podcast_bp.route("/api/podcast/news-articles", methods=["GET"])
+def podcast_news_articles():
+    from backend.services.podcast_news_pipeline import list_articles
+    limit = request.args.get("limit", 10, type=int)
+    arts = list_articles(limit)
+    return jsonify({"success": True, "articles": arts, "count": len(arts)}), 200
+
+
+@podcast_bp.route("/api/podcast/news-articles/<article_id>", methods=["GET"])
+def podcast_news_article(article_id: str):
+    from backend.services.podcast_news_pipeline import get_article
+    art = get_article(article_id)
+    if not art:
+        return jsonify({"success": False, "error": "article_not_found"}), 404
+    return jsonify({"success": True, "article": art}), 200
+
+
+@podcast_bp.route("/api/podcast/news-pipeline/status", methods=["GET"])
+def podcast_news_pipeline_status():
+    from backend.services.podcast_news_pipeline import status
+    return jsonify(status()), 200

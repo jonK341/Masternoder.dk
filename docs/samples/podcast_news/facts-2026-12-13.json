@@ -1,0 +1,200 @@
+{
+  "as_of": "2026-12-13T03:25:24Z",
+  "chain": {
+    "block_height": 1122993,
+    "circulating_supply": 106149559.09839484,
+    "connections": 8,
+    "daemon_version": "MasterNoder2 Core:1.3.1.1",
+    "difficulty": 173211.205952633,
+    "masternode_count": 81,
+    "mn2_usd_price": 3.92203007,
+    "network_hashps": 12836163966139,
+    "onramp": {
+      "funded_orders": 0,
+      "onramp_volume_usd_24h": 0.0,
+      "open_orders": 0
+    },
+    "p2p": {
+      "mn2_traded_24h": 0.0,
+      "open_listings": 0,
+      "p2p_volume_usd_24h": 0.0
+    },
+    "pool_apr_percent": 8.0,
+    "pool_total_staked": 5999.9492694,
+    "staking_status": "active"
+  },
+  "changes": [
+    {
+      "date": "2026-12-13",
+      "pr": 210,
+      "title": "Portal: consolidate overlapping pages, fix nav links, 301 redirects"
+    },
+    {
+      "date": "2026-12-13",
+      "pr": 209,
+      "title": "economy: fix economy only working once and add repeat-use upgrades"
+    },
+    {
+      "date": "2026-12-13",
+      "pr": 208,
+      "title": "Unified points hardening: schema-aware mirror, durable idempotency, locks, atomic spend, authed routes"
+    },
+    {
+      "date": "2026-12-08",
+      "pr": 207,
+      "title": "limb packs: keep pack list in list packs response"
+    }
+  ],
+  "date": "2026-12-13",
+  "digest": "c70898ad17ef2526",
+  "economy": {
+    "boost_price_mn2": 0.1,
+    "daily_cap_mn2": 0.15,
+    "daily_visit_mn2": 0.01,
+    "heartbeat_reward_mn2": 0.002,
+    "house_revenue_mn2": 0.27,
+    "pledge_yield_percent": 8.0,
+    "users_tracked": 11,
+    "viewers_live": 0,
+    "views_total": 223,
+    "weekly_earned_mn2": 0.117,
+    "weekly_earners": 3
+  },
+  "exchange": {
+    "asset_count": 25,
+    "paper_mode": false,
+    "quote_currencies": [
+      "MN2",
+      "COINS",
+      "USDC",
+      "USDT"
+    ],
+    "tradeable_pairs": [
+      "MN2/USDT",
+      "MN2/USDC",
+      "USDT/MN2",
+      "USDC/MN2"
+    ]
+  },
+  "explainer": {
+    "id": "nft-editions",
+    "text": "A numbered edition is one item out of a fixed supply, each with its own serial. Supply is capped, so a low serial is simply a different item, not a better one. On the resale market the seller sets the price and the house keeps a small fee.",
+    "topic": "How numbered NFT editions work"
+  },
+  "history": {
+    "blocks_in_window": 1426,
+    "price_change_pct": 1.26,
+    "price_high": 3.9451,
+    "price_low": 3.8783,
+    "samples": 118,
+    "window_hours": 23.8
+  },
+  "news": [],
+  "nft": {
+    "editions": 9,
+    "floor_price_coins": 199,
+    "open_listings": 6,
+    "secondary_fee_percent": 5,
+    "skus": [
+      {
+        "minted": 1,
+        "name": "MN2 License Plate",
+        "price_usd": 2.99,
+        "rarity": "common",
+        "series": "Market",
+        "supply": 100
+      },
+      {
+        "minted": 1,
+        "name": "Block Smile",
+        "price_usd": 4.99,
+        "rarity": "rare",
+        "series": "Block Gallery",
+        "supply": 50
+      },
+      {
+        "minted": 1,
+        "name": "Vault Holo",
+        "price_usd": 9.99,
+        "rarity": "epic",
+        "series": "Trophy Vault",
+        "supply": 25
+      },
+      {
+        "minted": 1,
+        "name": "Comet Chip",
+        "price_usd": 1.99,
+        "rarity": "common",
+        "series": "Market",
+        "supply": 200
+      },
+      {
+        "minted": 1,
+        "name": "Hosting Beacon",
+        "price_usd": 6.99,
+        "rarity": "rare",
+        "series": "Hosting",
+        "supply": 80
+      },
+      {
+        "minted": 1,
+        "name": "Casino Die",
+        "price_usd": 5.99,
+        "rarity": "rare",
+        "series": "Casino",
+        "supply": 80
+      },
+      {
+        "minted": 0,
+        "name": "Explorer Compass",
+        "price_usd": 8.99,
+        "rarity": "epic",
+        "series": "Explorer",
+        "supply": 40
+      },
+      {
+        "minted": 0,
+        "name": "Discord Wave",
+        "price_usd": 4.49,
+        "rarity": "rare",
+        "series": "Discord",
+        "supply": 60
+      },
+      {
+        "minted": 0,
+        "name": "Spider Sigil",
+        "price_usd": 12.99,
+        "rarity": "legendary",
+        "series": "Discord",
+        "supply": 25
+      }
+    ],
+    "total_minted": 6,
+    "total_supply": 660
+  },
+  "since_last": {},
+  "source_ok": 7,
+  "sources": {
+    "chain": {
+      "ok": true
+    },
+    "changes": {
+      "ok": true
+    },
+    "economy": {
+      "ok": true
+    },
+    "exchange": {
+      "ok": true
+    },
+    "history": {
+      "ok": true
+    },
+    "news": {
+      "ok": true
+    },
+    "nft": {
+      "ok": true
+    }
+  }
+}

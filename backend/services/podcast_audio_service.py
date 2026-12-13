@@ -138,9 +138,11 @@ def ensure_episode_audio(episode: Dict[str, Any]) -> Dict[str, Any]:
         if _file_ok(disk):
             return {"success": True, "path": disk, "source": "configured", "format": "mp3"}
 
+    for ext in (".mp3", ".m4a", ".opus"):
+        cached = _episode_path(eid, ext)
+        if _file_ok(cached):
+            return {"success": True, "path": cached, "source": "cached", "format": ext.lstrip(".")}
     mp3_path = _episode_path(eid, ".mp3")
-    if _file_ok(mp3_path):
-        return {"success": True, "path": mp3_path, "source": "cached", "format": "mp3"}
 
     title = episode.get("title") or eid
     desc = episode.get("description") or ""
@@ -185,7 +187,11 @@ def check_episode_audio(episode: Dict[str, Any]) -> Dict[str, Any]:
 
     status = "missing"
     path = None
-    for p, label in ((disk, "configured"), (mp3, "generated_mp3"), (wav, "generated_wav")):
+    # studio/broadcast/opus profiles write .m4a/.opus; without these two candidates every request
+    # for such an episode regenerated the TTS audio instead of serving the file already on disk.
+    for p, label in ((disk, "configured"), (mp3, "generated_mp3"),
+                     (_episode_path(eid, ".m4a"), "generated_m4a"),
+                     (_episode_path(eid, ".opus"), "generated_opus"), (wav, "generated_wav")):
         if p and _file_ok(p):
             status = "ok"
             path = p

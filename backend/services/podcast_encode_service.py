@@ -210,6 +210,81 @@ def encode_audio_file(
         return {"success": False, "error": str(e)}
 
 
+# tts_service.generate_speech() cuts its input at 5000 characters. Longer scripts used to be
+# silently truncated (episodes ended mid-script), so scripts are split and the audio joined.
+MAX_TTS_CHARS = 4500
+MAX_SCRIPT_CHARS = 60000
+
+
+def split_script_for_tts(text: str, limit: int = MAX_TTS_CHARS) -> List[str]:
+    """Split a script into chunks <= limit chars, preferring paragraph then sentence boundaries."""
+    import re
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return [text] if text else []
+    pieces: List[str] = []
+    for para in re.split(r"\n\s*\n", text):
+        para = para.strip()
+        if not para:
+            continue
+        if len(para) <= limit:
+            pieces.append(para)
+            continue
+        for sent in re.split(r"(?<=[.!?])\s+", para):
+            while len(sent) > limit:  # a single endless sentence: hard split at a space
+                cut = sent.rfind(" ", 0, limit)
+                cut = cut if cut > 0 else limit
+                pieces.append(sent[:cut].strip())
+                sent = sent[cut:].strip()
+            if sent:
+                pieces.append(sent)
+    chunks: List[str] = []
+    cur = ""
+    for piece in pieces:
+        if cur and len(cur) + 2 + len(piece) > limit:
+            chunks.append(cur)
+            cur = piece
+        else:
+            cur = f"{cur}\n\n{piece}" if cur else piece
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def synthesize_script(text: str, eid: str) -> Optional[str]:
+    """TTS for a script of any length. Returns a path to one audio file, or None."""
+    from backend.services.tts_service import generate_speech
+    chunks = split_script_for_tts(text[:MAX_SCRIPT_CHARS])
+    if not chunks:
+        return None
+    if len(chunks) == 1:
+        return generate_speech(chunks[0])
+    import wave
+    tmp = tempfile.gettempdir()
+    wavs: List[str] = []
+    for i, chunk in enumerate(chunks):
+        part = generate_speech(chunk, os.path.join(tmp, f"podcast_tts_{eid}_{i}.mp3"))
+        if not part or not os.path.isfile(part):
+            return None
+        wav_part = os.path.join(tmp, f"podcast_tts_{eid}_{i}_pcm.wav")
+        proc = subprocess.run(
+            [_ffmpeg_exe(), "-y", "-i", part, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", wav_part],
+            capture_output=True, text=True, timeout=300,
+        )
+        if proc.returncode != 0 or not os.path.isfile(wav_part):
+            return None
+        wavs.append(wav_part)
+    joined = os.path.join(tmp, f"podcast_tts_{eid}_joined.wav")
+    with wave.open(joined, "wb") as out:
+        for i, wp in enumerate(wavs):
+            with wave.open(wp, "rb") as w:
+                if i == 0:
+                    out.setparams(w.getparams())
+                out.writeframes(w.readframes(w.getnframes()))
+                out.writeframes(b"\x00\x00" * int(w.getframerate() * 0.35))  # short pause between chunks
+    return joined
+
+
 def generate_episode_audio(
     script: str,
     *,
@@ -232,8 +307,7 @@ def generate_episode_audio(
     final_path = os.path.join(out_dir, f"{eid}{ext}")
 
     try:
-        from backend.services.tts_service import generate_speech
-        tts_path = generate_speech(text[:8000])
+        tts_path = synthesize_script(text, eid)
         if not tts_path or not os.path.isfile(tts_path):
             return {"success": False, "error": "tts_failed"}
         shutil.copy2(tts_path, raw_path)

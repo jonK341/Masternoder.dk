@@ -32,7 +32,7 @@ def _parse_jobs() -> list:
         preset = raw.strip().lower()
         if preset in (
             'daily', 'weekly', 'monthly', 'knowledge',
-            'blueprint_route', 'api_service', 'routes',
+            'blueprint_route', 'api_service', 'routes', 'podcast_news',
         ):
             from backend.services.agent_cron_service import expand_preset
             return expand_preset(preset)
@@ -49,7 +49,7 @@ def agents_cron_run():
     Query/body: jobs=daily | weekly | monthly | knowledge | blueprint_route | api_service | routes | comma-separated.
     Jobs: skillsets_ensure, skillsets_rebalance, user_skills_maintenance, knowledge_ingredients,
           automation_maintenance, agent_health_check, research_rotation, llm_status_snapshot,
-          blueprint_route_fixer, api_service_skill
+          blueprint_route_fixer, api_service_skill, podcast_news_pipeline (opt-in preset: podcast_news)
     Optional: maintenance_max_batch, inactive_days, append_knowledge_log, record_reporter_activity
     """
     secret = (os.environ.get('AGENT_CRON_SECRET') or '').strip()
@@ -114,5 +114,6 @@ def agents_cron_presets():
             'blueprint_route': expand_preset('blueprint_route'),
             'api_service': expand_preset('api_service'),
             'routes': expand_preset('routes'),
+            'podcast_news': expand_preset('podcast_news'),
         },
     }), 200

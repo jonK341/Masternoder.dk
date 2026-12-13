@@ -195,5 +195,5 @@ def test_probe_audio_on_episode_mp3():
         pytest.skip("no audio on disk")
     meta = probe_audio_file(chk["path"])
     assert meta.get("ok") is True
-    assert meta.get("format") == "mp3"
+    assert meta.get("format") in ("mp3", "m4a", "opus", "wav")  # studio-profile episodes are written as m4a
     assert meta.get("bbcg_flavor") is True

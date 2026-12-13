@@ -75,6 +75,15 @@ def _save_episodes(episodes: List[Dict[str, Any]]) -> None:
     _write_json(_EPISODES_FILE, data)
 
 
+def add_episode(episode: Dict[str, Any]) -> None:
+    """Insert or replace an episode by id (newest first)."""
+    with _LOCK:
+        data = _read_json(_EPISODES_FILE)
+        episodes = [e for e in (data.get("episodes") or []) if e.get("id") != episode.get("id")]
+        episodes.insert(0, episode)
+        _save_episodes(episodes)
+
+
 def user_has_unlock(user_id: str, episode: Dict[str, Any]) -> bool:
     if not episode.get("premium"):
         return True
