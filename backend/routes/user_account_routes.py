@@ -325,6 +325,15 @@ def user_identity_full():
         },
         "identifiers": identifiers_display,
         "progress_stores": progress_stores,
+        "progress_ledger": {
+            "canonical_user_id": None if signed_out else user_id,
+            "session_required_for_spend": True,
+            "note": (
+                "Guest mode — no progress ledger attached."
+                if signed_out
+                else "All points, shop, and wallet rows should key off this session user_id. Sync session if another tab shows a different id."
+            ),
+        },
     }), 200
 
 
@@ -429,6 +438,17 @@ def user_account_export():
     except Exception as e:
         export["account_summary_error"] = str(e)
     return jsonify(export), 200
+
+
+@user_account_bp.route("/api/user/hard-delete/candidates", methods=["GET"])
+def user_hard_delete_candidates():
+    """List soft-deleted accounts past retention (mark-only; no ledger wipe)."""
+    try:
+        from backend.services.account_hard_delete_service import list_expired_soft_deletes
+        limit = min(int(request.args.get("limit", 100)), 500)
+        return jsonify(list_expired_soft_deletes(limit=limit)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @user_account_bp.route("/api/user/delete", methods=["POST"])

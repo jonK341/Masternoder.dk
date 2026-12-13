@@ -353,6 +353,7 @@ def logout_user():
 
         prior_uid = (session.get('user_id') or '').strip()
         device_note = None
+        oauth_note = None
         if prior_uid:
             try:
                 device_note = mark_logout_current_session(
@@ -362,6 +363,11 @@ def logout_user():
                 )
             except Exception:
                 device_note = None
+            try:
+                from backend.services.social_auth_service import logout_linked_providers
+                oauth_note = logout_linked_providers(prior_uid)
+            except Exception as oauth_err:
+                oauth_note = {'success': False, 'error': str(oauth_err)}
         clear_session_user()
         return jsonify({
             'success': True,
@@ -371,6 +377,7 @@ def logout_user():
             'logout_scope': 'this_browser',
             'vs_revoke': 'revoke ends another device; logout signs out this browser only',
             'device': device_note,
+            'oauth': oauth_note,
         }), 200
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500

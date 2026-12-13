@@ -239,3 +239,22 @@ def test_money_resolve_blocks_soft_deleted(tmp_path, monkeypatch):
         assert uid is None and reason == "account_deleted"
         body, status = ars.money_auth_error(reason)
         assert status == 403 and body["code"] == "ACCOUNT_DELETED"
+
+
+def test_protect_treasury_wallet_sets_password(tmp_path, monkeypatch):
+    from backend.services import password_protection_service as pps
+    from backend.services import account_security_service as ass
+
+    monkeypatch.setattr(pps, "PROTECTION_PATH", str(tmp_path / "pwd.json"))
+    monkeypatch.setattr(ass, "_SETTINGS_PATH", str(tmp_path / "sec.json"))
+    monkeypatch.setattr(pps, "BASE_DIR", str(tmp_path))
+
+    result = pps.protect_treasury_wallet("TreasuryTestPass1", user_ids=["platform_treasury"])
+    assert result["success"] is True
+    status = pps.get_password_status("platform_treasury")
+    assert status.get("has_password") is True
+    assert pps.verify_password("platform_treasury", "TreasuryTestPass1").get("success") is True
+    assert pps.verify_password("platform_treasury", "wrong").get("success") is False
+    settings = ass.get_security_settings("platform_treasury")
+    assert settings.get("require_password_login") is True
+    assert settings.get("require_password_bind_session") is True
