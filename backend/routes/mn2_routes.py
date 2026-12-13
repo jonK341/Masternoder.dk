@@ -119,7 +119,10 @@ def mn2_balance():
       enrich=1 - also attach the on-chain balance, reconcile and the USD ticker (slower).
     With neither flag the payload is enriched (older clients).
     """
+    # Owner only (same rule as /api/wallet/balance): session user, a user_id query must match it; ops secret reads any id.
     user_id, info = resolve_wallet_user()
+    if info.get("error"):
+        return no_store(jsonify(info["error"][0])), info["error"][1]
     want_lite = str(request.args.get("lite") or "").strip().lower() in ("1", "true", "yes")
     want_enrich = str(request.args.get("enrich") or "").strip().lower() in ("1", "true", "yes")
     do_enrich = (not want_lite) and (want_enrich or ("lite" not in request.args and "enrich" not in request.args))
@@ -1041,10 +1044,11 @@ def mn2_withdraw():
     from backend.services.mn2_rpc_client import validateaddress, sendtoaddress
     from backend.services.unified_points_database import unified_points_db
 
-    # Identity for withdrawals is resolved server-side ONLY (session > IP/fingerprint
-    # identification). A caller-supplied user_id in the body/query is NOT trusted here —
-    # otherwise anyone could drain another account by passing its id to this endpoint.
-    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=True)
+    # Identity for on-chain withdrawals comes from the signed-in session ONLY.
+    # A caller-supplied user_id is never trusted, and neither is IP/browser-fingerprint
+    # identification: a fingerprint can be guessed or shared, which would let one
+    # visitor withdraw another account's MN2. (Security fix 2026-12-13.)
+    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=False)
     if not user_id or user_id == "default_user":
         return jsonify({
             "success": False,

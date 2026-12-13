@@ -111,19 +111,29 @@ def test_points_add_blocker_is_shared():
     assert not points_add_type_blocked("battle_points")
 
 
-def test_wallet_route_requires_user_and_is_no_store(monkeypatch):
+def test_wallet_route_is_owner_only_and_no_store(monkeypatch):
     from backend.routes import wallet_canonical_routes as wr
+    from backend.services import points_api_auth as auth
 
     app = Flask(__name__)
     app.secret_key = "t"
     app.add_url_rule("/api/wallet/balance", "wb", wr.wallet_balance, methods=["GET"])
     monkeypatch.setattr(wr, "wallet_payload", lambda uid, enrich: {"success": True, "user_id": uid, "mn2_balance": 1.0})
+    monkeypatch.setattr(auth, "ops_authorized", lambda req: False)
     c = app.test_client()
+    monkeypatch.setattr(auth, "session_uid", lambda: "")
     anon = c.get("/api/wallet/balance")
-    assert anon.get_json()["error"] == "sign_in_required"
+    assert anon.status_code == 401 and anon.get_json()["code"] == "SESSION_REQUIRED"
+    assert c.get("/api/wallet/balance?user_id=zed&lite=1").status_code == 401  # no reading someone else's balance
+    monkeypatch.setattr(auth, "session_uid", lambda: "zed")
     ok = c.get("/api/wallet/balance?user_id=zed&lite=1")
-    assert ok.get_json()["user_id"] == "zed"
+    assert ok.status_code == 200 and ok.get_json()["user_id"] == "zed"
     assert "no-store" in ok.headers["Cache-Control"]
+    assert c.get("/api/wallet/balance?lite=1").get_json()["user_id"] == "zed"
+    mismatch = c.get("/api/wallet/balance?user_id=victim&lite=1")
+    assert mismatch.status_code == 403 and mismatch.get_json()["code"] == "USER_MISMATCH"
+    monkeypatch.setattr(auth, "ops_authorized", lambda req: True)
+    assert c.get("/api/wallet/balance?user_id=victim&lite=1").get_json()["user_id"] == "victim"
 
 
 def test_deposit_reference_dedupes(pdb):
@@ -131,24 +141,3 @@ def test_deposit_reference_dedupes(pdb):
     assert pdb.add_points("g", "mn2_balance", 1, "mn2_deposit", meta)["success"]
     assert pdb.add_points("g", "mn2_balance", 1, "mn2_deposit", meta).get("duplicate")
     assert pdb.get_money_balance("g") == 1
-
-def test_wallet_route_ignores_phantom_session_uuid(monkeypatch):
-    """Legacy routes put a random uuid in any visitor's session. That id must not hide the real account's balance."""
-    from backend.routes import wallet_canonical_routes as wr
-
-    app = Flask(__name__)
-    app.secret_key = "t"
-    app.add_url_rule("/api/wallet/balance", "wb", wr.wallet_balance, methods=["GET"])
-    monkeypatch.setattr(wr, "wallet_payload", lambda uid, enrich: {"success": True, "user_id": uid, "mn2_balance": 1.0})
-    real = {"realuser", "otheruser"}
-    monkeypatch.setattr(wr, "_is_phantom_session_user", lambda uid: uid not in real)
-    c = app.test_client()
-    with c.session_transaction() as s:
-        s["user_id"] = "3f1c-phantom-uuid"
-    got = c.get("/api/wallet/balance?user_id=realuser&lite=1").get_json()
-    assert got["user_id"] == "realuser" and got["user_mismatch"] is False
-    # a real signed-in account still wins over a different requested id
-    with c.session_transaction() as s:
-        s["user_id"] = "otheruser"
-    got = c.get("/api/wallet/balance?user_id=realuser&lite=1").get_json()
-    assert got["user_id"] == "otheruser" and got["user_mismatch"] is True
