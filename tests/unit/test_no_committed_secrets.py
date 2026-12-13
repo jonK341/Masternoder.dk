@@ -2,7 +2,7 @@
 
 Scans every file tracked by git (``git ls-files``). It looks for:
   * wallet files (wallet.dat and backups of it),
-  * wallet dumps (``# Wallet dump created by``),
+  * wallet dumps (the header line dumpwallet writes),
   * WIF-style private keys assigned to key-like names
     (privkey / private_key / masternodeprivkey / wif = <51-52 base58 chars>),
   * PEM private key blocks.
@@ -25,7 +25,7 @@ WIF_ASSIGN_RE = re.compile(
     re.IGNORECASE,
 )
 PEM_RE = re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
-DUMP_RE = re.compile(r"# Wallet dump created by")
+DUMP_RE = re.compile(r"# Wallet dump" r" created by")  # split so this file does not match itself
 
 
 def _tracked_files():
