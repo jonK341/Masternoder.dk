@@ -5,6 +5,12 @@ from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
 
+import pytest
+
+from tests.unit.casino_session_helpers import signed_in_as_body_user  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("signed_in_as_body_user")
+
 
 def _wave3_app(tmp_path, monkeypatch):
     from flask import Flask

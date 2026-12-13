@@ -9,6 +9,12 @@ from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
 
+import pytest
+
+from tests.unit.casino_session_helpers import signed_in_as_body_user  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("signed_in_as_body_user")
+
 _ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 _DATA = os.path.join(_ROOT, "data")
 

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
 
 from backend.services.account_resolution_service import resolve_user_id
+from backend.services.points_api_auth import session_uid
 import backend.services.casino_service as casino_service
 
 
@@ -19,9 +20,71 @@ _MARKETING_PATH = os.path.join(
     "casino_marketing.json",
 )
 
+# Play / reward mutators resolve identity from the session (KTD4). Deposits, withdrawals,
+# callbacks and ops routes keep their own auth and are intentionally not listed here.
+_SESSION_BOUND_PREFIXES = (
+    "/api/casino/play/",
+    "/api/casino/duels/",
+    "/api/casino/crash-crew/",
+    "/api/casino/keno-syndicate/",
+)
+_SESSION_BOUND_PATHS = frozenset({
+    "/api/casino/quests/claim",
+    "/api/casino/double-or-nothing",
+    "/api/casino/daily-wheel/spin",
+    "/api/casino/shop/purchase",
+    "/api/casino/tournaments/join",
+    "/api/casino/blackjack-tournaments/join",
+    "/api/casino/streak-shield/apply",
+    "/api/casino/coupons/redeem",
+    "/api/casino/coupons/redeem-lab",
+})
+
+
+def _is_session_bound_request() -> bool:
+    if request.method != "POST":
+        return False
+    path = request.path
+    return path in _SESSION_BOUND_PATHS or path.startswith(_SESSION_BOUND_PREFIXES)
+
+
+def _claimed_user_ids() -> list:
+    """user_id values the client put in the query string or JSON body (default_user ignored)."""
+    claimed = [request.args.get("user_id")]
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        claimed.append(data.get("user_id"))
+    cleaned = [str(c).strip() for c in claimed if c is not None and str(c).strip()]
+    return [c for c in cleaned if c.lower() != "default_user"]
+
+
+@casino_bp.before_request
+def _enforce_session_identity():
+    """Session wins on play/reward routes: a different claimed user_id is rejected (403)."""
+    if not _is_session_bound_request():
+        return None
+    signed_in = session_uid()
+    if signed_in and any(c != signed_in for c in _claimed_user_ids()):
+        return jsonify({
+            "success": False,
+            "error": "user_id does not match the signed-in account.",
+            "code": "USER_MISMATCH",
+        }), 403
+    return None
+
+
+def _resolve_session_bound_user_id() -> str:
+    """Session user when signed in; otherwise identification/default. Client user_id is never trusted."""
+    return session_uid() or resolve_user_id(from_body=False, from_query=False, use_session=False)
+
 
 def _resolve_casino_user_id(from_body: bool = False, from_query: bool = True) -> str:
-    """Use explicit user_id from the client; accept default_user without re-identification."""
+    """Use explicit user_id from the client; accept default_user without re-identification.
+
+    Session-bound play/reward mutators ignore the client-supplied id (see KTD4).
+    """
+    if _is_session_bound_request():
+        return _resolve_session_bound_user_id()
     uid = None
     if from_query:
         uid = request.args.get("user_id")
