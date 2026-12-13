@@ -40,12 +40,18 @@ def _achievements_path() -> str:
     return os.path.join(_log_dir(), "casino_achievements.json")
 
 
-def _load_config() -> Dict[str, Any]:
+def _load_casino_root_config() -> Dict[str, Any]:
+    """Full casino config. Lazy import avoids circular import with casino_service."""
     try:
         from backend.services.casino_service import _load_config as load_casino_config
         cfg = load_casino_config()
     except Exception:
-        cfg = {}
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _load_config() -> Dict[str, Any]:
+    cfg = _load_casino_root_config()
     prog = cfg.get("progression") if isinstance(cfg.get("progression"), dict) else {}
     return prog
 
@@ -516,11 +522,7 @@ def _daily_wheel_slices() -> List[Dict[str, Any]]:
 
 def _vip_lounge_gate() -> Dict[str, Any]:
     """Lounge unlock rule shared by `get_vip_lounge` and the wheel: enabled flag plus min_xp."""
-    try:
-        from backend.services.casino_service import _load_config as load_casino_config
-        lounge = (load_casino_config() or {}).get("vip_lounge")
-    except Exception:
-        lounge = None
+    lounge = _load_casino_root_config().get("vip_lounge")
     lounge = lounge if isinstance(lounge, dict) else {}
     return {
         "enabled": lounge.get("enabled") is not False,
@@ -528,14 +530,17 @@ def _vip_lounge_gate() -> Dict[str, Any]:
     }
 
 
-def daily_wheel_eligibility(user_id: str) -> Dict[str, Any]:
+def daily_wheel_eligibility(
+    user_id: str,
+    profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Single source of truth for 'can this user spin now' (GET status, lounge, and POST spin)."""
     gate = _vip_lounge_gate()
-    profile = get_profile(user_id)
+    profile = profile if isinstance(profile, dict) else get_profile(user_id)
     xp_block = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
     user_xp = float(xp_block.get("xp") or 0)
-    gate_enabled = bool(gate["enabled"])
-    min_xp = float(gate["min_xp"])
+    gate_enabled = gate["enabled"]
+    min_xp = gate["min_xp"]
     unlocked = (user_xp >= min_xp) if gate_enabled else True
     spun_today = bool(profile.get("daily_wheel_spun_today"))
     return {
@@ -573,6 +578,7 @@ def _release_daily_wheel_day(user_id: str, previous_date: Optional[str]) -> None
 def _credit_daily_wheel_prize(user_id: str, prize: int, idx: int, label: str) -> bool:
     """Credit coins; True only when the ledger confirms the write."""
     try:
+        # Lazy import: casino_service imports this module at call sites.
         from backend.services.casino_service import _apply_coin_delta
         result = _apply_coin_delta(user_id, prize, "daily_wheel", {"slice": idx, "label": label})
     except Exception:

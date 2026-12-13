@@ -2656,26 +2656,24 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
 
     cfg = _load_config()
     lounge = cfg.get("vip_lounge") if isinstance(cfg.get("vip_lounge"), dict) else {}
+    # Lounge disabled stays a short-circuit: unlocked False (wheel treats disabled as unlocked).
     if lounge.get("enabled") is False:
         return {"success": True, "enabled": False, "unlocked": False}
 
-    min_xp = float(lounge.get("min_xp") or 5000)
-    profile = casino_progression.get_profile(user_id)
-    xp_block = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
-    user_xp = float(xp_block.get("xp") or 0)
-    unlocked = user_xp >= min_xp
     frames = lounge.get("frame_previews") if isinstance(lounge.get("frame_previews"), list) else []
-    wheel = casino_progression.daily_wheel_eligibility(user_id)
-    wheel_spun = bool(wheel["spun_today"])
+    profile = casino_progression.get_profile(user_id)
+    wheel = casino_progression.daily_wheel_eligibility(user_id, profile=profile)
+    unlocked = bool(wheel["unlocked"])
+    xp_block = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
 
     return {
         "success": True,
         "enabled": True,
         "user_id": user_id,
         "unlocked": unlocked,
-        "min_xp": min_xp,
-        "user_xp": round(user_xp, 2),
-        "xp_to_unlock": max(0, round(min_xp - user_xp, 2)),
+        "min_xp": wheel["min_xp"],
+        "user_xp": wheel["user_xp"],
+        "xp_to_unlock": wheel["xp_to_unlock"],
         "level": xp_block.get("level"),
         "level_title": xp_block.get("title"),
         "vip_tier": profile.get("vip"),
@@ -2686,7 +2684,7 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
         "daily_wheel": {
             "href": lounge.get("daily_wheel_href") or "/casino/?tab=home",
             "available": bool(wheel["available"]),
-            "spun_today": wheel_spun,
+            "spun_today": bool(wheel["spun_today"]),
             "note": "Same wheel odds for all players — VIP unlocks lounge access only.",
         },
         "shop_frames_href": lounge.get("shop_frames_href") or "/casino/?tab=compete",

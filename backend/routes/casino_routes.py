@@ -20,7 +20,7 @@ _MARKETING_PATH = os.path.join(
     "casino_marketing.json",
 )
 
-# Play / reward mutators resolve identity from the session (KTD4). Deposits, withdrawals,
+# Play / reward mutators resolve identity from the session. Deposits, withdrawals,
 # callbacks and ops routes keep their own auth and are intentionally not listed here.
 _SESSION_BOUND_PREFIXES = (
     "/api/casino/play/",
@@ -87,7 +87,8 @@ def _resolve_session_bound_user_id() -> str:
 def _resolve_casino_user_id(from_body: bool = False, from_query: bool = True) -> str:
     """Use explicit user_id from the client; accept default_user without re-identification.
 
-    Session-bound play/reward mutators ignore the client-supplied id (see KTD4).
+    On session-bound play/reward routes, from_body/from_query are ignored and the
+    session (or identification/default) wins — client-supplied user_id is never trusted.
     """
     if _is_session_bound_request():
         return _resolve_session_bound_user_id()
@@ -561,7 +562,7 @@ _LEGACY_SLOT_SUNSET = "Wed, 30 Jun 2027 23:59:59 GMT"
 
 
 def _legacy_slot_response(result: dict):
-    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers (KTD6)."""
+    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers."""
     response = jsonify(result)
     response.status_code = 200 if result.get("success") else 400
     response.headers["Deprecation"] = "true"
