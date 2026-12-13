@@ -2,9 +2,22 @@
 Account resolution for shop and PayPal.
 Resolves user_id from: session > request param > user_identification (IP/fingerprint).
 Ensures purchases are attached to the correct account.
+
+Logout sets session["signed_out"]=True so fingerprint identification cannot silently
+re-bind the visitor until they explicitly bind/login/create again.
 """
+import json
 from typing import Optional, Tuple
+
 from flask import request, session
+
+AUTH_STATE_GUEST = "guest"
+AUTH_STATE_AUTHENTICATED = "authenticated"
+
+
+def is_signed_out() -> bool:
+    """True when the visitor explicitly logged out and has not bound again."""
+    return bool(session.get("signed_out"))
 
 
 def resolve_user_id_with_source(
@@ -16,8 +29,14 @@ def resolve_user_id_with_source(
 ) -> Tuple[str, str]:
     """
     Resolve user_id and the source it came from.
-    Returns (user_id, source) where source is one of: "session", "query", "body", "identification", "default".
+    Returns (user_id, source) where source is one of:
+    "session", "query", "body", "identification", "signed_out", "default".
     """
+    signed_out = is_signed_out()
+    if signed_out:
+        # Durable logout: never ambient-identify while signed out.
+        use_identification = False
+
     if use_session and session.get("user_id"):
         session_uid = str(session["user_id"]).strip()
         try:
@@ -32,7 +51,7 @@ def resolve_user_id_with_source(
     uid = None
     if from_body:
         try:
-            data = request.get_json() or {}
+            data = request.get_json(silent=True) or {}
             uid = data.get(param_name) or data.get("user_id")
             if uid and str(uid).strip():
                 return (str(uid).strip(), "body")
@@ -52,6 +71,8 @@ def resolve_user_id_with_source(
         except Exception:
             pass
 
+    if signed_out:
+        return ("default_user", "signed_out")
     return ("default_user", "default")
 
 
@@ -64,60 +85,120 @@ def resolve_user_id(
 ) -> str:
     """
     Resolve user_id with priority: session > request body/query > user_identification.
-    Returns 'default_user' only if all sources fail.
+    Returns 'default_user' only if all sources fail (or visitor is signed out).
     """
-    # 1. Server-side session (set on login/create)
-    if use_session and session.get("user_id"):
-        session_uid = str(session["user_id"]).strip()
-        try:
-            from backend.services.account_session_service import is_session_revoked
-            if is_session_revoked(session_uid, request.headers.get("User-Agent", ""), request.remote_addr or ""):
-                session.pop("user_id", None)
-            else:
-                return session_uid
-        except Exception:
-            return session_uid
-
-    # 2. Request body or query
-    uid = None
-    if from_body:
-        try:
-            data = request.get_json() or {}
-            uid = data.get(param_name) or data.get("user_id")
-        except Exception:
-            pass
-    if not uid and from_query:
-        uid = request.args.get(param_name) or request.args.get("user_id")
-
-    if uid and str(uid).strip() and str(uid).strip().lower() != "default_user":
-        return str(uid).strip()
-
-    # 3. User identification (IP + fingerprint fallback)
-    if use_identification:
-        try:
-            from backend.services.user_identification import user_identification
-            result = user_identification.identify_or_create_user(request)
-            if result.get("success") and result.get("user_id"):
-                return str(result["user_id"]).strip()
-        except Exception:
-            pass
-
-    return "default_user"
+    uid, _source = resolve_user_id_with_source(
+        from_body=from_body,
+        from_query=from_query,
+        param_name=param_name,
+        use_session=use_session,
+        use_identification=use_identification,
+    )
+    return uid
 
 
 def set_session_user(user_id: str) -> None:
-    """Store user_id in server session (call after login/create)."""
+    """Store user_id in server session (call after login/create/bind). Clears signed-out."""
     if user_id and str(user_id).strip():
         session["user_id"] = str(user_id).strip()
+        session.pop("signed_out", None)
+        session["auth_state"] = AUTH_STATE_AUTHENTICATED
         session.permanent = True
 
 
 def clear_session_user() -> None:
-    """Clear user from session (logout)."""
+    """Clear user from session (logout) and block fingerprint auto-rebind."""
     session.pop("user_id", None)
+    session["signed_out"] = True
+    session["auth_state"] = AUTH_STATE_GUEST
+    session.permanent = True
 
 
 def has_valid_account(user_id: Optional[str] = None) -> bool:
     """Check if user has a non-default account (required for PayPal)."""
-    uid = user_id or resolve_user_id()
+    if is_signed_out() and user_id is None:
+        return False
+    uid = user_id or resolve_user_id(use_identification=False)
     return bool(uid and uid.strip() and uid.strip().lower() != "default_user")
+
+
+def _account_is_soft_deleted(user_id: str) -> bool:
+    try:
+        from backend.services.user_onboarding import user_onboarding
+        profile = user_onboarding.get_user_profile(user_id) or {}
+        prefs = profile.get("preferences") or {}
+        if isinstance(prefs, str):
+            prefs = json.loads(prefs) if prefs else {}
+        if not isinstance(prefs, dict):
+            return False
+        return bool(prefs.get("account_deleted"))
+    except Exception:
+        return False
+
+
+def resolve_money_user_id(claimed_user_id: Optional[str] = None) -> Tuple[Optional[str], str]:
+    """
+    Resolve user for spend/capture paths.
+
+    Only a signed-in session counts. Fingerprint and guest claims are refused.
+    If the client sends a user_id, it must match the session.
+    Soft-deleted accounts cannot spend.
+    Returns (user_id, reason) where reason is session | signed_out | not_authenticated |
+    claim_mismatch | account_deleted.
+    """
+    if is_signed_out():
+        return None, "signed_out"
+
+    uid, source = resolve_user_id_with_source(
+        from_body=False,
+        from_query=False,
+        use_session=True,
+        use_identification=False,
+    )
+    if source != "session" or not uid or uid.strip().lower() == "default_user":
+        return None, "not_authenticated"
+
+    claimed = (claimed_user_id or "").strip()
+    if not claimed:
+        try:
+            data = request.get_json(silent=True) or {}
+            claimed = str(data.get("user_id") or "").strip()
+        except Exception:
+            claimed = ""
+        if not claimed:
+            claimed = str(request.args.get("user_id") or "").strip()
+
+    if claimed and claimed != uid:
+        return None, "claim_mismatch"
+    if _account_is_soft_deleted(uid):
+        return None, "account_deleted"
+    return uid, "session"
+
+
+def money_auth_error(reason: str):
+    """JSON body + HTTP status for a failed money identity check."""
+    if reason == "signed_out":
+        return {
+            "success": False,
+            "error": "You are signed out. Log in or Use this ID before spending.",
+            "code": "SIGNED_OUT",
+            "auth_state": "guest",
+        }, 401
+    if reason == "claim_mismatch":
+        return {
+            "success": False,
+            "error": "user_id does not match the signed-in account.",
+            "code": "USER_MISMATCH",
+        }, 403
+    if reason == "account_deleted":
+        return {
+            "success": False,
+            "error": "This account is soft-deleted. Spending is disabled; contact support for hard-delete/retention questions.",
+            "code": "ACCOUNT_DELETED",
+        }, 403
+    return {
+        "success": False,
+        "error": "Create an account or sign in before buying.",
+        "code": "ACCOUNT_REQUIRED",
+        "auth_state": "guest",
+    }, 401

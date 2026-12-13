@@ -15,6 +15,8 @@
   }
 
   var KEYS = ['game_user_id', 'user_id', 'mn_user_id'];
+  var LOGOUT_FLAG = 'mn_signed_out_at';
+  var _clearingForSync = false;
 
   // Write the id under every key the site reads, so the keys can never disagree.
   function set(id) {
@@ -24,14 +26,26 @@
       for (var i = 0; i < KEYS.length; i++) {
         if (global.localStorage.getItem(KEYS[i]) !== value) global.localStorage.setItem(KEYS[i], value);
       }
+      try { global.localStorage.removeItem(LOGOUT_FLAG); } catch (e0) { /* ignore */ }
       return true;
     } catch (e) { return false; }
   }
 
-  function clear() {
+  function clear(opts) {
+    opts = opts || {};
     try {
       for (var i = 0; i < KEYS.length; i++) global.localStorage.removeItem(KEYS[i]);
+      try { global.localStorage.removeItem('user_token'); } catch (e2) { /* ignore */ }
+      try { global.sessionStorage.removeItem('game_user_id'); } catch (e3) { /* ignore */ }
+      if (!opts.fromSync) {
+        try { global.localStorage.setItem(LOGOUT_FLAG, String(Date.now())); } catch (e4) { /* ignore */ }
+      }
     } catch (e) { /* storage unavailable */ }
+    try {
+      if (global.dispatchEvent) {
+        global.dispatchEvent(new CustomEvent('mn:logout', { detail: { guest: true, fromSync: !!opts.fromSync } }));
+      }
+    } catch (e5) { /* ignore */ }
   }
 
   function read() {
@@ -73,6 +87,21 @@
     } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'user-id.js', context: 'catch' }); }}
     return read() || null;
   }
+
+  // Cross-tab: another tab logged out — drop local identity without re-broadcast loop.
+  try {
+    if (global.addEventListener) {
+      global.addEventListener('storage', function (ev) {
+        if (!ev || ev.key !== LOGOUT_FLAG || !ev.newValue || _clearingForSync) return;
+        _clearingForSync = true;
+        try {
+          clear({ fromSync: true });
+        } finally {
+          _clearingForSync = false;
+        }
+      });
+    }
+  } catch (e6) { /* ignore */ }
 
   global.MnUserId = { isUsable: isUsable, read: read, set: set, clear: clear, encode: encode, resolve: resolve };
 })(typeof window !== 'undefined' ? window : globalThis);

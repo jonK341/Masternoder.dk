@@ -70,10 +70,21 @@ class BackendConnector {
 
             if (response.ok) {
                 const data = await response.json();
+                if (data.signed_out || data.guest || data.auth_state === 'guest') {
+                    if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                        window.MnUserId.clear();
+                    }
+                    return null;
+                }
                 if (data.success && this._isUsableUserId(data.user_id)) {
                     const resolved = String(data.user_id).trim();
-                    localStorage.setItem('game_user_id', resolved);
-                    localStorage.setItem('user_id', resolved);
+                    if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                        window.MnUserId.set(resolved);
+                    } else {
+                        localStorage.setItem('game_user_id', resolved);
+                        localStorage.setItem('user_id', resolved);
+                        localStorage.setItem('mn_user_id', resolved);
+                    }
                     return resolved;
                 }
             }

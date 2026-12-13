@@ -75,9 +75,20 @@ class ErrorManager {
             
             if (response.ok) {
                 const data = await response.json();
-                if (data.user_id) {
-                    this.userId = data.user_id;
-                    localStorage.setItem('user_id', data.user_id);
+                if (data.signed_out || data.guest || data.auth_state === 'guest') {
+                    this.userId = null;
+                    if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                        window.MnUserId.clear();
+                    }
+                    return;
+                }
+                if (data.user_id && window.MnUserId && window.MnUserId.isUsable(data.user_id)) {
+                    this.userId = String(data.user_id).trim();
+                    if (typeof window.MnUserId.set === 'function') {
+                        window.MnUserId.set(this.userId);
+                    } else {
+                        localStorage.setItem('user_id', this.userId);
+                    }
                 }
             }
         } catch (error) {

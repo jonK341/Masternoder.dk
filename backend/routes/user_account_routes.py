@@ -245,9 +245,15 @@ def user_identity_full():
     Return full user identity and account data for the profile: user_id, resolution source,
     session state, stored identifiers (sanitized), and where progress is stored.
     """
+    from backend.services.account_resolution_service import is_signed_out
+
     user_id, resolution_source = resolve_user_id_with_source(from_body=True, from_query=True)
+    signed_out = is_signed_out() or resolution_source == "signed_out"
+    if signed_out:
+        user_id = "default_user"
+        resolution_source = "signed_out"
     user_index = _user_index_from_id(user_id)
-    session_bound = resolution_source == "session"
+    session_bound = resolution_source == "session" and not signed_out
 
     # Stored identifiers (sanitized for client: no raw IP, fingerprint truncated)
     identifiers_display = {}
@@ -296,20 +302,38 @@ def user_identity_full():
     if not isinstance(linked_providers, list):
         linked_providers = []
 
+    display_name = preferences.get("display_name") or (profile or {}).get("username") or user_id
+    if signed_out:
+        display_name = "Guest"
+        identifiers_display = {}
+        linked_providers = []
+        progress_stores = []
+
     return jsonify({
         "success": True,
         "user_id": user_id,
         "user_index": user_index,
         "session_bound": session_bound,
+        "signed_out": signed_out,
+        "auth_state": "guest" if signed_out or not session_bound else "authenticated",
         "resolution_source": resolution_source,
         "identity_model": {
             "anonymous_device_id": identifiers_display.get("ip_hash") or f"browser:{user_index}",
             "authenticated_user_id": user_id if session_bound else None,
-            "display_name": preferences.get("display_name") or (profile or {}).get("username") or user_id,
+            "display_name": display_name,
             "linked_providers": linked_providers,
         },
         "identifiers": identifiers_display,
         "progress_stores": progress_stores,
+        "progress_ledger": {
+            "canonical_user_id": None if signed_out else user_id,
+            "session_required_for_spend": True,
+            "note": (
+                "Guest mode — no progress ledger attached."
+                if signed_out
+                else "All points, shop, and wallet rows should key off this session user_id. Sync session if another tab shows a different id."
+            ),
+        },
     }), 200
 
 
@@ -416,6 +440,17 @@ def user_account_export():
     return jsonify(export), 200
 
 
+@user_account_bp.route("/api/user/hard-delete/candidates", methods=["GET"])
+def user_hard_delete_candidates():
+    """List soft-deleted accounts past retention (mark-only; no ledger wipe)."""
+    try:
+        from backend.services.account_hard_delete_service import list_expired_soft_deletes
+        limit = min(int(request.args.get("limit", 100)), 500)
+        return jsonify(list_expired_soft_deletes(limit=limit)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @user_account_bp.route("/api/user/delete", methods=["POST"])
 def user_account_delete():
     """Soft-delete an account by hiding profile data and disabling outward-facing preferences."""
@@ -439,7 +474,21 @@ def user_account_delete():
         update_settings(user_id, {"privacy": "private", "notifications_enabled": False, "email_notifications": False})
     except Exception:
         pass
-    return jsonify({"success": bool(result.get("success")), "user_id": user_id, "deleted": bool(result.get("success")), "mode": "soft_delete", "profile_result": result}), 200 if result.get("success") else 400
+    return jsonify({
+        "success": bool(result.get("success")),
+        "user_id": user_id,
+        "deleted": bool(result.get("success")),
+        "mode": "soft_delete",
+        "retention": {
+            "profile_hidden": True,
+            "data_kept": True,
+            "spend_disabled": True,
+            "retention_days": 90,
+            "hard_delete": "not_available",
+            "note": "Soft-delete hides the profile, disables spend, and keeps ledgers for ~90 days. Hard-delete is not offered yet.",
+        },
+        "profile_result": result,
+    }), 200 if result.get("success") else 400
 
 
 @user_account_bp.route("/api/user/linked-providers", methods=["GET", "POST"])

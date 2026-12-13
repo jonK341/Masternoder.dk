@@ -347,6 +347,50 @@ def _remove_oauth_token(user_id: str, provider: str) -> None:
         _save_json(_token_store_path(), data)
 
 
+def logout_linked_providers(user_id: str) -> Dict:
+    """Best-effort provider logout on app logout: revoke stored tokens when enabled.
+
+    Does not redirect to IdP end-session pages (browser SSO cookies may remain).
+    """
+    uid = (user_id or "").strip()
+    if not uid or uid.lower() == "default_user":
+        return {"success": True, "skipped": True, "providers": []}
+    linked = []
+    try:
+        from backend.services.user_onboarding import user_onboarding
+        profile = user_onboarding.get_user_profile(uid) or {}
+        prefs = profile.get("preferences") or {}
+        if isinstance(prefs, str):
+            prefs = json.loads(prefs) if prefs else {}
+        linked = prefs.get("linked_providers") if isinstance(prefs, dict) else []
+        if not isinstance(linked, list):
+            linked = []
+    except Exception:
+        linked = []
+    results = []
+    for provider in linked:
+        p = str(provider or "").strip().lower()
+        if not p:
+            continue
+        try:
+            results.append({"provider": p, **revoke_oauth_provider(uid, p)})
+        except Exception as e:
+            results.append({"provider": p, "success": False, "error": str(e)})
+    any_revoked = any(r.get("revoked") for r in results)
+    return {
+        "success": True,
+        "user_id": uid,
+        "token_storage_enabled": oauth_token_storage_enabled(),
+        "providers": results,
+        "any_revoked": any_revoked,
+        "note": (
+            "Stored OAuth tokens revoked where possible."
+            if any_revoked
+            else "Local logout only — enable SOCIAL_AUTH_STORE_TOKENS for provider token revocation."
+        ),
+    }
+
+
 def revoke_oauth_provider(user_id: str, provider: str) -> Dict:
     """Revoke stored OAuth tokens when token storage and provider support are available."""
     defs = _provider_defs()

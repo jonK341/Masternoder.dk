@@ -144,8 +144,9 @@
                 
                 if (data.success) {
                     console.log('[IPMACUserTracker] Device registered:', data.user_id);
-                    // Store user ID in localStorage
-                    if (data.user_id) {
+                    if (data.user_id && window.MnUserId && window.MnUserId.isUsable(data.user_id)) {
+                        window.MnUserId.set(String(data.user_id).trim());
+                    } else if (data.user_id) {
                         localStorage.setItem('user_id', data.user_id);
                     }
                 }
@@ -167,7 +168,11 @@
                 const data = await response.json();
                 
                 if (data.success && data.user_id) {
-                    localStorage.setItem('user_id', data.user_id);
+                    if (window.MnUserId && window.MnUserId.isUsable(data.user_id)) {
+                        window.MnUserId.set(String(data.user_id).trim());
+                    } else {
+                        localStorage.setItem('user_id', data.user_id);
+                    }
                     return data;
                 }
                 

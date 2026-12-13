@@ -52,10 +52,22 @@ def _detect_and_classify_user():
     Resolve who the user is and classify their lifecycle stage.
     Stores result in flask.g for use in routes.
     """
-    from backend.services.account_resolution_service import resolve_user_id_with_source, set_session_user
+    from backend.services.account_resolution_service import (
+        is_signed_out,
+        resolve_user_id_with_source,
+    )
+
+    # Explicit logout must stick: do not fingerprint-rebind until bind/login/create.
+    if is_signed_out():
+        g.user_id = "default_user"
+        g.user_is_default = True
+        g.user_lifecycle = "signed_out"
+        g.user_signed_out = True
+        return
 
     user_id, source = resolve_user_id_with_source(from_body=True, from_query=True)
     is_default = (user_id == "default_user")
+    g.user_signed_out = False
 
     # An id that only appears in the request body or query string is a claim, not an identity.
     # Without this check any `?user_id=anything` created an account and a profile for that string.
@@ -65,17 +77,16 @@ def _detect_and_classify_user():
         g.user_lifecycle = "unregistered"
         return
 
-    # --- Anonymous / new visitor: auto-create an account ---
+    # Anonymous visitors stay guest here. Do not fingerprint-mint + session-bind on
+    # every request — Create / Login / Use ID / identify endpoints own that opt-in.
     if is_default:
-        user_id = _auto_create_anonymous_user()
-        is_default = (user_id == "default_user")
-
-    g.user_id = user_id
-    g.user_is_default = is_default
-
-    if is_default:
+        g.user_id = "default_user"
+        g.user_is_default = True
         g.user_lifecycle = "anonymous"
         return
+
+    g.user_id = user_id
+    g.user_is_default = False
 
     # --- Classify: new / returning / dormant ---
     g.user_lifecycle = _classify_user(user_id)
@@ -99,24 +110,6 @@ def _is_registered(user_id: str) -> bool:
         return user_exists(user_id) is True
     except Exception:
         return False
-
-
-def _auto_create_anonymous_user() -> str:
-    """
-    Attempt to identify or create a user from IP/fingerprint.
-    Falls back to 'default_user' if impossible.
-    """
-    try:
-        from backend.services.user_identification import user_identification
-        result = user_identification.identify_or_create_user(request)
-        if result.get("success") and result.get("user_id"):
-            uid = str(result["user_id"]).strip()
-            from backend.services.account_resolution_service import set_session_user
-            set_session_user(uid)
-            return uid
-    except Exception:
-        pass
-    return "default_user"
 
 
 def _classify_user(user_id: str) -> str:

@@ -16,7 +16,7 @@ shop_monetization_bp = Blueprint("shop_monetization", __name__)
 def _uid():
     from backend.services.account_resolution_service import resolve_user_id
 
-    return resolve_user_id()
+    return resolve_user_id(use_identification=False)
 
 
 def _req_uid(data):
@@ -25,6 +25,18 @@ def _req_uid(data):
         or request.args.get("user_id")
         or _uid()
     )
+
+
+def _money_uid(data):
+    """POST spend paths: session-bound only."""
+    from backend.services.account_resolution_service import money_auth_error, resolve_money_user_id
+
+    claimed = (data.get("user_id") if isinstance(data, dict) else None) or request.args.get("user_id")
+    uid, reason = resolve_money_user_id(claimed)
+    if not uid:
+        body, status = money_auth_error(reason)
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 @shop_monetization_bp.route("/api/shop/monetization/overview", methods=["GET"])
@@ -52,7 +64,9 @@ def vip_status():
 def vip_claim_daily():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         result = mon.claim_vip_daily(user_id)
         return jsonify(result), (200 if result.get("success") else 400)
     except Exception as e:
@@ -74,7 +88,9 @@ def mystery_boxes():
 def open_box():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         box_id = data.get("box_id") or request.args.get("box_id")
         method = (data.get("payment_method") or "coins").strip().lower()
         if not box_id:
@@ -100,7 +116,9 @@ def spin_status():
 def spin():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         paid = bool(data.get("paid"))
         method = (data.get("payment_method") or "coins").strip().lower()
         result = mon.spin_wheel(user_id, paid=paid, payment_method=method)
@@ -125,7 +143,9 @@ def flash_sales():
 def gift():
     try:
         data = request.get_json(silent=True) or {}
-        sender = _req_uid(data)
+        sender, denied = _money_uid(data)
+        if denied:
+            return denied
         recipient = (data.get("recipient_id") or "").strip()
         coins = int(data.get("coins") or 0)
         message = (data.get("message") or "").strip()
@@ -160,7 +180,9 @@ def loyalty():
 def loyalty_redeem():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         reward_id = data.get("reward_id") or request.args.get("reward_id")
         if not reward_id:
             return jsonify({"success": False, "error": "reward_id is required"}), 400
@@ -176,7 +198,9 @@ def loyalty_redeem():
 def auction_feature():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         listing_id = data.get("listing_id") or request.args.get("listing_id")
         method = (data.get("payment_method") or "coins").strip().lower()
         if not listing_id:
@@ -210,7 +234,9 @@ def top25_status():
 def top25_claim():
     try:
         data = request.get_json(silent=True) or {}
-        user_id = _req_uid(data)
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         result = mon.claim_top25_completion(user_id)
         return jsonify(result), (200 if result.get("success") else 400)
     except Exception as e:

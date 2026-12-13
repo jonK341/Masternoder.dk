@@ -74,8 +74,13 @@
     }
 
     function rememberAccount(uid) {
+        if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+            window.MnUserId.set(uid);
+            return;
+        }
         localStorage.setItem('game_user_id', uid);
         localStorage.setItem('user_id', uid);
+        localStorage.setItem('mn_user_id', uid);
     }
 
     function reloadShop() {
@@ -219,9 +224,17 @@
         try {
             await readJson('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
         } catch (err) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'shop-profile-manager.js', context: 'catch' }); } /* ignore */ }
-        localStorage.removeItem('game_user_id');
-        localStorage.removeItem('user_id');
-        setStatus('Logged out on this device.');
+        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+            window.MnUserId.clear();
+        } else {
+            localStorage.removeItem('game_user_id');
+            localStorage.removeItem('user_id');
+            localStorage.removeItem('mn_user_id');
+            localStorage.removeItem('user_token');
+        }
+        setStatus('Logged out. Browsing as guest — Use this id to sign in again.');
+        var input = document.getElementById('shop-pm-user-id');
+        if (input) input.value = '';
         reloadShop();
     }
 

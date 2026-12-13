@@ -13,9 +13,19 @@ paypal_bp = Blueprint("paypal", __name__)
 
 
 def _resolve_user_id():
-    """Resolve user_id from session, request, or identification."""
+    """Legacy soft resolve (reads). Prefer _resolve_money_user_id for spend paths."""
     from backend.services.account_resolution_service import resolve_user_id
-    return resolve_user_id()
+    return resolve_user_id(use_identification=False)
+
+
+def _resolve_money_user_id(claimed=None):
+    """Session-bound account only — no fingerprint / guest spend."""
+    from backend.services.account_resolution_service import money_auth_error, resolve_money_user_id
+    uid, reason = resolve_money_user_id(claimed)
+    if not uid:
+        body, status = money_auth_error(reason)
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 def _get_base_url():
@@ -55,18 +65,12 @@ def paypal_create_order():
     amount = float(data.get("amount", 0))
     item_id = data.get("item_id", "")
     item_name = data.get("item_name", "Shop Item")
-    user_id = data.get("user_id") or _resolve_user_id()
+    user_id, denied = _resolve_money_user_id(data.get("user_id"))
+    if denied:
+        return denied
 
     if amount <= 0:
         return jsonify({"success": False, "error": "Invalid amount"}), 400
-
-    if not user_id or str(user_id).strip().lower() == "default_user":
-        return jsonify({
-            "success": False,
-            "error": "Create an account first",
-            "code": "ACCOUNT_REQUIRED",
-            "message": "Please create or log in to an account in Profile before buying with PayPal.",
-        }), 400
 
     from backend.services.account_security_service import check_purchase_action
 
@@ -383,7 +387,6 @@ def paypal_capture():
     order_id = data.get("order_id") or request.args.get("order_id") or request.args.get("token")
     item_id = data.get("item_id", "")
     item_name = data.get("item_name", "")
-    user_id = data.get("user_id") or _resolve_user_id()
 
     if not order_id:
         return jsonify({"success": False, "error": "Missing order_id"}), 400
@@ -394,9 +397,10 @@ def paypal_capture():
         pending = get_pending_shop_order(order_id) or {}
         item_id = item_id or pending.get("item_id") or ""
         item_name = item_name or pending.get("item_name") or ""
-        resolved = str(user_id or "").strip()
-        if not resolved or resolved.lower() == "default_user":
-            user_id = pending.get("user_id") or user_id
+        claimed = data.get("user_id") or pending.get("user_id")
+        user_id, denied = _resolve_money_user_id(claimed)
+        if denied:
+            return denied
         result = capture_order(order_id)
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500

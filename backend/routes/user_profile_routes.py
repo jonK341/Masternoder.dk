@@ -342,11 +342,43 @@ def login_user():
 
 @user_profile_bp.route('/api/user/logout', methods=['POST'])
 def logout_user():
-    """Clear server session (pair with client localStorage clear)."""
+    """Clear server session and block fingerprint auto-rebind until bind/login.
+
+    Logout = this browser becomes guest. Revoke (profile sessions UI) = end another
+    device while remaining signed in here.
+    """
     try:
-        from backend.services.account_resolution_service import clear_session_user
+        from backend.services.account_resolution_service import clear_session_user, is_signed_out
+        from backend.services.account_session_service import mark_logout_current_session
+
+        prior_uid = (session.get('user_id') or '').strip()
+        device_note = None
+        oauth_note = None
+        if prior_uid:
+            try:
+                device_note = mark_logout_current_session(
+                    prior_uid,
+                    request.headers.get('User-Agent', ''),
+                    request.remote_addr or '',
+                )
+            except Exception:
+                device_note = None
+            try:
+                from backend.services.social_auth_service import logout_linked_providers
+                oauth_note = logout_linked_providers(prior_uid)
+            except Exception as oauth_err:
+                oauth_note = {'success': False, 'error': str(oauth_err)}
         clear_session_user()
-        return jsonify({'success': True}), 200
+        return jsonify({
+            'success': True,
+            'signed_out': True,
+            'auth_state': 'guest',
+            'guest': is_signed_out(),
+            'logout_scope': 'this_browser',
+            'vs_revoke': 'revoke ends another device; logout signs out this browser only',
+            'device': device_note,
+            'oauth': oauth_note,
+        }), 200
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -364,6 +396,12 @@ def bind_session():
         password = (data.get('password') or '').strip()
         if not user_id:
             return jsonify({'success': False, 'error': 'user_id required'}), 400
+        if user_id.strip().lower() == 'default_user':
+            return jsonify({
+                'success': False,
+                'error': 'Cannot bind the guest placeholder. Create an account or Use a real ID.',
+                'code': 'guest_bind_forbidden',
+            }), 400
         rejected = _rejected_user_response(user_id)
         if rejected:
             return rejected
@@ -380,6 +418,7 @@ def bind_session():
                     'success': False,
                     'error': 'Password required to bind this account',
                     'requires_password': True,
+                    'hint': 'This account is password-protected. Enter the password to Use this ID.',
                 }), 401
             verified = verify_password(user_id, password)
             if not verified.get('success'):
@@ -398,7 +437,24 @@ def bind_session():
             ensure_user_profile(user_id, username=user_id)
         except Exception:
             pass
-        return jsonify({'success': True, 'user_id': user_id, 'db_created': db_result.get('created', False)}), 200
+        try:
+            from backend.services.account_session_service import record_current_session
+            record_current_session(
+                user_id,
+                'bind',
+                request.headers.get('User-Agent', ''),
+                request.remote_addr or '',
+            )
+        except Exception:
+            pass
+        return jsonify({
+            'success': True,
+            'user_id': user_id,
+            'db_created': db_result.get('created', False),
+            'auth_state': 'authenticated',
+            'signed_out': False,
+            'message': 'Session bound. You are signed in as this user on this browser.',
+        }), 200
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

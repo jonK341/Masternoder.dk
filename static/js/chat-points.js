@@ -10,16 +10,13 @@ class ChatPointsManager {
     }
     
     getUserId() {
-        // Get user ID from session or generate
         try {
-            const stored = localStorage.getItem('user_id');
-            if (stored) return stored;
-            
-            const userId = `user_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            localStorage.setItem('user_id', userId);
-            return userId;
+            if (window.MnUserId && typeof window.MnUserId.read === 'function') {
+                return window.MnUserId.read() || '';
+            }
+            return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || '';
         } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'chat-points.js', context: 'catch' }); }
-            return 'user_anonymous';
+            return '';
         }
     }
     

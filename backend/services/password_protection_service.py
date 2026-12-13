@@ -213,7 +213,34 @@ def _mask_email(email: str) -> str:
 
 
 def _email_delivery_configured() -> bool:
-    return (os.getenv("PASSWORD_RECOVERY_EMAIL_ENABLED") or os.getenv("SMTP_HOST") or "").strip().lower() in {"1", "true", "yes", "on"} or bool(os.getenv("SMTP_HOST"))
+    if (os.getenv("PASSWORD_RECOVERY_EMAIL_ENABLED") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return True
+    if (os.getenv("SMTP_HOST") or "").strip():
+        return True
+    try:
+        from backend.services.email_recovery_service import _email_delivery_configured as smtp_ready
+        return bool(smtp_ready())
+    except Exception:
+        return False
+
+
+def _try_send_recovery_email(to_email: str, user_id: str, token: str, expires_at: str) -> bool:
+    if not to_email:
+        return False
+    base = (os.getenv("BASE_URL") or os.getenv("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    reset_hint = f"{base}/profile?recovery=1&user_id={user_id}" if base else "/profile (password recovery)"
+    subject = "MasterNoder password recovery"
+    body = (
+        f"A password reset was requested for account {user_id}.\n\n"
+        f"Reset token (expires {expires_at}):\n{token}\n\n"
+        f"Open {reset_hint} and use Reset with recovery token.\n"
+        f"If you did not request this, ignore this email.\n"
+    )
+    try:
+        from backend.services.purchase_notification_service import _send_email
+        return bool(_send_email(subject, body, to_email))
+    except Exception:
+        return False
 
 
 def _hash_token(token: str) -> str:
@@ -243,16 +270,32 @@ def request_password_recovery(user_id: str, email: Optional[str] = None) -> Dict
         "used_at": None,
     }
     _save_protection(data)
+    delivery_configured = bool(recovery.get("email_delivery_configured"))
+    email_sent = False
+    if delivery_configured and account_email:
+        email_sent = _try_send_recovery_email(account_email, user_id, token, expires_at)
+    if email_sent:
+        message = "Recovery email sent. Check your inbox for the reset token."
+    elif delivery_configured:
+        message = "Recovery token created, but email send failed. Configure NOTIFY_SMTP_* or use the returned token in development."
+    else:
+        message = (
+            "Recovery token created. Email delivery is off — set NOTIFY_SMTP_HOST/USER/PASSWORD "
+            "(or PASSWORD_RECOVERY_EMAIL_ENABLED) to send reset mail automatically."
+        )
     result = {
         "success": True,
         "user_id": user_id,
         "expires_at": expires_at,
         "email_masked": recovery.get("email_masked"),
-        "email_delivery_configured": recovery.get("email_delivery_configured"),
+        "email_delivery_configured": delivery_configured,
+        "email_sent": email_sent,
         "provider": recovery.get("provider"),
-        "message": "Recovery token created. Email delivery is configured." if recovery.get("email_delivery_configured") else "Recovery token created. Configure email delivery to send reset links automatically.",
+        "message": message,
     }
-    if not recovery.get("email_delivery_configured") or (os.getenv("PASSWORD_RECOVERY_RETURN_TOKEN") or "").strip().lower() in {"1", "true", "yes", "on"}:
+    # Never leak the token when mail actually went out, unless explicitly requested.
+    return_token = (os.getenv("PASSWORD_RECOVERY_RETURN_TOKEN") or "").strip().lower() in {"1", "true", "yes", "on"}
+    if return_token or not email_sent:
         result["reset_token"] = token
     return result
 
@@ -300,6 +343,104 @@ def unlock_password_protection(user_id: str) -> Dict[str, Any]:
     return {"success": True, "unlocked": True, "user_id": user_id}
 
 
+TREASURY_SYSTEM_IDS = ("platform_treasury", "agent_treasury", "@agent_treasury")
+
+
+def is_treasury_system_account(user_id: str) -> bool:
+    uid = (user_id or "").strip()
+    if uid in TREASURY_SYSTEM_IDS:
+        return True
+    try:
+        cfg_path = os.path.join(BASE_DIR, "data", "exchange_treasury_config.json")
+        if os.path.isfile(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f) or {}
+            return uid == str(cfg.get("treasury_user_id") or "").strip()
+    except Exception:
+        pass
+    return False
+
+
+def force_set_password(user_id: str, new_password: str, *, skip_reward: bool = True) -> Dict[str, Any]:
+    """Ops/system path: set password without unlock-progress gates. Never awards points for treasury."""
+    if not (new_password and len(new_password) >= 6):
+        return {"success": False, "error": "Password must be at least 6 characters"}
+    uid = (user_id or "").strip()
+    if not uid or uid.lower() == "default_user":
+        return {"success": False, "error": "Invalid user_id"}
+    data = _load_protection()
+    users = data.setdefault("users", {})
+    row = users.setdefault(uid, {})
+    row["unlocked_at"] = row.get("unlocked_at") or datetime.utcnow().isoformat() + "Z"
+    row["password_hash"] = _hash_password(new_password)
+    row["set_at"] = datetime.utcnow().isoformat() + "Z"
+    row["system_protected"] = bool(is_treasury_system_account(uid))
+    if skip_reward:
+        row["reward_given"] = True
+    users[uid] = row
+    data["users"] = users
+    _save_protection(data)
+    return {
+        "success": True,
+        "user_id": uid,
+        "has_password": True,
+        "system_protected": bool(row.get("system_protected")),
+        "message": "Password set. Account protected.",
+    }
+
+
+def protect_treasury_wallet(password: str, user_ids: Optional[list] = None) -> Dict[str, Any]:
+    """Password-protect platform/agent treasury wallets and enable maximum account security gates."""
+    if not (password and len(password) >= 6):
+        return {"success": False, "error": "Password must be at least 6 characters"}
+    ids = list(user_ids or list(TREASURY_SYSTEM_IDS))
+    # Prefer configured exchange treasury id without importing the heavy exchange stack.
+    try:
+        cfg_path = os.path.join(BASE_DIR, "data", "exchange_treasury_config.json")
+        if os.path.isfile(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f) or {}
+            tid = str(cfg.get("treasury_user_id") or "").strip()
+            if tid and tid not in ids:
+                ids.insert(0, tid)
+    except Exception:
+        pass
+    # De-dupe while preserving order
+    seen = set()
+    ordered = []
+    for uid in ids:
+        u = str(uid or "").strip()
+        if not u or u in seen:
+            continue
+        seen.add(u)
+        ordered.append(u)
+
+    results = []
+    from backend.services.account_security_service import update_security_settings
+
+    for uid in ordered:
+        pw = force_set_password(uid, password, skip_reward=True)
+        sec = update_security_settings(uid, {
+            "security_preset": "maximum",
+            "require_password_login": True,
+            "require_password_bind_session": True,
+            "require_password_real_money": True,
+            "require_password_purchases": True,
+        })
+        settings = (sec or {}).get("settings") or sec or {}
+        results.append({
+            "user_id": uid,
+            "password": {"success": bool(pw.get("success")), "error": pw.get("error")},
+            "security": {
+                "success": bool((sec or {}).get("success", True)),
+                "settings": settings,
+                "preset": settings.get("security_preset"),
+            },
+        })
+    ok = all(r["password"].get("success") for r in results)
+    return {"success": ok, "protected": results, "count": len(results)}
+
+
 def set_password(user_id: str, new_password: str, current_password: Optional[str] = None) -> Dict[str, Any]:
     """Set or change password. User must be eligible (unlock rule, fast track, or already unlocked). Awards reward_on_set game_points once."""
     if not (new_password and len(new_password) >= 6):
@@ -343,7 +484,6 @@ def set_password(user_id: str, new_password: str, current_password: Optional[str
     data["users"] = users
     _save_protection(data)
     return {"success": True, "user_id": user_id, "points_awarded": points_awarded, "message": "Password set. Account protected."}
-
 
 def verify_password(user_id: str, password: str) -> Dict[str, Any]:
     """Verify password for sensitive actions. Returns success and optional token/session hint."""

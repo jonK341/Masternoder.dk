@@ -21,19 +21,42 @@ user_identification_bp = Blueprint('user_identification', __name__)
 
 def _bind_session_if_open(user_id):
     """Make the server session carry the id we just returned, so the cookie and the browser's
-    localStorage agree. Skipped for password-protected accounts: those bind through /api/user/login."""
+    localStorage agree. Skipped for password-protected accounts: those bind through /api/user/login.
+    Also skipped while signed_out — logout must stick until bind/login/create."""
     try:
-        from backend.services.account_resolution_service import set_session_user
+        from backend.services.account_resolution_service import is_signed_out, set_session_user
         from backend.services.login_security_service import login_requires_password
+        if is_signed_out():
+            return
         if user_id and not login_requires_password(user_id):
             set_session_user(user_id)
     except Exception:
         pass
 
+
+def _guest_while_signed_out():
+    """Durable logout: ambient identify must not fingerprint-rebind after logout."""
+    from backend.services.account_resolution_service import is_signed_out
+    if not is_signed_out():
+        return None
+    return {
+        'success': True,
+        'user_id': 'default_user',
+        'new_user': False,
+        'signed_out': True,
+        'auth_state': 'guest',
+        'guest': True,
+    }
+
+
 @user_identification_bp.route('/api/user/identify', methods=['POST'])
 def identify_user():
     """Identify or create user based on request data"""
     try:
+        guest = _guest_while_signed_out()
+        if guest is not None:
+            return jsonify(guest), 200
+
         # Get request data
         request_data = request.get_json() or {}
         
@@ -88,6 +111,10 @@ def identify_user():
 def identify_user_simple():
     """Simple user identification - returns user ID"""
     try:
+        guest = _guest_while_signed_out()
+        if guest is not None:
+            return jsonify(guest), 200
+
         # Identify or create user
         result = user_identification.identify_or_create_user(request)
         

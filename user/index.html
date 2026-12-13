@@ -474,9 +474,14 @@
                     body: JSON.stringify({ user_id: uid })
                 });
                 const data = res.ok ? await res.json() : {};
-                localStorage.setItem('game_user_id', uid);
-                localStorage.setItem('user_id', uid);
-                if (!data.success) throw new Error(data.error || 'Saved locally only');
+                if (!data.success) throw new Error(data.error || 'Bind failed');
+                if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                    window.MnUserId.set(uid);
+                } else {
+                    localStorage.setItem('game_user_id', uid);
+                    localStorage.setItem('user_id', uid);
+                    localStorage.setItem('mn_user_id', uid);
+                }
                 if (status) status.textContent = 'Session synced. This browser now uses ' + uid + '.';
                 await loadIdentity();
                 await loadPrivacyControls();

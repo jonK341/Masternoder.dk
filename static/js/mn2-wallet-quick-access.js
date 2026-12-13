@@ -38,16 +38,20 @@
         var b = bridge();
         if (b && b.uid) return b.uid();
         try {
+            if (global.MnUserId && typeof global.MnUserId.read === 'function') {
+                return global.MnUserId.read() || '';
+            }
             var game = global.localStorage.getItem('game_user_id');
             var user = global.localStorage.getItem('user_id');
             if (game && game !== 'default_user') return game;
             if (user && user !== 'default_user') return user;
         } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'mn2-wallet-quick-access.js', context: 'catch' }); } /* ignore */ }
-        return 'default_user';
+        return '';
     }
 
     function isAnonymous() {
-        return uid() === 'default_user';
+        var id = uid();
+        return !id || id === 'default_user';
     }
 
     function isTypingTarget(el) {

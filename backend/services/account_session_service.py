@@ -121,3 +121,30 @@ def is_session_revoked(user_id: str, user_agent: str = "", remote_addr: str = ""
         if isinstance(item, dict) and item.get("id") == sid:
             return bool(item.get("revoked"))
     return False
+
+
+def mark_logout_current_session(user_id: str, user_agent: str = "", remote_addr: str = "") -> Dict[str, Any]:
+    """
+    Logout (this browser): mark the current device entry as logged out.
+    Different from revoke_session, which ends another device while staying signed in here.
+    """
+    if not user_id or str(user_id).strip().lower() == "default_user":
+        return {"success": True, "skipped": True}
+    sid = current_session_id(user_id, user_agent, remote_addr)
+    with file_lock(SESSIONS_PATH):
+        data = _load()
+        users = data.setdefault("users", {})
+        sessions = users.get(user_id)
+        if not isinstance(sessions, list):
+            return {"success": True, "session_id": sid, "logged_out": True}
+        now = datetime.now(timezone.utc).isoformat()
+        for item in sessions:
+            if not isinstance(item, dict) or item.get("id") != sid:
+                continue
+            item["current"] = False
+            item["logged_out"] = True
+            item["logged_out_at"] = now
+            item["revoked"] = False
+        users[user_id] = sessions
+        _save(data)
+        return {"success": True, "session_id": sid, "logged_out": True}

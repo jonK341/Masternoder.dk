@@ -84,9 +84,11 @@ class UserOnboarding:
         if existing_user:
             return {
                 'success': False,
-                'error': 'User already exists',
+                'error': 'That user ID is taken. Use “Use this ID” or Login instead of Create.',
+                'code': 'user_exists',
                 'user_id': user_id,
-                'existing': True
+                'existing': True,
+                'hint': 'bind_or_login',
             }
         
         # Step 1: Scrape information
