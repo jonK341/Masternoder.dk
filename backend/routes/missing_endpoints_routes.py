@@ -1320,8 +1320,22 @@ def notifications_list():
 
 @missing_endpoints_bp.route('/api/stats/activity', methods=['GET'])
 def stats_activity():
-    """Activity snapshot from the caller's points record."""
-    user_id = request.args.get('user_id', 'default_user')
+    """Activity snapshot from the signed-in user's own points record.
+
+    Session user only: a missing session is 401, and a ``user_id`` query that names someone else is 403.
+    """
+    from backend.services.points_api_auth import session_uid
+
+    user_id = session_uid()
+    if not user_id:
+        return jsonify({'success': False, 'error': 'Sign in first.', 'code': 'SESSION_REQUIRED'}), 401
+    claimed = str(request.args.get('user_id') or '').strip()
+    if claimed and claimed != user_id:
+        return jsonify({
+            'success': False,
+            'error': 'user_id does not match the signed-in account.',
+            'code': 'USER_MISMATCH',
+        }), 403
     snap = {}
     try:
         snap = _safe_points_snapshot(user_id) or {}
@@ -1330,8 +1344,9 @@ def stats_activity():
     systems = snap.get('systems') if isinstance(snap.get('systems'), dict) else {}
     activity = [
         {'type': key, 'value': value}
-        for key, value in list(systems.items())[:30]
-    ]
+        for key, value in sorted(systems.items(), key=lambda kv: str(kv[0]))
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ][:30]
     return jsonify({
         'success': True,
         'user_id': user_id,
@@ -3848,29 +3863,36 @@ def ultra_resource_energy_post():
 # ========== GAME PAGE COMPATIBILITY ROUTES ==========
 
 def _safe_points_snapshot(user_id: str):
-    """Best-effort points snapshot for frontend compatibility payloads."""
-    snapshot = {'level': 1, 'xp_total': 0, 'systems': {}}
+    """Best-effort points snapshot for frontend compatibility payloads.
+
+    Returns ``{'level', 'xp_total', 'systems', 'updated_at'}``. The file store is read first (hot
+    paths such as notifications and nav); otherwise ``get_all_points`` is used. That call nests its
+    values under ``points``, so they are read from there.
+    """
+    snapshot = {'level': 1, 'xp_total': 0, 'systems': {}, 'updated_at': None}
     try:
         from backend.services.unified_points_database import unified_points_db
         if not unified_points_db:
             return snapshot
-        # Prefer file store for hot paths (notifications/nav) — avoids heavy DB merge.
+        uid = str(user_id).strip()
         try:
-            store = unified_points_db._load_file_store(str(user_id).strip()) or {}
+            store = unified_points_db._load_file_store(uid) or {}
             if isinstance(store, dict) and store:
                 systems = store.get('systems') if isinstance(store.get('systems'), dict) else {}
                 snapshot['level'] = int(store.get('level', systems.get('level', 1)) or 1)
-                snapshot['xp_total'] = int(store.get('xp_total', systems.get('xp_total', 0)) or 0)
+                snapshot['xp_total'] = int(float(store.get('xp_total', systems.get('xp_total', 0)) or 0))
                 snapshot['systems'] = systems or {}
+                snapshot['updated_at'] = store.get('updated_at')
                 if snapshot['xp_total'] or systems:
                     return snapshot
         except Exception:
             pass
-        data = unified_points_db.get_all_points(user_id)
+        data = unified_points_db.get_all_points(uid)
         if data and data.get('success'):
-            snapshot['level'] = int(data.get('level', 1) or 1)
-            snapshot['xp_total'] = int(data.get('xp_total', 0) or 0)
-            snapshot['systems'] = data.get('systems', {}) or {}
+            pts = data.get('points') if isinstance(data.get('points'), dict) else {}
+            snapshot['level'] = int(pts.get('level', 1) or 1)
+            snapshot['xp_total'] = int(float(pts.get('xp_total', 0) or 0))
+            snapshot['systems'] = pts.get('systems', {}) or {}
     except Exception:
         pass
     return snapshot

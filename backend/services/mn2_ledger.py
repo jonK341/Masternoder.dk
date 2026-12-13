@@ -6,10 +6,13 @@ See docs/MASTERNODER2_CRYPTO_INTEGRATION_EXPANDED.md Phase 3.
 import os
 import json
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, date
 from typing import Dict, Any, List
 
 _LEDGER_LOCK = threading.Lock()
+# Held across a whole load-append-save so concurrent appends (threads and gunicorn workers) cannot drop rows.
+_APPEND_LOCK = threading.RLock()
 _LEDGER_FILENAME = "mn2_ledger.json"
 _SUMMARY_CACHE: Dict[str, Any] = {"mtime": None, "rows": []}
 
@@ -40,11 +43,22 @@ def _load_entries() -> List[Dict[str, Any]]:
 
 
 def _save_entries(entries: List[Dict[str, Any]]) -> None:
+    """Atomic write: unique temp file + fsync + os.replace, so readers never see a partial file."""
+    from backend.services.unified_points_database import atomic_write_json
+
     path = _ledger_path()
     os.makedirs(_data_dir(), exist_ok=True)
     with _LEDGER_LOCK:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"entries": entries}, f, indent=2)
+        atomic_write_json(path, {"entries": entries})
+
+
+@contextmanager
+def _append_lock():
+    from backend.services.unified_points_database import _cross_process_lock
+
+    with _APPEND_LOCK:
+        with _cross_process_lock(_ledger_path() + ".lock"):
+            yield
 
 
 def append_entry(
@@ -55,18 +69,19 @@ def append_entry(
     address: str = None,
     metadata: Dict[str, Any] = None,
 ) -> None:
-    """Append a ledger entry. entry_type: deposit | withdrawal | shop_payment | stake | unstake | staking_reward | onramp_purchase | onramp_clawback."""
-    entries = _load_entries()
-    entries.append({
-        "user_id": str(user_id),
-        "type": str(entry_type),
-        "amount": float(amount),
-        "txid": txid,
-        "address": address,
-        "created_at": datetime.utcnow().isoformat() + "Z",
-        "metadata": metadata or {},
-    })
-    _save_entries(entries)
+    """Append a ledger entry. entry_type: deposit | withdrawal | shop_payment | stake | unstake | staking_reward | onramp_purchase | onramp_clawback | chain_reward_payout."""
+    with _append_lock():
+        entries = _load_entries()
+        entries.append({
+            "user_id": str(user_id),
+            "type": str(entry_type),
+            "amount": float(amount),
+            "txid": txid,
+            "address": address,
+            "created_at": datetime.utcnow().isoformat() + "Z",
+            "metadata": metadata or {},
+        })
+        _save_entries(entries)
 
 
 def _apply_entry_to_summary_row(row: Dict[str, Any], entry: Dict[str, Any]) -> None:
@@ -194,12 +209,17 @@ def get_entries_by_user(user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
 
 
 def is_txid_processed(txid: str) -> bool:
-    """True if this txid was already credited via deposit or treasury_deposit."""
+    """True if this txid was already credited via deposit, treasury_deposit or chain_reward_payout.
+
+    chain_reward_payout rows record an on-chain reward the site already credited in-app. The same
+    txid later shows up as an incoming transfer on the user's deposit address; without this the
+    deposit scanner credits it a second time.
+    """
     if not (txid or "").strip():
         return False
     txid = str(txid).strip()
     entries = _load_entries()
-    credited_types = ("deposit", "treasury_deposit")
+    credited_types = ("deposit", "treasury_deposit", "chain_reward_payout")
     return any(
         (e.get("type") in credited_types and (e.get("txid") or "").strip() == txid)
         for e in entries

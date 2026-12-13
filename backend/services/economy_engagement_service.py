@@ -234,19 +234,24 @@ def debit_mn2(user_id: str, amount: float, *, source: str, metadata: Optional[Di
     amt = float(amount or 0)
     if not uid or amt <= 0:
         return {"ok": False, "error": "invalid_debit"}
-    bal = get_mn2_balance(uid)
-    if bal + 1e-12 < amt:
-        return {"ok": False, "error": "insufficient_mn2", "mn2_balance": bal, "need_mn2": amt}
     from backend.services.unified_points_database import unified_points_db
 
-    result = unified_points_db.add_points(
+    # One atomic check-and-subtract (thread + cross-process lock) instead of read balance, then write.
+    result = unified_points_db.spend_points(
         user_id=uid,
         point_type="mn2_balance",
-        amount=-amt,
+        amount=amt,
         source=source,
         metadata=metadata or {},
     )
-    if not result.get("success", True):
+    if not result.get("success", False):
+        if result.get("error") == "insufficient_funds":
+            return {
+                "ok": False,
+                "error": "insufficient_mn2",
+                "mn2_balance": float(result.get("balance") or 0),
+                "need_mn2": amt,
+            }
         return {"ok": False, "error": "debit_failed", "detail": result}
     try:
         from backend.services.mn2_ledger import append_entry

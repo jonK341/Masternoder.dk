@@ -101,8 +101,8 @@ def _latest_snapshot(conn, user_id: str, system_name: str, cols: Optional[set] =
         return 0.0
 
 
-def _insert_snapshot(conn, *, user_id: str, system_name: str, value: float, previous: float, delta: float, now: str, path: str, cols: set) -> None:
-    meta = json.dumps({"synced_at": now, "path": os.path.basename(path), "sync": "file_to_ledger"})
+def _insert_snapshot(conn, *, user_id: str, system_name: str, value: float, previous: float, delta: float, now: str, path: str, cols: set, source: str = "ledger_sync", sync_tag: str = "file_to_ledger") -> None:
+    meta = json.dumps({"synced_at": now, "path": os.path.basename(path), "sync": sync_tag})
     if "point_value" in cols and "system_name" in cols:
         if "previous_value" in cols:
             conn.execute(
@@ -113,7 +113,7 @@ def _insert_snapshot(conn, *, user_id: str, system_name: str, value: float, prev
                          snapshot_data, source, metadata, created_at, updated_at)
                     VALUES
                         (:user_id, :system_name, :point_value, :previous_value, :delta,
-                         :snapshot_data, 'ledger_sync', :metadata, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                         :snapshot_data, :source, :metadata, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     """
                 ),
                 {
@@ -123,6 +123,7 @@ def _insert_snapshot(conn, *, user_id: str, system_name: str, value: float, prev
                     "previous_value": previous,
                     "delta": delta,
                     "snapshot_data": meta,
+                    "source": source,
                     "metadata": meta,
                 },
             )

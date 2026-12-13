@@ -119,38 +119,71 @@ def points_analytics():
         }), 200
 
 
+# Cash, balance and crypto-like point types can never be minted or removed through this route.
 _POINTS_ADD_BLOCKED = frozenset({
     "mn2_balance",
     "coins",
+    "credits",
+    "crypto_points",
     "casino_fiat_balance",
     "mn2_staked",
     "shop_balance",
 })
+_POINTS_ADD_BLOCKED_FRAGMENTS = (
+    "mn2", "crypto", "fiat", "balance", "staked", "wallet", "coin", "credit", "cash", "money", "token",
+)
+
+
+def _points_add_type_blocked(point_type: str) -> bool:
+    pt = (point_type or "").strip().lower()
+    return pt in _POINTS_ADD_BLOCKED or any(f in pt for f in _POINTS_ADD_BLOCKED_FRAGMENTS)
 
 
 @points_bp.route("/api/points/add", methods=["POST"])
 def points_add():
-    """Add non-cash points. Template services post user_id, point_type, amount, source."""
+    """Add non-cash points to the signed-in user (or to any user with the ops secret).
+
+    Requires a session user, or the ops secret header. Amounts must be positive; cash, balance and
+    crypto types are refused for everyone. A body user_id that differs from the session user is a 403.
+    """
+    from backend.services.points_api_auth import claimed_user, ops_authorized, session_uid
+
     data = request.get_json(silent=True) or {}
-    user_id = (data.get("user_id") or request.args.get("user_id") or "").strip()
+    is_ops = ops_authorized(request)
+    claimed = claimed_user(data, request)
+    if is_ops:
+        user_id = claimed
+        if not user_id:
+            return jsonify({"success": False, "error": "user_id required"}), 400
+    else:
+        user_id = session_uid()
+        if not user_id:
+            return jsonify({"success": False, "error": "Sign in first.", "code": "SESSION_REQUIRED"}), 401
+        if claimed and claimed != user_id:
+            return jsonify({
+                "success": False,
+                "error": "user_id does not match the signed-in account.",
+                "code": "USER_MISMATCH",
+            }), 403
     point_type = (data.get("point_type") or data.get("type") or "").strip()
     source = (data.get("source") or "api").strip() or "api"
-    if not user_id:
-        return jsonify({"success": False, "error": "user_id required"}), 400
     if not point_type:
         return jsonify({"success": False, "error": "point_type required"}), 400
-    if point_type in _POINTS_ADD_BLOCKED:
+    if _points_add_type_blocked(point_type):
         return jsonify({"success": False, "error": "point_type_not_allowed"}), 400
     try:
         amount = float(data.get("amount") or 0)
     except (TypeError, ValueError):
         return jsonify({"success": False, "error": "amount must be a number"}), 400
-    if amount == 0:
-        return jsonify({"success": False, "error": "amount must be non-zero"}), 400
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        return jsonify({"success": False, "error": "amount must be a number"}), 400
+    if amount <= 0:
+        return jsonify({"success": False, "error": "amount must be positive"}), 400
     try:
-        result = unified_points_db.add_points(user_id, point_type, amount, source, {"via": "api/points/add"})
+        result = unified_points_db.add_points(
+            user_id, point_type, amount, source, {"via": "api/points/add", "ops": bool(is_ops)}
+        )
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
     status = 200 if result.get("success") else 400
     return jsonify(result), status
-
