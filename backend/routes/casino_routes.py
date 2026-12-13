@@ -556,8 +556,23 @@ def casino_rps_counter_pick():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+_LEGACY_SLOT_SUCCESSOR = "/api/casino/play/slot"
+_LEGACY_SLOT_SUNSET = "Wed, 30 Jun 2027 23:59:59 GMT"
+
+
+def _legacy_slot_response(result: dict):
+    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers (KTD6)."""
+    response = jsonify(result)
+    response.status_code = 200 if result.get("success") else 400
+    response.headers["Deprecation"] = "true"
+    response.headers["Sunset"] = _LEGACY_SLOT_SUNSET
+    response.headers["Link"] = f'<{_LEGACY_SLOT_SUCCESSOR}>; rel="successor-version"'
+    return response
+
+
 @casino_bp.route("/api/casino/play/slot-classic", methods=["POST"])
 def casino_slot_classic():
+    """Deprecated alias: use POST /api/casino/play/slot with slot_id=slot_classic."""
     try:
         data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
@@ -566,13 +581,14 @@ def casino_slot_classic():
             bet=data.get("bet"),
             currency=_currency_from_body(data),
         )
-        return jsonify(result), 200 if result.get("success") else 400
+        return _legacy_slot_response(result)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
 @casino_bp.route("/api/casino/play/slot-diamond", methods=["POST"])
 def casino_slot_diamond():
+    """Deprecated alias: use POST /api/casino/play/slot with slot_id=slot_diamond."""
     try:
         data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
@@ -581,7 +597,7 @@ def casino_slot_diamond():
             bet=data.get("bet"),
             currency=_currency_from_body(data),
         )
-        return jsonify(result), 200 if result.get("success") else 400
+        return _legacy_slot_response(result)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 
@@ -1113,6 +1129,7 @@ def casino_trophies():
 
 
 @casino_bp.route("/api/casino/rivals", methods=["GET"])
+@casino_bp.route("/api/casino/rival-board", methods=["GET"])
 def casino_rivals():
     try:
         user_id = _resolve_casino_user_id(from_body=False, from_query=True)

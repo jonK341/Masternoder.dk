@@ -502,6 +502,42 @@ def test_slot_classic_spin(tmp_path, monkeypatch):
     assert data["game"] == "slot_classic"
     assert len(data.get("details", {}).get("reels") or []) == 3
     assert "symbol_display" in data.get("details", {})
+    assert response.headers["Deprecation"] == "true"
+    assert response.headers["Sunset"]
+    assert "/api/casino/play/slot" in response.headers["Link"]
+    assert 'rel="successor-version"' in response.headers["Link"]
+
+
+def test_legacy_slot_aliases_are_deprecated_but_still_play(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    mock_points = MagicMock()
+    mock_points.get_all_points.return_value = {"points": {"coins": 200}}
+    mock_points.add_points.return_value = {"success": True}
+
+    with app.test_client() as client:
+        with patch("backend.services.unified_points_database.unified_points_db", mock_points):
+            diamond = client.post("/api/casino/play/slot-diamond", json={
+                "user_id": "slot-user",
+                "bet": 10,
+                "currency": "coins",
+            })
+            rejected = client.post("/api/casino/play/slot-classic", json={
+                "user_id": "slot-user",
+                "bet": 1,
+                "currency": "coins",
+            })
+    # Valid and rejected legacy calls both advertise the successor route.
+    assert diamond.headers["Deprecation"] == "true"
+    assert diamond.headers["Sunset"]
+    assert rejected.status_code == 400
+    assert rejected.headers["Deprecation"] == "true"
+
+
+def test_generic_slot_route_is_not_deprecated(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    with app.test_client() as client:
+        response = client.post("/api/casino/play/slot", json={"user_id": "slot-user", "bet": 10})
+    assert "Deprecation" not in response.headers
 
 
 def test_list_slots_and_generic_play(tmp_path, monkeypatch):

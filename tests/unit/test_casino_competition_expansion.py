@@ -112,6 +112,31 @@ def test_rival_board_and_races(tmp_path, monkeypatch):
         assert crew.status_code == 200
 
 
+def test_rival_board_alias_matches_rivals(tmp_path, monkeypatch):
+    app = _casino_app(tmp_path, monkeypatch)
+    with app.test_client() as client:
+        rivals = client.get("/api/casino/rivals?user_id=rival-u&period=week")
+        alias = client.get("/api/casino/rival-board?user_id=rival-u&period=week")
+    assert rivals.status_code == 200
+    assert alias.status_code == 200
+    assert alias.get_json()["success"] is True
+    assert set(alias.get_json()) == set(rivals.get_json())
+
+
+def test_casino_lootbox_route_is_not_registered(tmp_path, monkeypatch):
+    """KTD5: no casino lootbox surface ships (and no 501 stub)."""
+    app = _casino_app(tmp_path, monkeypatch)
+    rules = {rule.rule for rule in app.url_map.iter_rules()}
+    assert "/api/casino/lootbox/open" not in rules
+    with app.test_client() as client:
+        assert client.post("/api/casino/lootbox/open", json={}).status_code == 404
+
+
+def test_casino_expansion_plan_no_longer_advertises_lootbox_open():
+    with open(os.path.join(_ROOT, "docs", "CASINO_EXPANSION_PLAN.md"), encoding="utf-8") as fh:
+        assert "/lootbox/open" not in fh.read()
+
+
 def test_dice_duel_create(tmp_path, monkeypatch):
     app = _casino_app(tmp_path, monkeypatch)
     mock_points = MagicMock()

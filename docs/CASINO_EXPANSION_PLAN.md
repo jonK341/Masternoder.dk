@@ -199,7 +199,7 @@ These are **locked** and the expansion must respect them:
 **Goals**
 - **Breadth:** add a roster of new, genuinely different game types (cards, wheel, crash, plinko, mines, keno, hi‑lo, etc.) beyond flip/dice/slots.
 - **Depth (the "show"):** animated reels/cards/wheels, sound, near‑miss + big‑win celebrations, themed lobbies, a casino "host" presence, and a live activity ticker.
-- **Progression:** player XP/levels, VIP tiers, achievements/badges, and a daily "lucky wheel" / loot reward loop that keeps people coming back.
+- **Progression:** player XP/levels, VIP tiers, achievements/badges, and a daily "lucky wheel" reward loop that keeps people coming back.
 - **Events:** live **progressive jackpots** and time‑boxed **tournaments** with prize pools and leaderboards.
 - **Social:** PvP duels and crew‑vs‑crew challenges, spectating, a live winners feed, and shareable big‑win cards.
 - **Trust:** provably‑fair RNG (server seed + client seed + nonce) with an in‑UI verifier.
@@ -298,7 +298,6 @@ Accessibility: all animations honor `prefers-reduced-motion`; sound is off by de
 | **VIP tiers** | `casino_progression.py` | config `vip_tiers` | Bronze→Diamond; perks = higher daily caps, exclusive daily‑wheel slices, badge. **No RTP edge** (fairness) |
 | **Achievements/Badges** | `casino_progression.py` | `logs/casino_achievements.json` | "First jackpot", "10‑win streak", "tried all games" |
 | **Daily Lucky Wheel** | `wheel.py` + quests | `logs/casino_quest_claims.json` pattern | One free spin/day, coin/booster prizes; extends existing `free_daily_bet` |
-| **Loot / mystery box** | `instant.py` | config | Earned via quests/levels; coins + shop boosters (ties to `monetization_config.json`) |
 | **Missions (existing+more)** | reuse quest system | unchanged | Add per‑game daily/rotating quests for the new roster |
 
 All rewards pay in **coins** (consistent with existing quest payouts) unless explicitly a USD/MN2 promo — keeps real‑money accounting clean.
@@ -361,7 +360,7 @@ This replaces bare `random` calls in the engines with a seeded, auditable stream
 | GET/POST | `/api/casino/jackpots`, `/api/casino/jackpots/state` | Pool sizes |
 | GET/POST | `/api/casino/tournaments`, `/join`, `/leaderboard` | Events |
 | GET | `/api/casino/progression` · `/achievements` · `/vip` | Player profile |
-| POST | `/api/casino/daily-wheel/spin` · `/lootbox/open` | Reward loop |
+| GET/POST | `/api/casino/daily-wheel` · `/daily-wheel/spin` | Reward loop |
 | GET/POST | `/api/casino/fairness/seed` · `/rotate` · `/verify` | Provably fair |
 | GET | `/api/casino/activity-feed` (or SSE) | Live winners ticker |
 
@@ -413,7 +412,7 @@ Per `.cursor/rules/project-rethink.mdc` and `PROJECT_RETHINK.md`:
 |-------|-------|-------|
 | **C1 — Foundation** | Engine refactor (extract `engines/`), provably‑fair RNG, DB ledger migration. No user‑facing change yet. | Trust + scale base |
 | **C2 — Game roster** | Blackjack, roulette, crash, plinko, mines, hi‑lo, keno, wheel, video poker, baccarat, 3–4 new slots (incl. 5‑reel). | Breadth |
-| **C3 — Progression** | XP/levels, VIP tiers, achievements, daily lucky wheel, loot boxes, expanded quests. | Retention loop |
+| **C3 — Progression** | XP/levels, VIP tiers, achievements, daily lucky wheel, expanded quests. | Retention loop |
 | **C4 — Live events** | Progressive jackpots + tournaments with prize pools and leaderboards. | Stickiness |
 | **C5 — The show** | Animation kit, sound, celebrations, themed lobbies, host, live winners ticker, share cards. | Polish/wow |
 | **C6 — Social** | PvP duels, crew‑vs‑crew, spectating, shareable wins. | Virality |
