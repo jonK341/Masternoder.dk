@@ -271,3 +271,15 @@ def execute_hard_delete(
         "retention_days": retention_days(),
         "note": "Identity surfaces purged. Points ledgers and MN2 wallets were not wiped.",
     }
+
+
+def run_hard_delete_cron(*, limit: int = 50, dry_run: bool = False) -> Dict[str, Any]:
+    """Mark expired soft-deletes then execute purge (ops/cron)."""
+    marked = mark_hard_delete_candidates(limit=limit)
+    executed = execute_hard_delete(limit=limit, dry_run=dry_run, require_eligible=True)
+    return {
+        "success": bool(marked.get("success")) and bool(executed.get("success")),
+        "retention_days": retention_days(),
+        "mark": marked,
+        "execute": executed,
+    }
