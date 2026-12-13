@@ -114,7 +114,7 @@ def maybe_publish_tick_news(loop: str, summary: str, *, res: Optional[Dict[str, 
             title=title,
             summary=summary_text,
             channel=_CHANNEL,
-            href="/profit/",
+            href="/exchange/",
             featured=featured,
         )
     except Exception:
@@ -174,7 +174,7 @@ def _publish_ops_loop_news(loop: str, summary: str, *, res: Optional[Dict[str, A
         return None
 
 
-def maybe_publish_custom_news(message: str, *, featured: bool = False, href: str = "/profit/") -> Optional[Dict[str, Any]]:
+def maybe_publish_custom_news(message: str, *, featured: bool = False, href: str = "/exchange/") -> Optional[Dict[str, Any]]:
     """Publish a one-off profit / ops headline (e.g. YouTube 5D monitor feed)."""
     text = (message or "").strip()
     if not text:

@@ -158,7 +158,7 @@ NAV_GROUPS: List[Dict[str, Any]] = [
     {
         "id": "ops",
         "label": "Ops",
-        "ids": ["agent_support", "debugger", "aggregator", "agents_control", "hosting", "profit", "news"],
+        "ids": ["agent_support", "debugger", "aggregator", "agents_control", "hosting", "news"],
     },
 ]
 

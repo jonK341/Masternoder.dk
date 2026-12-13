@@ -97,7 +97,7 @@
     { id: 'create', label: 'Create', ids: ['generator', 'podcast', 'gallery', 'library'] },
     { id: 'market', label: 'Market', ids: ['shop', 'exchange', 'market', 'wallets', 'explorer'] },
     { id: 'people', label: 'People', ids: ['profile', 'agents', 'social', 'chat', 'camgirls'] },
-    { id: 'ops', label: 'Ops', ids: ['agent_support', 'aggregator', 'hosting', 'profit', 'news'] },
+    { id: 'ops', label: 'Ops', ids: ['agent_support', 'aggregator', 'hosting', 'news'] },
   ];
 
   var MARKETPLACE_TIERS = [

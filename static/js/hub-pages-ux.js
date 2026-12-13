@@ -159,8 +159,7 @@
     bar.innerHTML =
       '<div class="hub-ux-bar-left">' +
       '<span class="hub-ux-bar-title">' + meta.title + '</span>' +
-      '<nav class="hub-ux-quick-links" aria-label="Profit and exchange">' +
-      '<a class="hub-ux-quick-link hub-ux-quick-link--profit" href="' + APP_BASE + '/profit/" title="24/7 profit daemon monitor">⚡ Profit</a>' +
+      '<nav class="hub-ux-quick-links" aria-label="Exchange">' +
       '<a class="hub-ux-quick-link" href="' + APP_BASE + '/exchange/" title="25-crypto exchange">💱 Exchange</a>' +
       '<a class="hub-ux-quick-link secondary" href="' + APP_BASE + '/exchange/#cex-profit-oracle" title="Profit oracle agent">📊 Oracle</a>' +
       '</nav></div>' +
@@ -346,8 +345,7 @@
             desc: 'Complete game actions or check back daily for new objectives.',
             actions: [
               { href: APP_BASE + '/game/', label: 'Play Game' },
-              { href: APP_BASE + '/battle/', label: 'Battle', secondary: true },
-              { href: APP_BASE + '/profit/', label: 'Profit Daemon', secondary: true }
+              { href: APP_BASE + '/battle/', label: 'Battle', secondary: true }
             ]
           });
         }
@@ -397,54 +395,37 @@
 
   function enhanceQuestActions() {
     var actions = document.querySelector('.mn2-page-actions');
-    if (!actions || actions.querySelector('[href*="profit"]')) return;
-    var profit = document.createElement('a');
-    profit.href = APP_BASE + '/profit/';
-    profit.textContent = 'Profit Daemon';
-    profit.className = 'secondary';
+    if (!actions || actions.querySelector('[href*="exchange"]')) return;
     var exchange = document.createElement('a');
     exchange.href = APP_BASE + '/exchange/';
     exchange.textContent = 'Exchange';
     exchange.className = 'secondary';
-    actions.appendChild(profit);
     actions.appendChild(exchange);
   }
 
   function enhanceGameAtAGlance() {
     var section = document.getElementById('game-at-a-glance');
-    if (!section || section.querySelector('[data-hub-profit-link]')) return;
+    if (!section || section.querySelector('[data-hub-exchange-link]')) return;
     var links = section.querySelector('div[style*="flex-wrap"]');
     if (!links) return;
-    var profit = document.createElement('a');
-    profit.href = APP_BASE + '/profit/';
-    profit.setAttribute('data-hub-profit-link', '1');
-    profit.style.cssText = 'color:#00ff88;font-size:0.9rem;';
-    profit.textContent = 'Profit';
     var exchange = document.createElement('a');
     exchange.href = APP_BASE + '/exchange/';
     exchange.setAttribute('data-hub-exchange-link', '1');
     exchange.style.cssText = 'color:#00d4ff;font-size:0.9rem;';
     exchange.textContent = 'Exchange';
-    links.appendChild(profit);
     links.appendChild(exchange);
   }
 
   function enhanceBattleAtAGlance() {
     var section = document.getElementById('battle-at-a-glance');
-    if (!section || section.querySelector('[data-hub-profit-link]')) return;
+    if (!section || section.querySelector('[data-hub-exchange-link]')) return;
     var links = section.querySelector('div[style*="flex-wrap"]');
     if (!links) return;
-    var profit = document.createElement('a');
-    profit.href = APP_BASE + '/profit/';
-    profit.setAttribute('data-hub-profit-link', '1');
-    profit.style.cssText = 'color:var(--battle-primary);font-size:0.9rem;';
-    profit.textContent = 'Profit';
     var exchange = document.createElement('a');
     exchange.href = APP_BASE + '/exchange/';
     exchange.setAttribute('data-hub-exchange-link', '1');
     exchange.style.cssText = 'color:var(--battle-secondary);font-size:0.9rem;';
     exchange.textContent = 'Exchange';
-    links.appendChild(profit);
     links.appendChild(exchange);
   }
 

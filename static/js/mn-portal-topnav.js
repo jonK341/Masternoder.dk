@@ -14,7 +14,7 @@
   window.__MN_PORTAL_TOPNAV_BOOTED__ = true;
 
   var APP_BASE = (typeof window !== 'undefined' && window.APP_BASE !== undefined) ? window.APP_BASE : '';
-  var ASSET_V = '20261128noability';
+  var ASSET_V = '20261213nav'; // bump whenever mn-portal-topnav.html, navigation-toolbar.js or its CSS change (1-day static cache)
   var HTML_URL = APP_BASE + '/static/html/mn-portal-topnav.html?v=' + ASSET_V;
   var CSS_TOOLBAR = APP_BASE + '/static/css/navigation-toolbar.css?v=' + ASSET_V;
   var CSS_THEMES = APP_BASE + '/static/css/nav-portal-themes.css?v=' + ASSET_V;

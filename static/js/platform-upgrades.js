@@ -158,7 +158,6 @@
       { label: 'Total', value: fmtUsd(d.total_stash_usd) },
     ],
       '<div class="platform-upgrade-actions" style="margin-top:10px;">' +
-      '<a href="' + esc(d.profit_link || '/profit/') + '">Profit daemon</a>' +
       '<a href="' + esc(d.oracle_link || '/exchange/#cex-profit-oracle') + '">Profit Oracle</a>' +
       '<button type="button" id="cex-pu-refresh">↻ Refresh stash</button></div>');
     var btn = document.getElementById('cex-pu-refresh');
@@ -240,14 +239,13 @@
     }
     banner.innerHTML = '🛡️ <strong>Responsible gaming</strong> — ' +
       esc(rg.message || 'Set limits in your profile. Virtual coins first; real-money stakes require verification.') +
-      ' <a href="/profile">Profile limits</a> · <a href="' + esc(d.profit_link || '/profit/') + '">Profit monitor</a>';
+      ' <a href="/profile">Profile limits</a>';
     slot.innerHTML = widgetHtml('Casino agents', [
       { label: 'Session cap', value: rg.daily_cap != null ? rg.daily_cap : 'default' },
       { label: 'Bets today', value: rg.bets_today != null ? rg.bets_today : '—' },
     ],
       '<div class="platform-upgrade-actions" style="margin-top:10px;">' +
-      '<a href="' + esc(d.agent_control_link || '/exchange/#cex-control-center') + '">Agent control</a>' +
-      '<a href="/profit/">Profit daemon</a></div>');
+      '<a href="' + esc(d.agent_control_link || '/exchange/#cex-control-center') + '">Agent control</a></div>');
   }
 
   function renderGenerator(slot, d) {
@@ -282,7 +280,6 @@
       { label: 'Top25 done', value: d.top25_done != null ? d.top25_done : '—' },
     ],
       '<div class="platform-upgrade-actions" style="margin-top:10px;">' +
-      '<a href="/profit/">Profit daemon</a>' +
       '<a href="/exchange/#cex-profit-oracle">Profit Oracle</a>' +
       '<a href="/docs/PROFIT_CRITICAL_TOP25.md" target="_blank" rel="noopener">Top25 doc</a></div>');
     var mon = document.getElementById('cc-power-label');
