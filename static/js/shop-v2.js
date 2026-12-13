@@ -156,10 +156,14 @@
   }
 
   function loadApiOffers() {
-    return readJson('/api/shop/api-offers?limit=24').then(function (res) {
-      var d = res.data || {};
+    return Promise.all([
+      readJson('/api/shop/api-offers?limit=24'),
+      readJson('/api/shop/api-commerce/hits?tail=0'),
+    ]).then(function (pair) {
+      var d = (pair[0] && pair[0].data) || {};
       state.apiOffers = d.offers || [];
       state.apiManifest = d.manifest || null;
+      state.apiHits = (pair[1] && pair[1].data) || null;
       renderApiPanel();
       var qb = $('shop2-api-quickbuy');
       if (qb) qb.disabled = !state.apiOffers.length || isGuest();
@@ -182,13 +186,22 @@
     var grid = $('shop2-api-offers');
     if (manifestEl) {
       var m = state.apiManifest || {};
-      manifestEl.textContent = [
+      var hitLines = [
         'GET  ' + (m.offers || '/api/shop/api-offers'),
         'POST ' + (m.purchase || '/api/shop/api-purchase'),
         'POST ' + (m.batch || '/api/shop/api-purchase/batch'),
         'POST ' + (m.agent_execute || '/api/agent/shop/execute-mn2-purchase'),
         'POST ' + (m.agent_tick || '/api/agent/shop/tick'),
-      ].join('\n');
+        'GET  ' + (m.hits || '/api/shop/api-commerce/hits'),
+        'logs: logs/shop_api_sells/hits.jsonl + counters.json',
+      ];
+      var hits = state.apiHits || {};
+      var endpoints = hits.endpoints || {};
+      var offerHits = (endpoints['/api/shop/api-offers'] || {}).hits || 0;
+      var buyHits = (endpoints['/api/shop/api-purchase'] || {}).hits || 0;
+      var batchHits = (endpoints['/api/shop/api-purchase/batch'] || {}).hits || 0;
+      hitLines.push('hits: offers=' + offerHits + ' purchase=' + buyHits + ' batch=' + batchHits);
+      manifestEl.textContent = hitLines.join('\n');
     }
     if (!grid) return;
     if (!state.apiOffers.length) {

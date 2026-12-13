@@ -6,6 +6,8 @@ import os
 import json
 from flask import Blueprint, jsonify, request
 
+from backend.services.shop_api_hit_service import record_hit
+
 agent_shop_crypto_bp = Blueprint("agent_shop_crypto", __name__)
 
 
@@ -61,6 +63,13 @@ def agent_shop_offers():
     from backend.services.shop_api_commerce_service import api_commerce_manifest, rank_api_sell_offers
 
     offers = rank_api_sell_offers(_get_shop_items() or [], limit=limit, category=category)
+    record_hit(
+        "/api/agent/shop/offers",
+        method="GET",
+        status=200,
+        success=True,
+        meta={"count": len(offers), "category": category},
+    )
     return jsonify({
         "success": True,
         "count": len(offers),
@@ -76,6 +85,13 @@ def execute_mn2_purchase():
     Deducts in-wallet MN2 and grants item (same as shop payment_method=mn2).
     """
     if not _authorized():
+        record_hit(
+            "/api/agent/shop/execute-mn2-purchase",
+            method="POST",
+            status=403,
+            success=False,
+            meta={"auth": "unauthorized"},
+        )
         return jsonify({
             "success": False,
             "error": "Unauthorized",
@@ -87,6 +103,14 @@ def execute_mn2_purchase():
         agent_id = (data.get("agent_id") or "").strip() or "crypto_wallet_agent"
         halt = check_action("execute_mn2_purchase", agent_id=agent_id)
         if not halt.get("allowed"):
+            record_hit(
+                "/api/agent/shop/execute-mn2-purchase",
+                method="POST",
+                status=503,
+                success=False,
+                agent_id=agent_id,
+                meta={"kill_switch": True},
+            )
             return jsonify({"success": False, **halt}), 503
     except ImportError:
         pass
@@ -98,11 +122,30 @@ def execute_mn2_purchase():
     except (TypeError, ValueError):
         quantity = 1
     if not user_id or not item_id:
+        record_hit(
+            "/api/agent/shop/execute-mn2-purchase",
+            method="POST",
+            status=400,
+            success=False,
+            agent_id=agent_id,
+            meta={"error": "user_id_item_id_required"},
+        )
         return jsonify({"success": False, "error": "user_id and item_id required"}), 400
 
     from backend.services.shop_mn2_purchase_core import purchase_with_mn2_balance
 
     body, status = purchase_with_mn2_balance(user_id, item_id, quantity, agent_id=agent_id)
+    record_hit(
+        "/api/agent/shop/execute-mn2-purchase",
+        method="POST",
+        status=status,
+        success=bool(body.get("success")),
+        user_id=user_id,
+        item_id=item_id,
+        payment_method="agent_mn2",
+        agent_id=agent_id,
+        meta={"quantity": quantity},
+    )
     return jsonify(body), status
 
 
@@ -110,6 +153,13 @@ def execute_mn2_purchase():
 def agent_shop_batch_purchase():
     """Batch MN2 purchases for agents — body: user_id, lines[{item_id,quantity}], agent_id."""
     if not _authorized():
+        record_hit(
+            "/api/agent/shop/batch-purchase",
+            method="POST",
+            status=403,
+            success=False,
+            meta={"auth": "unauthorized"},
+        )
         return jsonify({
             "success": False,
             "error": "Unauthorized",
@@ -120,13 +170,39 @@ def agent_shop_batch_purchase():
     agent_id = (data.get("agent_id") or "").strip() or "crypto_wallet_agent"
     lines = data.get("lines") or data.get("items") or []
     if not user_id:
+        record_hit(
+            "/api/agent/shop/batch-purchase",
+            method="POST",
+            status=400,
+            success=False,
+            agent_id=agent_id,
+            meta={"error": "user_id_required"},
+        )
         return jsonify({"success": False, "error": "user_id required"}), 400
     if not isinstance(lines, list) or not lines:
+        record_hit(
+            "/api/agent/shop/batch-purchase",
+            method="POST",
+            status=400,
+            success=False,
+            user_id=user_id,
+            agent_id=agent_id,
+            meta={"error": "lines_required"},
+        )
         return jsonify({"success": False, "error": "lines array required"}), 400
     try:
         from backend.services.agent_kill_switch import check_action
         halt = check_action("execute_mn2_purchase", agent_id=agent_id)
         if not halt.get("allowed"):
+            record_hit(
+                "/api/agent/shop/batch-purchase",
+                method="POST",
+                status=503,
+                success=False,
+                user_id=user_id,
+                agent_id=agent_id,
+                meta={"kill_switch": True},
+            )
             return jsonify({"success": False, **halt}), 503
     except ImportError:
         pass
@@ -140,6 +216,20 @@ def agent_shop_batch_purchase():
         max_lines=25,
     )
     status = 200 if payload.get("purchased") else 400
+    record_hit(
+        "/api/agent/shop/batch-purchase",
+        method="POST",
+        status=status,
+        success=bool(payload.get("purchased")),
+        user_id=user_id,
+        payment_method="agent_mn2",
+        agent_id=agent_id,
+        meta={
+            "lines": len(lines),
+            "purchased": payload.get("purchased"),
+            "failed": payload.get("failed"),
+        },
+    )
     return jsonify(payload), status
 
 
@@ -150,6 +240,13 @@ def agent_shop_tick():
     Body JSON (optional): user_ids[], max_purchases, max_coins, purchases_per_user, dry_run.
     """
     if not _authorized():
+        record_hit(
+            "/api/agent/shop/tick",
+            method="POST",
+            status=403,
+            success=False,
+            meta={"auth": "unauthorized"},
+        )
         return jsonify({
             "success": False,
             "error": "Unauthorized",
@@ -160,6 +257,14 @@ def agent_shop_tick():
         from backend.services.agent_kill_switch import check_action
         halt = check_action("agent_shop_tick", agent_id="shop_tick")
         if not halt.get("allowed"):
+            record_hit(
+                "/api/agent/shop/tick",
+                method="POST",
+                status=503,
+                success=False,
+                agent_id="shop_tick",
+                meta={"kill_switch": True},
+            )
             return jsonify({"success": False, **halt}), 503
     except ImportError:
         pass
@@ -185,5 +290,18 @@ def agent_shop_tick():
         max_coins=max(1, min(max_coins, 500)),
         purchases_per_user=max(1, min(purchases_per_user, 10)),
         dry_run=dry_run,
+    )
+    record_hit(
+        "/api/agent/shop/tick",
+        method="POST",
+        status=200,
+        success=bool(result.get("success", True)),
+        payment_method="agent_mn2",
+        agent_id="shop_tick",
+        meta={
+            "dry_run": dry_run,
+            "max_purchases": max_purchases,
+            "purchased": result.get("purchased") or result.get("purchase_count"),
+        },
     )
     return jsonify(result), 200

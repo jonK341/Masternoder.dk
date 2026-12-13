@@ -8,6 +8,7 @@ import os
 from typing import Any, Dict
 
 from backend.services.shop_catalog_seed import build_seed_shop_items as _seed_shop_items
+from backend.services.shop_api_hit_service import get_hit_stats, record_hit
 
 shop_bp = Blueprint('shop', __name__)
 
@@ -731,6 +732,13 @@ def shop_api_offers():
     from backend.services.shop_api_commerce_service import api_commerce_manifest, rank_api_sell_offers
 
     offers = rank_api_sell_offers(_get_shop_items() or [], limit=limit, category=category)
+    record_hit(
+        "/api/shop/api-offers",
+        method="GET",
+        status=200,
+        success=True,
+        meta={"count": len(offers), "category": category},
+    )
     return jsonify({
         "success": True,
         "count": len(offers),
@@ -744,12 +752,25 @@ def shop_api_commerce_info():
     """Discoverable API sell rails for agents and integrators."""
     from backend.services.shop_api_commerce_service import api_commerce_manifest
 
+    record_hit("/api/shop/api-commerce", method="GET", status=200, success=True)
     return jsonify({
         "success": True,
         "api_sells_enabled": True,
         "shop_ui_version": SHOP_UI_VERSION,
         "manifest": api_commerce_manifest(),
+        "hits": "/api/shop/api-commerce/hits",
     }), 200
+
+
+@shop_bp.route("/api/shop/api-commerce/hits", methods=["GET"])
+def shop_api_commerce_hits():
+    """Ops hit counters + optional recent sell-API log lines (logs/shop_api_sells/)."""
+    day = (request.args.get("day") or "").strip() or None
+    try:
+        tail = int(request.args.get("tail") or 0)
+    except (TypeError, ValueError):
+        tail = 0
+    return jsonify(get_hit_stats(day=day, tail=tail)), 200
 
 
 @shop_bp.route("/api/shop/api-purchase", methods=["POST"])
@@ -759,6 +780,15 @@ def shop_api_purchase():
     claimed = data.get("user_id") or request.args.get("user_id")
     user_id, denied = _resolve_money_user_id(claimed)
     if denied:
+        record_hit(
+            "/api/shop/api-purchase",
+            method="POST",
+            status=denied[1] if isinstance(denied, tuple) and len(denied) > 1 else 401,
+            success=False,
+            item_id=(data.get("item_id") or "").strip() or None,
+            payment_method=(data.get("payment_method") or "coins"),
+            meta={"auth": "denied"},
+        )
         return denied
     item_id = (data.get("item_id") or "").strip()
     try:
@@ -767,6 +797,16 @@ def shop_api_purchase():
         quantity = 1
     payment_method = (data.get("payment_method") or "coins").strip().lower()
     if payment_method in ("agent_mn2",):
+        record_hit(
+            "/api/shop/api-purchase",
+            method="POST",
+            status=400,
+            success=False,
+            user_id=user_id,
+            item_id=item_id or None,
+            payment_method=payment_method,
+            meta={"error": "agent_mn2_wrong_route"},
+        )
         return jsonify({
             "success": False,
             "error": "Use /api/agent/shop/execute-mn2-purchase with X-Agent-Shop-Key for agent_mn2",
@@ -780,6 +820,17 @@ def shop_api_purchase():
         payment_method=payment_method,
         agent_id=data.get("agent_id"),
     )
+    record_hit(
+        "/api/shop/api-purchase",
+        method="POST",
+        status=status,
+        success=bool(body.get("success")),
+        user_id=user_id,
+        item_id=item_id or None,
+        payment_method=payment_method,
+        agent_id=data.get("agent_id"),
+        meta={"quantity": quantity},
+    )
     return jsonify(body), status
 
 
@@ -790,9 +841,25 @@ def shop_api_purchase_batch():
     claimed = data.get("user_id") or request.args.get("user_id")
     user_id, denied = _resolve_money_user_id(claimed)
     if denied:
+        record_hit(
+            "/api/shop/api-purchase/batch",
+            method="POST",
+            status=denied[1] if isinstance(denied, tuple) and len(denied) > 1 else 401,
+            success=False,
+            payment_method=(data.get("payment_method") or "coins"),
+            meta={"auth": "denied"},
+        )
         return denied
     lines = data.get("lines") or data.get("items") or []
     if not isinstance(lines, list) or not lines:
+        record_hit(
+            "/api/shop/api-purchase/batch",
+            method="POST",
+            status=400,
+            success=False,
+            user_id=user_id,
+            meta={"error": "lines_required"},
+        )
         return jsonify({"success": False, "error": "lines array required"}), 400
     payment_method = (data.get("payment_method") or "coins").strip().lower()
     from backend.services.shop_api_commerce_service import execute_api_purchase_batch
@@ -805,6 +872,20 @@ def shop_api_purchase_batch():
         max_lines=25,
     )
     status = 200 if payload.get("purchased") else 400
+    record_hit(
+        "/api/shop/api-purchase/batch",
+        method="POST",
+        status=status,
+        success=bool(payload.get("purchased")),
+        user_id=user_id,
+        payment_method=payment_method,
+        agent_id=data.get("agent_id"),
+        meta={
+            "lines": len(lines),
+            "purchased": payload.get("purchased"),
+            "failed": payload.get("failed"),
+        },
+    )
     return jsonify(payload), status
 
 

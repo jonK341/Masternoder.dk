@@ -132,6 +132,7 @@ def api_commerce_manifest() -> Dict[str, Any]:
         "offers": "GET /api/shop/api-offers",
         "purchase": "POST /api/shop/api-purchase",
         "batch": "POST /api/shop/api-purchase/batch",
+        "hits": "GET /api/shop/api-commerce/hits",
         "catalog": "GET /api/game/shop/items",
         "coin_packs": "GET /api/shop/coin-packs",
         "paypal_create": "POST /api/paypal/create-order",
@@ -141,6 +142,7 @@ def api_commerce_manifest() -> Dict[str, Any]:
             "Session or resolved money user_id required for coin/MN2 purchases.",
             "Agent MN2 path requires AGENT_MN2_SHOP_SECRET + X-Agent-Shop-Key.",
             "Batch endpoint processes up to 25 lines and returns per-line results.",
+            "Sell-API hit counters append to logs/shop_api_sells/ (hits.jsonl + counters.json).",
         ],
     }
 
