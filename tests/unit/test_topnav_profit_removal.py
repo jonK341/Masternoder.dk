@@ -158,3 +158,14 @@ console.log(JSON.stringify(out));
     r = subprocess.run([NODE, '-e', script, TOOLBAR_JS], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr[-800:]
     assert json.loads(r.stdout.strip().splitlines()[-1]) == ['home', 'casino', 'library', 'exchange', 'exchange', 'shop', None, None]
+
+
+def test_topnav_asset_version_bumped_for_this_change():
+    """The nav HTML/JS/CSS are fetched with ?v=ASSET_V and cached for a day: an unchanged key keeps serving the
+    old menu (with the Profit Daemon link) and can mix old HTML with new JS."""
+    import pathlib
+    import re
+
+    src = (pathlib.Path(__file__).resolve().parents[2] / "static/js/mn-portal-topnav.js").read_text(encoding="utf-8")
+    m = re.search(r"var ASSET_V = '([^']+)'", src)
+    assert m and m.group(1) != "20261128noability"
