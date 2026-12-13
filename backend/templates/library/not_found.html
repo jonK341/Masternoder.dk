@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Article not found — Library | MasterNoder</title>
+    <meta name="robots" content="noindex">
+    <link rel="stylesheet" href="/static/css/library.css?v=20261213a">
+</head>
+<body class="lib-body">
+    <div id="navigation-toolbar"></div>
+    <main class="lib-wrap">
+        <h1>Article not found</h1>
+        <p>There is no library article at this address. It may have been renamed.</p>
+        <p><a href="/library/">← Back to the Library</a></p>
+        {% if suggestions %}
+        <h2>Maybe you were looking for</h2>
+        <ul>{% for s in suggestions %}<li><a href="{{ s.url }}">{{ s.title }}</a></li>{% endfor %}</ul>
+        {% endif %}
+    </main>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+</body>
+</html>

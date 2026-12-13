@@ -1,0 +1,100 @@
+{% macro card(a) -%}
+<article class="lib-card" data-slug="{{ a.slug }}" data-category="{{ a.category }}">
+    <p class="lib-card-meta"><span class="lib-cat-label">{{ a.category_icon }} {{ a.category_name }}</span>{% if a.new %} <span class="lib-badge lib-badge--new">New</span>{% endif %}{% if a.featured %} <span class="lib-badge lib-badge--featured">Featured</span>{% endif %}</p>
+    <h3><a href="{{ a.url }}">{{ a.title }}</a></h3>
+    <p class="lib-card-summary">{{ a.summary }}</p>
+    <p class="lib-card-foot"><span>{{ a.reading_minutes }} min read</span><span>{{ a.date }}</span></p>
+</article>
+{%- endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Library — Knowledge &amp; Wisdom | MasterNoder</title>
+    <meta name="description" content="Free guides to MN2 and masternodes, wallets and security, staking, crypto concepts and using masternoder.dk.">
+    <link rel="canonical" href="/library/">
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="stylesheet" href="/static/css/library.css?v=20261213a">
+</head>
+<body class="lib-body">
+    <div id="navigation-toolbar"></div>
+    <header class="lib-hero">
+        <div class="lib-wrap">
+            <p class="lib-kicker">📖 MasterNoder Library</p>
+            <h1>Knowledge and wisdom for every visitor</h1>
+            <p class="lib-lead">Free, plain-language guides to MN2 and masternodes, wallets and security, staking, crypto concepts, and how to use the site. {{ total }} articles.</p>
+            <form class="lib-search" role="search" method="get" action="/library/">
+                <label class="lib-sr" for="lib-q">Search the library</label>
+                <input id="lib-q" name="q" type="search" value="{{ q }}" placeholder="Search articles, e.g. collateral, seed phrase, staking…" autocomplete="off">
+                {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+                <button type="submit">Search</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="lib-wrap">
+        <nav class="lib-cats" aria-label="Categories">
+            <a class="lib-chip {{ 'is-active' if not category and not tag else '' }}" href="/library/{{ ('?q=' ~ q_enc) if q else '' }}">All <span>{{ total }}</span></a>
+            {% for c in categories %}
+            <a class="lib-chip {{ 'is-active' if category == c.id else '' }}" href="/library/?category={{ c.id }}{{ ('&q=' ~ q_enc) if q else '' }}" title="{{ c.description }}">{{ c.icon }} {{ c.name }} <span>{{ c.count }}</span></a>
+            {% endfor %}
+        </nav>
+
+        {% if q or category or tag %}
+        <section class="lib-section" aria-live="polite">
+            <div class="lib-section-head">
+                <h2>{% if q %}Results for “{{ q }}”{% else %}{{ active_category_name or ('Tag: ' ~ tag) }}{% endif %} <small>{{ results|length }} article{{ '' if results|length == 1 else 's' }}</small></h2>
+                <a class="lib-clear" href="/library/">Clear filters</a>
+            </div>
+            {% if results %}
+            <div class="lib-grid" id="lib-results">
+                {% for a in results %}{{ card(a) }}{% endfor %}
+            </div>
+            {% else %}
+            <p class="lib-empty">No articles match. Try a shorter word, or <a href="/library/">browse all articles</a>.</p>
+            {% endif %}
+        </section>
+        {% else %}
+        {% if featured %}
+        <section class="lib-section">
+            <div class="lib-section-head"><h2>⭐ Featured</h2></div>
+            <div class="lib-grid lib-grid--featured">
+                {% for a in featured %}{{ card(a) }}{% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        {% if new_items %}
+        <section class="lib-section">
+            <div class="lib-section-head"><h2>🆕 New in the library</h2></div>
+            <ul class="lib-new-list">
+                {% for a in new_items %}
+                <li><a href="{{ a.url }}"><span class="lib-new-date">{{ a.date }}</span> <strong>{{ a.title }}</strong></a> <span class="lib-muted">{{ a.category_icon }} {{ a.category_name }}</span></li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+        {% for c in categories %}
+        {% if c.articles %}
+        <section class="lib-section" id="cat-{{ c.id }}">
+            <div class="lib-section-head"><h2>{{ c.icon }} {{ c.name }}</h2><a href="/library/?category={{ c.id }}">See all {{ c.count }} →</a></div>
+            <p class="lib-muted">{{ c.description }}</p>
+            <div class="lib-grid">
+                {% for a in c.articles %}{{ card(a) }}{% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+
+        <aside class="lib-aside">
+            <h2>📜 Game rulebooks</h2>
+            <p>Looking for the site's game rules? The <a href="/compendium/">rulebook compendium</a> collects the Communication Psychology pages, the Trophy Hunters rulebook and rulebooks V1–V16. Pages 1–3 are free to read.</p>
+        </aside>
+        <p class="lib-disclaimer">The Library is for education. Nothing here is financial advice.</p>
+    </main>
+    <script src="/static/js/user-id.js?v=20261010b"></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/library.js?v=20261213a" defer></script>
+</body>
+</html>

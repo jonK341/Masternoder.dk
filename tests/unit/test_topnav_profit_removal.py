@@ -147,11 +147,11 @@ ctx.document = { body: { appendChild() {} }, createElement() { return {}; }, hea
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 const items = [
-  { id: 'home', path: '/' }, { id: 'casino', path: '/casino/' }, { id: 'library', path: '/compendium/' },
+  { id: 'home', path: '/' }, { id: 'casino', path: '/casino/' }, { id: 'library', path: '/library/' },
   { id: 'exchange', path: '/exchange' }, { id: 'ops', path: '/ops' }, { id: 'shop', path: '/shop' },
 ];
 const pick = ctx.window.NavigationToolbar.pickActiveId;
-const out = [pick('/', items), pick('/casino/crash/', items), pick('/compendium/page-3.html', items),
+const out = [pick('/', items), pick('/casino/crash/', items), pick('/library/what-is-mn2', items),
   pick('/exchange/', items), pick('/exchange', items), pick('/shop/index.html', items), pick('/nowhere', items), pick('/shopping', items)];
 console.log(JSON.stringify(out));
 """
