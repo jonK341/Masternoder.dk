@@ -843,7 +843,7 @@
             <!-- Account & Login first so it works even when profile is loading -->
             <div class="section-card account-card-top" id="profile-section-account" data-profile-route="account">
                 <h2 class="section-title">Account &amp; Login</h2>
-                <p class="profile-lede">Create an account or sign in. Your user ID stays in this browser until you clear it.</p>
+                <p class="profile-lede">Create makes a new ID. Login / Use this ID signs you in. Logout clears this browser and stays guest until you sign in again.</p>
                 <div id="account-action-banner" class="account-action-banner" hidden role="status" aria-live="polite"></div>
                 <div class="account-row">
                     <label style="font-weight: 600;">User ID:</label>
@@ -3100,8 +3100,13 @@
                     });
                     const data = r.ok ? await r.json() : {};
                     if (data.success) {
-                        localStorage.setItem('game_user_id', uid);
-                        localStorage.setItem('user_id', uid);
+                        if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                            window.MnUserId.set(uid);
+                        } else {
+                            localStorage.setItem('game_user_id', uid);
+                            localStorage.setItem('user_id', uid);
+                            localStorage.setItem('mn_user_id', uid);
+                        }
                         if (input) input.value = uid;
                         if (syncStatus) syncStatus.textContent = 'Session synced. Reloading profile for this account...';
                         this.userId = uid;
@@ -3161,9 +3166,17 @@
                         if (!uid) return;
                         try {
                             const out = await bindSession(uid);
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Saved locally. Reloading profile...';
+                            if (out.ok) {
+                                if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                                    window.MnUserId.set(uid);
+                                } else {
+                                    localStorage.setItem('game_user_id', uid);
+                                    localStorage.setItem('user_id', uid);
+                                    localStorage.setItem('mn_user_id', uid);
+                                }
+                            }
+                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Could not bind session.';
+                            if (!out.ok) return;
                             await this.loadUserIdentity();
                             this.userId = uid;
                             await this.loadProfile();
@@ -3297,9 +3310,14 @@
                                 if (status) status.textContent = data.error || 'Login failed';
                                 return;
                             }
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            await bindSession(uid, loginBody.password || undefined);
+                            if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                                window.MnUserId.set(data.user_id || uid);
+                            } else {
+                                localStorage.setItem('game_user_id', uid);
+                                localStorage.setItem('user_id', uid);
+                                localStorage.setItem('mn_user_id', uid);
+                            }
+                            await bindSession(data.user_id || uid, loginBody.password || undefined);
                             if (status) status.textContent = 'Logged in. Session synced. Reloading…';
                             setTimeout(() => location.reload(), 400);
                         } catch (e) {
@@ -3352,8 +3370,13 @@
                     const provider = params.get('provider');
                     if (ok !== '1' || !userId) return;
 
-                    localStorage.setItem('game_user_id', userId);
-                    localStorage.setItem('user_id', userId);
+                    if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                        window.MnUserId.set(userId);
+                    } else {
+                        localStorage.setItem('game_user_id', userId);
+                        localStorage.setItem('user_id', userId);
+                        localStorage.setItem('mn_user_id', userId);
+                    }
                     if (input) input.value = userId;
                     fetch('/api/user/bind-session', {
                         method: 'POST',

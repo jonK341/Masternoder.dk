@@ -462,8 +462,10 @@ def user_account_delete():
         "retention": {
             "profile_hidden": True,
             "data_kept": True,
+            "spend_disabled": True,
+            "retention_days": 90,
             "hard_delete": "not_available",
-            "note": "Soft-delete hides the profile and turns off notifications. Ledger/wallet rows are retained; hard-delete is not offered yet.",
+            "note": "Soft-delete hides the profile, disables spend, and keeps ledgers for ~90 days. Hard-delete is not offered yet.",
         },
         "profile_result": result,
     }), 200 if result.get("success") else 400

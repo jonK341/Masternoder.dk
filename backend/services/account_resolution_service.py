@@ -6,7 +6,9 @@ Ensures purchases are attached to the correct account.
 Logout sets session["signed_out"]=True so fingerprint identification cannot silently
 re-bind the visitor until they explicitly bind/login/create again.
 """
+import json
 from typing import Optional, Tuple
+
 from flask import request, session
 
 AUTH_STATE_GUEST = "guest"
@@ -120,13 +122,29 @@ def has_valid_account(user_id: Optional[str] = None) -> bool:
     return bool(uid and uid.strip() and uid.strip().lower() != "default_user")
 
 
+def _account_is_soft_deleted(user_id: str) -> bool:
+    try:
+        from backend.services.user_onboarding import user_onboarding
+        profile = user_onboarding.get_user_profile(user_id) or {}
+        prefs = profile.get("preferences") or {}
+        if isinstance(prefs, str):
+            prefs = json.loads(prefs) if prefs else {}
+        if not isinstance(prefs, dict):
+            return False
+        return bool(prefs.get("account_deleted"))
+    except Exception:
+        return False
+
+
 def resolve_money_user_id(claimed_user_id: Optional[str] = None) -> Tuple[Optional[str], str]:
     """
     Resolve user for spend/capture paths.
 
     Only a signed-in session counts. Fingerprint and guest claims are refused.
     If the client sends a user_id, it must match the session.
-    Returns (user_id, reason) where reason is session | signed_out | not_authenticated | claim_mismatch | default.
+    Soft-deleted accounts cannot spend.
+    Returns (user_id, reason) where reason is session | signed_out | not_authenticated |
+    claim_mismatch | account_deleted.
     """
     if is_signed_out():
         return None, "signed_out"
@@ -152,6 +170,8 @@ def resolve_money_user_id(claimed_user_id: Optional[str] = None) -> Tuple[Option
 
     if claimed and claimed != uid:
         return None, "claim_mismatch"
+    if _account_is_soft_deleted(uid):
+        return None, "account_deleted"
     return uid, "session"
 
 
@@ -169,6 +189,12 @@ def money_auth_error(reason: str):
             "success": False,
             "error": "user_id does not match the signed-in account.",
             "code": "USER_MISMATCH",
+        }, 403
+    if reason == "account_deleted":
+        return {
+            "success": False,
+            "error": "This account is soft-deleted. Spending is disabled; contact support for hard-delete/retention questions.",
+            "code": "ACCOUNT_DELETED",
         }, 403
     return {
         "success": False,

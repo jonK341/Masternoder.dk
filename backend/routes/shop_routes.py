@@ -1585,7 +1585,9 @@ def shop_auction_create_listing():
     """Create a fixed-price listing by reserving an item from user inventory."""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_money_user_id(data.get('user_id'))
+        if denied:
+            return denied
         item_id = (data.get('item_id') or '').strip()
         quantity = int(data.get('quantity') or 1)
         price_coins = int(data.get('price_coins') or 0)
@@ -1604,7 +1606,9 @@ def shop_auction_buy_listing():
     """Buy a fixed-price auction listing with coins."""
     try:
         data = request.get_json() or {}
-        buyer_id = data.get('user_id') or data.get('buyer_id') or _resolve_user_id()
+        buyer_id, denied = _resolve_money_user_id(data.get('user_id') or data.get('buyer_id'))
+        if denied:
+            return denied
         listing_id = (data.get('listing_id') or '').strip()
         payment_method = (data.get('payment_method') or 'coins').strip().lower()
         from backend.services.shop_auction_service import AuctionError, buy_listing
@@ -1622,7 +1626,9 @@ def shop_auction_place_bid():
     """Place a seller-accepted coin bid on an active auction listing."""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_money_user_id(data.get('user_id'))
+        if denied:
+            return denied
         listing_id = (data.get('listing_id') or '').strip()
         bid_coins = int(data.get('bid_coins') or 0)
         from backend.services.shop_auction_service import AuctionError, place_bid
@@ -1640,7 +1646,9 @@ def shop_auction_accept_bid():
     """Seller accepts a bid; buyer pays coins and the item transfers."""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_money_user_id(data.get('user_id'))
+        if denied:
+            return denied
         listing_id = (data.get('listing_id') or '').strip()
         bid_id = (data.get('bid_id') or '').strip()
         from backend.services.shop_auction_service import AuctionError, accept_bid
@@ -1677,7 +1685,9 @@ def shop_auction_cancel_listing():
     """Cancel an active listing and restore the reserved item to seller inventory."""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_money_user_id(data.get('user_id'))
+        if denied:
+            return denied
         listing_id = (data.get('listing_id') or '').strip()
         from backend.services.shop_auction_service import AuctionError, cancel_listing
         try:

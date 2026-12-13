@@ -213,3 +213,29 @@ def test_bind_refuses_default_user(client):
     r = _post(client, "/api/user/bind-session", {"user_id": "default_user"})
     assert r.status_code == 400
     assert r.get_json().get("code") == "guest_bind_forbidden"
+
+
+def test_money_resolve_blocks_soft_deleted(tmp_path, monkeypatch):
+    from backend.services import account_resolution_service as ars
+
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "deleted-test"
+
+    class FakeOnboarding:
+        def get_user_profile(self, user_id):
+            return {"user_id": user_id, "preferences": {"account_deleted": True}}
+
+    monkeypatch.setattr(
+        "backend.services.user_onboarding.user_onboarding",
+        FakeOnboarding(),
+        raising=False,
+    )
+
+    with app.test_request_context("/api/shop/purchase", method="POST", json={"user_id": "gone"}):
+        from flask import session
+
+        session["user_id"] = "gone"
+        uid, reason = ars.resolve_money_user_id("gone")
+        assert uid is None and reason == "account_deleted"
+        body, status = ars.money_auth_error(reason)
+        assert status == 403 and body["code"] == "ACCOUNT_DELETED"

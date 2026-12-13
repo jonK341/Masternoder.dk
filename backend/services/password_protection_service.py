@@ -213,7 +213,34 @@ def _mask_email(email: str) -> str:
 
 
 def _email_delivery_configured() -> bool:
-    return (os.getenv("PASSWORD_RECOVERY_EMAIL_ENABLED") or os.getenv("SMTP_HOST") or "").strip().lower() in {"1", "true", "yes", "on"} or bool(os.getenv("SMTP_HOST"))
+    if (os.getenv("PASSWORD_RECOVERY_EMAIL_ENABLED") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return True
+    if (os.getenv("SMTP_HOST") or "").strip():
+        return True
+    try:
+        from backend.services.email_recovery_service import _email_delivery_configured as smtp_ready
+        return bool(smtp_ready())
+    except Exception:
+        return False
+
+
+def _try_send_recovery_email(to_email: str, user_id: str, token: str, expires_at: str) -> bool:
+    if not to_email:
+        return False
+    base = (os.getenv("BASE_URL") or os.getenv("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    reset_hint = f"{base}/profile?recovery=1&user_id={user_id}" if base else "/profile (password recovery)"
+    subject = "MasterNoder password recovery"
+    body = (
+        f"A password reset was requested for account {user_id}.\n\n"
+        f"Reset token (expires {expires_at}):\n{token}\n\n"
+        f"Open {reset_hint} and use Reset with recovery token.\n"
+        f"If you did not request this, ignore this email.\n"
+    )
+    try:
+        from backend.services.purchase_notification_service import _send_email
+        return bool(_send_email(subject, body, to_email))
+    except Exception:
+        return False
 
 
 def _hash_token(token: str) -> str:
@@ -243,16 +270,32 @@ def request_password_recovery(user_id: str, email: Optional[str] = None) -> Dict
         "used_at": None,
     }
     _save_protection(data)
+    delivery_configured = bool(recovery.get("email_delivery_configured"))
+    email_sent = False
+    if delivery_configured and account_email:
+        email_sent = _try_send_recovery_email(account_email, user_id, token, expires_at)
+    if email_sent:
+        message = "Recovery email sent. Check your inbox for the reset token."
+    elif delivery_configured:
+        message = "Recovery token created, but email send failed. Configure NOTIFY_SMTP_* or use the returned token in development."
+    else:
+        message = (
+            "Recovery token created. Email delivery is off — set NOTIFY_SMTP_HOST/USER/PASSWORD "
+            "(or PASSWORD_RECOVERY_EMAIL_ENABLED) to send reset mail automatically."
+        )
     result = {
         "success": True,
         "user_id": user_id,
         "expires_at": expires_at,
         "email_masked": recovery.get("email_masked"),
-        "email_delivery_configured": recovery.get("email_delivery_configured"),
+        "email_delivery_configured": delivery_configured,
+        "email_sent": email_sent,
         "provider": recovery.get("provider"),
-        "message": "Recovery token created. Email delivery is configured." if recovery.get("email_delivery_configured") else "Recovery token created. Configure email delivery to send reset links automatically.",
+        "message": message,
     }
-    if not recovery.get("email_delivery_configured") or (os.getenv("PASSWORD_RECOVERY_RETURN_TOKEN") or "").strip().lower() in {"1", "true", "yes", "on"}:
+    # Never leak the token when mail actually went out, unless explicitly requested.
+    return_token = (os.getenv("PASSWORD_RECOVERY_RETURN_TOKEN") or "").strip().lower() in {"1", "true", "yes", "on"}
+    if return_token or not email_sent:
         result["reset_token"] = token
     return result
 
