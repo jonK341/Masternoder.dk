@@ -25,6 +25,8 @@ from backend.services.website_benchmark_service import (
     benchmark_urls,
     default_urls,
     load_standards,
+    merge_unit_tests_into_site_report,
+    run_unit_suites_from_standards,
     score_html,
 )
 
@@ -410,10 +412,11 @@ MONITOR_HTML = """
   </div>
   <div class="panel" id="bench-panel">
     <h2>Website benchmarks · news / CWV</h2>
-    <p class="hint">Scores pages against web.dev Core Web Vitals, Lighthouse SEO, WCAG 2.2 HTML basics, Open Graph, and schema.org NewsArticle — thresholds in <code>data/website_benchmark_standards.json</code> (improvable).</p>
+    <p class="hint">Scores pages against web.dev Core Web Vitals, Lighthouse SEO, WCAG 2.2 HTML basics, Open Graph, schema.org NewsArticle, plus allowlisted unit-test suites (ISO/IEC 25010 reliability). Thresholds in <code>data/website_benchmark_standards.json</code> (improvable).</p>
     <div class="panel-row">
       <input id="bench-base" type="text" placeholder="Base URL (default: this origin)" style="min-width:220px" />
       <input id="bench-paths" type="text" placeholder="Paths: /,/news,/profile" style="min-width:200px" />
+      <label style="font-size:0.8rem;color:var(--muted);display:flex;gap:0.35rem;align-items:center"><input id="bench-unit" type="checkbox" checked /> Include unit tests</label>
       <button class="btn ok" id="btn-bench" type="button">Run website benchmarks</button>
     </div>
     <pre id="bench-out"></pre>
@@ -667,6 +670,8 @@ MONITOR_HTML = """
       if (token) payload.token = token;
       if (baseUrl) payload.base_url = baseUrl;
       if (paths) payload.paths = paths.split(',').map(function(p) { return p.trim(); }).filter(Boolean);
+      payload.include_unit_tests = !!(el('bench-unit') && el('bench-unit').checked);
+      payload.run_unit_tests = payload.include_unit_tests;
       fetch(base + '/api/monitor/benchmarks', {
         method: 'POST',
         credentials: 'same-origin',
@@ -681,7 +686,8 @@ MONITOR_HTML = """
             'overall=' + (d.overall_score != null ? d.overall_score : '—') +
               ' · news_ready_pages=' + (d.news_ready_pages != null ? d.news_ready_pages : '—') +
               '/' + (d.count || 0) +
-              ' · standards=' + (d.standards_version || '—')
+              ' · standards=' + (d.standards_version || '—') +
+              (d.unit_tests && d.unit_tests.score != null ? (' · unit_tests=' + d.unit_tests.score) : '')
           ];
           (d.pages || []).forEach(function(p) {
             lines.push(
@@ -911,8 +917,9 @@ def monitor_website_benchmarks():
             "sources": standards.get("sources"),
             "weights": standards.get("weights"),
             "default_paths": standards.get("default_paths"),
-            "description": "Core Web Vitals, HTTP, SEO, news readiness, accessibility HTML checks.",
-            "how_to_improve": "Edit data/website_benchmark_standards.json thresholds; supply lab LCP/INP/CLS when available.",
+            "unit_tests": standards.get("unit_tests"),
+            "description": "Core Web Vitals, HTTP, SEO, news readiness, accessibility, and unit-test suites.",
+            "how_to_improve": "Edit data/website_benchmark_standards.json; keep unit suites green; supply lab LCP/INP/CLS when available.",
         })
 
     if not _monitor_ops_ok():
@@ -924,15 +931,25 @@ def monitor_website_benchmarks():
         }), 403
 
     body = request.get_json(silent=True) or {}
+    include_unit = bool(
+        body.get("include_unit_tests")
+        or body.get("run_unit_tests")
+        or request.args.get("include_unit_tests") in ("1", "true", "yes")
+    )
+    run_units = bool(body.get("run_unit_tests") or include_unit)
+    unit_results = body.get("unit_test_results") if isinstance(body.get("unit_test_results"), dict) else None
+
     html_fixture = body.get("html")
     if isinstance(html_fixture, str) and html_fixture.strip():
+        if include_unit and unit_results is None and run_units:
+            unit_results = run_unit_suites_from_standards(standards)
         report = score_html(
             html_fixture,
             url=body.get("url") or "https://masternoder.dk/",
             lab_metrics=body.get("lab_metrics") or {},
             standards=standards,
         )
-        return jsonify({
+        payload = {
             "success": True,
             "run": True,
             "mode": "html_fixture",
@@ -943,7 +960,10 @@ def monitor_website_benchmarks():
             "pages": [report],
             "improvements": report.get("improvements") or [],
             "sources": standards.get("sources"),
-        })
+        }
+        if include_unit or unit_results is not None:
+            payload = merge_unit_tests_into_site_report(payload, unit_results, standards)
+        return jsonify(payload)
 
     base_url = (body.get("base_url") or request.args.get("base_url") or request.url_root or "").rstrip("/")
     paths = body.get("paths") or request.args.getlist("path")
@@ -954,7 +974,14 @@ def monitor_website_benchmarks():
     else:
         urls = body.get("urls") or default_urls(base_url, standards)
     lab_by_url = body.get("lab_by_url") if isinstance(body.get("lab_by_url"), dict) else None
-    result = benchmark_urls(urls, standards=standards, lab_by_url=lab_by_url)
+    result = benchmark_urls(
+        urls,
+        standards=standards,
+        lab_by_url=lab_by_url,
+        include_unit_tests=include_unit,
+        unit_test_results=unit_results,
+        run_unit_tests=run_units and unit_results is None,
+    )
     result["run"] = True
     result["mode"] = "live_fetch"
     return jsonify(result)

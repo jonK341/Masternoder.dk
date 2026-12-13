@@ -13,6 +13,8 @@ import gzip
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -709,6 +711,136 @@ def category_score(checks: List[CheckResult]) -> float:
     return sum(c.score for c in checks) / len(checks)
 
 
+def score_unit_tests(
+    results: Optional[Dict[str, Any]],
+    standards: Dict[str, Any],
+) -> List[CheckResult]:
+    """Score allowlisted unit suites as a first-class benchmark category.
+
+    `results` shape (from monitor runner or CI):
+      {
+        "passed": int, "failed": int, "skipped": int,
+        "suites": [{"id": "...", "passed": n, "failed": n, "missing": bool}],
+        "output": str
+      }
+    When results is None, required suites are marked missing (improvable gap).
+    """
+    cfg = standards.get("unit_tests") or {}
+    suites_cfg = list(cfg.get("suites") or [])
+    out: List[CheckResult] = []
+    if not suites_cfg:
+        return out
+
+    suite_results = {}
+    if isinstance(results, dict):
+        for row in results.get("suites") or []:
+            if isinstance(row, dict) and row.get("id"):
+                suite_results[str(row["id"])] = row
+
+    missing_required = 0
+    failed_suites = 0
+    for suite in suites_cfg:
+        sid = str(suite.get("id") or "")
+        required = bool(suite.get("required", True))
+        path = suite.get("path") or ""
+        name = suite.get("name") or sid
+        row = suite_results.get(sid)
+        if results is None:
+            status = "missing"
+            detail = f"{name}: not run yet"
+            tip = f"Run pytest on {path} (or POST /api/monitor/benchmarks with include_unit_tests=true)."
+            if required:
+                missing_required += 1
+        elif not row or row.get("missing"):
+            status = "fail" if required else "needs_improvement"
+            detail = f"{name}: suite file missing or not executed"
+            tip = f"Add/keep {path} in CI and the monitor allowlist."
+            if required:
+                failed_suites += 1
+        elif int(row.get("failed") or 0) > 0:
+            status = "fail"
+            detail = (
+                f"{name}: passed={row.get('passed', 0)} failed={row.get('failed', 0)} "
+                f"skipped={row.get('skipped', 0)}"
+            )
+            tip = f"Fix failing assertions in {path} until failed=0."
+            failed_suites += 1
+        else:
+            status = "good"
+            detail = (
+                f"{name}: passed={row.get('passed', 0)} failed=0 "
+                f"skipped={row.get('skipped', 0)}"
+            )
+            tip = ""
+        out.append(
+            _check(
+                f"unit_{sid}",
+                "unit_tests",
+                status,
+                detail,
+                "ISO/IEC 25010 reliability via automated unit evidence",
+                tip,
+                observed=row,
+            )
+        )
+
+    pass_rule = cfg.get("pass_rate") or {}
+    fail_rule = cfg.get("failed_count") or {}
+    if isinstance(results, dict) and (
+        results.get("passed") is not None or results.get("failed") is not None
+    ):
+        passed = int(results.get("passed") or 0)
+        failed = int(results.get("failed") or 0)
+        total = passed + failed
+        rate = (passed / total) if total else (1.0 if failed == 0 else 0.0)
+        if rate >= float(pass_rule.get("good", 1.0)):
+            rate_status = "good"
+        elif rate >= float(pass_rule.get("needs_improvement", 0.95)):
+            rate_status = "needs_improvement"
+        else:
+            rate_status = "poor"
+        out.append(
+            _check(
+                "unit_pass_rate",
+                "unit_tests",
+                rate_status,
+                f"Pass rate {rate:.0%} ({passed} passed, {failed} failed)",
+                f"Unit pass rate good = {float(pass_rule.get('good', 1.0)):.0%}",
+                "Keep CI green; treat flaky tests as failures to fix.",
+                observed={"passed": passed, "failed": failed, "pass_rate": rate},
+            )
+        )
+        fail_status = band_for_lower_better(
+            float(failed),
+            float(fail_rule.get("good", 0)),
+            float(fail_rule.get("needs_improvement", 2)),
+        )
+        out.append(
+            _check(
+                "unit_failed_count",
+                "unit_tests",
+                fail_status,
+                f"Failed tests={failed}",
+                f"Failed count good ≤ {fail_rule.get('good', 0)}",
+                "Drive failed count to zero before calling the release news-ready.",
+                observed=failed,
+            )
+        )
+    elif results is None and cfg.get("require_all_suites"):
+        out.append(
+            _check(
+                "unit_pass_rate",
+                "unit_tests",
+                "missing",
+                "Unit suites not executed for this benchmark run",
+                "Automated unit evidence required for release-quality / news-ready gate",
+                "Re-run benchmarks with include_unit_tests=true or attach CI suite results.",
+                observed={"missing_required": missing_required, "failed_suites": failed_suites},
+            )
+        )
+    return out
+
+
 def aggregate_report(
     checks: List[CheckResult],
     standards: Dict[str, Any],
@@ -733,6 +865,7 @@ def aggregate_report(
             "checks": len(items),
             "failed": sum(1 for c in items if c.status in ("fail", "poor")),
             "needs_improvement": sum(1 for c in items if c.status == "needs_improvement"),
+            "missing": sum(1 for c in items if c.status == "missing"),
         }
         if w > 0:
             weighted += score * w
@@ -740,10 +873,12 @@ def aggregate_report(
 
     overall = weighted / weight_sum if weight_sum else category_score(checks)
     ambition = (standards.get("ambition") or "good").lower()
+    gate_cats = ("seo", "news_readiness", "http", "unit_tests")
     if ambition == "good":
         ready = overall >= 85 and all(
             categories.get(c, {}).get("failed", 0) == 0
-            for c in ("seo", "news_readiness", "http")
+            and categories.get(c, {}).get("missing", 0) == 0
+            for c in gate_cats
             if c in categories
         )
     else:
@@ -770,9 +905,136 @@ def aggregate_report(
     }
 
 
+def run_unit_suites_from_standards(
+    standards: Optional[Dict[str, Any]] = None,
+    *,
+    timeout_sec: Optional[int] = None,
+    module_ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Execute standards-listed unit suites via pytest and return scorer input."""
+    standards = standards or load_standards()
+    cfg = standards.get("unit_tests") or {}
+    suites = list(cfg.get("suites") or [])
+    if module_ids:
+        want = {str(x) for x in module_ids}
+        suites = [s for s in suites if str(s.get("id")) in want]
+    timeout = int(timeout_sec if timeout_sec is not None else cfg.get("timeout_sec") or 180)
+    suite_rows = []
+    paths = []
+    for suite in suites:
+        rel = str(suite.get("path") or "").replace("/", os.sep)
+        abs_path = os.path.join(BASE_DIR, rel)
+        if not os.path.isfile(abs_path):
+            suite_rows.append({
+                "id": suite.get("id"),
+                "name": suite.get("name"),
+                "path": suite.get("path"),
+                "missing": True,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+            })
+            continue
+        paths.append(abs_path)
+        suite_rows.append({
+            "id": suite.get("id"),
+            "name": suite.get("name"),
+            "path": suite.get("path"),
+            "missing": False,
+            "passed": 0,
+            "failed": 0,
+            "skipped": 0,
+            "_abs": abs_path,
+        })
+
+    if not paths:
+        return {
+            "passed": 0,
+            "failed": sum(1 for s in suite_rows if s.get("missing")),
+            "skipped": 0,
+            "suites": suite_rows,
+            "output": "No unit-test files found for standards suites.",
+            "returncode": 1,
+        }
+
+    cmd = [sys.executable, "-m", "pytest", *paths, "-q", "--tb=line"]
+    try:
+        completed = subprocess.run(
+            cmd,
+            cwd=BASE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        out = ((completed.stdout or "") + (completed.stderr or ""))[-12000:]
+        # Parse overall counts from summary line
+        passed = failed = skipped = 0
+        for line in reversed(out.splitlines()):
+            pm = re.search(r"(\d+)\s+passed", line)
+            fm = re.search(r"(\d+)\s+failed", line)
+            sm = re.search(r"(\d+)\s+skipped", line)
+            if pm or fm or sm:
+                passed = int(pm.group(1)) if pm else 0
+                failed = int(fm.group(1)) if fm else 0
+                skipped = int(sm.group(1)) if sm else 0
+                break
+        # Attribute pass/fail per file from pytest short summary when possible
+        for row in suite_rows:
+            abs_path = row.pop("_abs", None)
+            if not abs_path:
+                continue
+            # Default: if overall failed==0, mark suite passed with at least 1
+            if failed == 0 and completed.returncode == 0:
+                row["passed"] = max(1, passed // max(1, len(paths)))
+                row["failed"] = 0
+            else:
+                # Conservative: any global failure marks executed suites as failed until split
+                row["passed"] = 0
+                row["failed"] = 1 if completed.returncode != 0 else 0
+        return {
+            "passed": passed,
+            "failed": failed,
+            "skipped": skipped,
+            "suites": suite_rows,
+            "output": out,
+            "returncode": completed.returncode,
+            "paths": [os.path.relpath(p, BASE_DIR).replace("\\", "/") for p in paths],
+        }
+    except subprocess.TimeoutExpired:
+        for row in suite_rows:
+            row.pop("_abs", None)
+            if not row.get("missing"):
+                row["failed"] = 1
+        return {
+            "passed": 0,
+            "failed": len(paths),
+            "skipped": 0,
+            "suites": suite_rows,
+            "output": f"Timeout after {timeout}s",
+            "returncode": 124,
+        }
+    except Exception as exc:
+        for row in suite_rows:
+            row.pop("_abs", None)
+            if not row.get("missing"):
+                row["failed"] = 1
+        return {
+            "passed": 0,
+            "failed": len(paths),
+            "skipped": 0,
+            "suites": suite_rows,
+            "output": str(exc),
+            "returncode": 1,
+        }
+
+
 def score_page(
     probe: PageProbe,
     standards: Optional[Dict[str, Any]] = None,
+    *,
+    unit_test_results: Optional[Dict[str, Any]] = None,
+    include_unit_tests: bool = False,
 ) -> Dict[str, Any]:
     standards = standards or load_standards()
     parsed = parse_html(probe.html)
@@ -786,6 +1048,8 @@ def score_page(
     checks.extend(score_news_readiness(parsed, probe.url, standards))
     checks.extend(score_accessibility(parsed, standards))
     checks.extend(score_core_web_vitals(lab, standards))
+    if include_unit_tests or unit_test_results is not None:
+        checks.extend(score_unit_tests(unit_test_results, standards))
 
     if probe.error:
         checks.insert(
@@ -814,6 +1078,7 @@ def score_page(
                 "og_type": parsed.get("og_type"),
                 "json_ld_types": _json_ld_types(parsed.get("json_ld") or []),
             },
+            "unit_tests_included": bool(include_unit_tests or unit_test_results is not None),
         },
     )
 
@@ -879,6 +1144,8 @@ def score_html(
     ttfb_ms: float = 200.0,
     transfer_bytes: Optional[int] = None,
     headers: Optional[Dict[str, str]] = None,
+    unit_test_results: Optional[Dict[str, Any]] = None,
+    include_unit_tests: bool = False,
 ) -> Dict[str, Any]:
     probe = PageProbe(
         url=url,
@@ -889,7 +1156,95 @@ def score_html(
         html=html,
         lab_metrics=lab_metrics or {},
     )
-    return score_page(probe, standards=standards)
+    return score_page(
+        probe,
+        standards=standards,
+        unit_test_results=unit_test_results,
+        include_unit_tests=include_unit_tests,
+    )
+
+
+def merge_unit_tests_into_site_report(
+    report: Dict[str, Any],
+    unit_results: Optional[Dict[str, Any]],
+    standards: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Attach unit-test category once at site level and recompute overall score."""
+    unit_checks = score_unit_tests(unit_results, standards)
+    unit_score = category_score(unit_checks)
+    weights = standards.get("weights") or {}
+    pages = list(report.get("pages") or [])
+
+    # Average page category scores (excluding unit_tests), then blend with unit weight.
+    cat_acc: Dict[str, List[float]] = {}
+    for page in pages:
+        for cat, info in (page.get("categories") or {}).items():
+            if cat == "unit_tests":
+                continue
+            cat_acc.setdefault(cat, []).append(float(info.get("score") or 0))
+    categories = {
+        cat: {
+            "score": round(sum(vals) / len(vals), 1),
+            "weight": float(weights.get(cat, 0.0)),
+            "checks": 0,
+            "failed": sum((p.get("categories") or {}).get(cat, {}).get("failed", 0) for p in pages),
+            "needs_improvement": sum(
+                (p.get("categories") or {}).get(cat, {}).get("needs_improvement", 0) for p in pages
+            ),
+            "missing": sum((p.get("categories") or {}).get(cat, {}).get("missing", 0) for p in pages),
+        }
+        for cat, vals in cat_acc.items()
+    }
+    categories["unit_tests"] = {
+        "score": round(unit_score, 1),
+        "weight": float(weights.get("unit_tests", 0.0)),
+        "checks": len(unit_checks),
+        "failed": sum(1 for c in unit_checks if c.status in ("fail", "poor")),
+        "needs_improvement": sum(1 for c in unit_checks if c.status == "needs_improvement"),
+        "missing": sum(1 for c in unit_checks if c.status == "missing"),
+    }
+
+    weighted = 0.0
+    weight_sum = 0.0
+    for cat, info in categories.items():
+        w = float(info.get("weight") or 0.0)
+        if w > 0:
+            weighted += float(info["score"]) * w
+            weight_sum += w
+    overall = weighted / weight_sum if weight_sum else float(report.get("overall_score") or 0)
+
+    ambition = (standards.get("ambition") or "good").lower()
+    gate_cats = ("seo", "news_readiness", "http", "unit_tests")
+    if ambition == "good":
+        ready = overall >= 85 and all(
+            categories.get(c, {}).get("failed", 0) == 0
+            and categories.get(c, {}).get("missing", 0) == 0
+            for c in gate_cats
+            if c in categories
+        )
+    else:
+        ready = overall >= 70
+
+    improvements = list(report.get("improvements") or [])
+    for check in sorted(unit_checks, key=lambda c: c.score):
+        if check.status in ("fail", "poor", "needs_improvement", "missing") and check.how_to_improve:
+            row = check.as_dict()
+            row["url"] = "unit_tests"
+            improvements.append(row)
+    improvements = sorted(improvements, key=lambda x: x.get("score", 100))[:15]
+
+    out = dict(report)
+    out["overall_score"] = round(overall, 1)
+    out["news_ready"] = bool(ready)
+    out["categories"] = categories
+    out["unit_tests"] = {
+        "score": round(unit_score, 1),
+        "results": unit_results,
+        "checks": [c.as_dict() for c in unit_checks],
+    }
+    out["improvements"] = improvements
+    out["standards_version"] = standards.get("version")
+    return out
 
 
 def benchmark_urls(
@@ -898,6 +1253,9 @@ def benchmark_urls(
     standards: Optional[Dict[str, Any]] = None,
     lab_by_url: Optional[Dict[str, Dict[str, float]]] = None,
     timeout: float = 12.0,
+    include_unit_tests: bool = False,
+    unit_test_results: Optional[Dict[str, Any]] = None,
+    run_unit_tests: bool = False,
 ) -> Dict[str, Any]:
     standards = standards or load_standards()
     pages = []
@@ -908,7 +1266,7 @@ def benchmark_urls(
         pages.append(score_page(probe, standards=standards))
 
     overall = round(sum(p["overall_score"] for p in pages) / len(pages), 1) if pages else 0.0
-    return {
+    report = {
         "success": True,
         "standards_version": standards.get("version"),
         "ambition": standards.get("ambition"),
@@ -919,6 +1277,17 @@ def benchmark_urls(
         "pages": pages,
         "improvements": _site_improvements(pages),
     }
+
+    if include_unit_tests or run_unit_tests or unit_test_results is not None:
+        results = unit_test_results
+        if results is None and run_unit_tests:
+            results = run_unit_suites_from_standards(standards)
+        report = merge_unit_tests_into_site_report(report, results, standards)
+        report["news_ready_pages"] = sum(1 for p in pages if p.get("news_ready"))
+        if report.get("news_ready") and report.get("unit_tests", {}).get("score", 0) >= 85:
+            # Site-level gate: pages may individually lag metadata while unit evidence is green.
+            pass
+    return report
 
 
 def default_urls(base: str, standards: Optional[Dict[str, Any]] = None) -> List[str]:

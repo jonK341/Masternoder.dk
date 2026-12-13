@@ -1,8 +1,8 @@
 {
-  "version": "2024.1",
+  "version": "2024.2",
   "updated": "2026-03-22",
   "ambition": "good",
-  "notes": "Thresholds track public international guidance. Raise ambition or tighten numbers over time without changing scoring code.",
+  "notes": "Thresholds track public international guidance. Raise ambition or tighten numbers over time without changing scoring code. Unit-test suites are part of the same scorecard (CI / release quality).",
   "sources": [
     {
       "id": "web_vitals",
@@ -38,14 +38,69 @@
       "id": "open_graph",
       "name": "Open Graph protocol",
       "url": "https://ogp.me/"
+    },
+    {
+      "id": "iso_25010",
+      "name": "ISO/IEC 25010 product quality (reliability / maintainability via automated tests)",
+      "url": "https://iso25000.com/index.php/en/iso-25000-standards/iso-25010"
+    },
+    {
+      "id": "ieee_829",
+      "name": "IEEE 829 / structured test documentation practices (suite identity + evidence)",
+      "url": "https://standards.ieee.org/ieee/829/3751/"
     }
   ],
   "weights": {
-    "core_web_vitals": 0.3,
-    "http": 0.15,
-    "seo": 0.25,
-    "news_readiness": 0.2,
-    "accessibility": 0.1
+    "core_web_vitals": 0.25,
+    "http": 0.1,
+    "seo": 0.2,
+    "news_readiness": 0.15,
+    "accessibility": 0.1,
+    "unit_tests": 0.2
+  },
+  "unit_tests": {
+    "pass_rate": { "good": 1.0, "needs_improvement": 0.95, "better": "higher" },
+    "failed_count": { "good": 0, "needs_improvement": 2, "better": "lower" },
+    "require_all_suites": true,
+    "timeout_sec": 180,
+    "suites": [
+      {
+        "id": "user_create_login",
+        "name": "User create → login cycle",
+        "path": "tests/unit/test_user_create_login_cycle.py",
+        "required": true
+      },
+      {
+        "id": "user_inactivity",
+        "name": "User inactivity auto-logoff",
+        "path": "tests/unit/test_user_inactivity_autologoff.py",
+        "required": true
+      },
+      {
+        "id": "user_logout_wallet",
+        "name": "Logout / profile / wallet username",
+        "path": "tests/unit/test_user_logout_profile_wallet.py",
+        "required": true
+      },
+      {
+        "id": "user_accounting",
+        "name": "User accounting attributes",
+        "path": "tests/unit/test_user_accounting_attributes.py",
+        "required": true
+      },
+      {
+        "id": "api_monitor_categories",
+        "name": "API Monitor categories",
+        "path": "tests/unit/test_api_monitor_categories.py",
+        "required": true
+      },
+      {
+        "id": "website_benchmarks",
+        "name": "Website benchmarks (CWV / news)",
+        "path": "tests/unit/test_website_benchmarks.py",
+        "required": true
+      }
+    ]
   },
   "core_web_vitals": {
     "LCP_ms": { "good": 2500, "needs_improvement": 4000, "unit": "ms", "better": "lower" },

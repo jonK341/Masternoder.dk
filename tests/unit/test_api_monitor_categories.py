@@ -64,6 +64,8 @@ def test_monitor_benchmarks_describe(monitor_client):
     assert data.get("run") is False
     assert data.get("standards_version")
     assert data.get("sources")
+    assert data.get("unit_tests")
+    assert data["weights"].get("unit_tests", 0) > 0
 
 
 def test_monitor_benchmarks_html_fixture(monitor_client):
