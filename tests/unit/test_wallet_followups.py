@@ -198,3 +198,22 @@ def test_wallet_core_formats_like_the_server():
     assert json.loads(out.stdout) == [
         fmt_mn2(1234.56789012), fmt_mn2(1234.56789012, 8), fmt_coins(1500.4), fmt_mn2(-12.5), fmt_mn2(0),
     ]
+
+def test_batch_route_refuses_money_like_types(pdb, monkeypatch):
+    """/api/points/batch uses the same blocker as /api/points/add (credits, crypto_points, *_balance ...)."""
+    from backend.routes import unified_points as up
+
+    monkeypatch.setattr(up, "unified_points_db", pdb)
+    app = Flask(__name__)
+    app.secret_key = "t"
+    view = up.add_points_batch.__wrapped__ if hasattr(up.add_points_batch, "__wrapped__") else up.add_points_batch
+    app.add_url_rule("/api/points/batch", "b", view, methods=["POST"])
+    c = app.test_client()
+    monkeypatch.setattr(auth, "ops_authorized", lambda req: False)
+    monkeypatch.setattr(auth, "session_uid", lambda: "alice")
+    for pt in ("credits", "crypto_points", "bonus_token", "wallet_points"):
+        r = c.post("/api/points/batch", json={"points_batch": [{"point_type": "quest_points", "amount": 1}, {"point_type": pt, "amount": 5}]})
+        assert r.status_code == 400 and r.get_json()["error"] == "point_type_not_allowed"
+    assert _bal(pdb, "alice", "quest_points") == 0
+    ok = c.post("/api/points/batch", json={"points_batch": [{"point_type": "quest_points", "amount": 2}]})
+    assert ok.status_code == 200 and _bal(pdb, "alice", "quest_points") == 2

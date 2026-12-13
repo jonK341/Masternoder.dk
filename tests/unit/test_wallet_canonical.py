@@ -131,3 +131,24 @@ def test_deposit_reference_dedupes(pdb):
     assert pdb.add_points("g", "mn2_balance", 1, "mn2_deposit", meta)["success"]
     assert pdb.add_points("g", "mn2_balance", 1, "mn2_deposit", meta).get("duplicate")
     assert pdb.get_money_balance("g") == 1
+
+def test_wallet_route_ignores_phantom_session_uuid(monkeypatch):
+    """Legacy routes put a random uuid in any visitor's session. That id must not hide the real account's balance."""
+    from backend.routes import wallet_canonical_routes as wr
+
+    app = Flask(__name__)
+    app.secret_key = "t"
+    app.add_url_rule("/api/wallet/balance", "wb", wr.wallet_balance, methods=["GET"])
+    monkeypatch.setattr(wr, "wallet_payload", lambda uid, enrich: {"success": True, "user_id": uid, "mn2_balance": 1.0})
+    real = {"realuser", "otheruser"}
+    monkeypatch.setattr(wr, "_is_phantom_session_user", lambda uid: uid not in real)
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["user_id"] = "3f1c-phantom-uuid"
+    got = c.get("/api/wallet/balance?user_id=realuser&lite=1").get_json()
+    assert got["user_id"] == "realuser" and got["user_mismatch"] is False
+    # a real signed-in account still wins over a different requested id
+    with c.session_transaction() as s:
+        s["user_id"] = "otheruser"
+    got = c.get("/api/wallet/balance?user_id=realuser&lite=1").get_json()
+    assert got["user_id"] == "otheruser" and got["user_mismatch"] is True

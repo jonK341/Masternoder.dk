@@ -29,6 +29,12 @@ def resolve_wallet_user() -> tuple:
         return requested, info
     if session_user:
         if requested and requested != session_user:
+            if _is_phantom_session_user(session_user) and not _is_phantom_session_user(requested):
+                # Several legacy routes (unified_points, stats, shop_v3 ...) put a random uuid in the session of
+                # any visitor that hits them. That id has no account and no points, so letting it win would show
+                # the real user a 0 balance. Keep reading the account the page asked for, as main did.
+                info["phantom_session"] = True
+                return requested, info
             info["mismatch"] = True
         return session_user, info
     if requested:
@@ -39,6 +45,23 @@ def resolve_wallet_user() -> tuple:
         return resolve_user_id(from_body=False, from_query=False, use_identification=False), info
     except Exception:
         return "", info
+
+
+def _is_phantom_session_user(user_id: str) -> bool:
+    """True for a session id with no account row/profile AND no points file (a legacy auto-generated uuid)."""
+    try:
+        from backend.services.user_id_policy import user_exists
+
+        if user_exists(user_id) is not False:
+            return False
+    except Exception:
+        return False
+    try:
+        from backend.services.unified_points_database import unified_points_db
+
+        return not unified_points_db._load_file_store(user_id)
+    except Exception:
+        return False
 
 
 def no_store(resp):

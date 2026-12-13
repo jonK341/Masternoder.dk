@@ -84,7 +84,14 @@ def add_points_batch():
         user_id, err = authorize_points_request(request, data)
         if err:
             return jsonify(err[0]), err[1]
-        result = unified_points_db.add_points_batch(user_id, data.get('points_batch', []), source='api_batch')
+        from backend.services.points_api_auth import points_add_type_blocked
+        batch = data.get('points_batch', [])
+        for item in batch if isinstance(batch, list) else []:
+            pt = str((item or {}).get('point_type') or (item or {}).get('type') or '') if isinstance(item, dict) else ''
+            if points_add_type_blocked(pt):
+                # same rule as /api/points/add: credits, crypto_points, *_balance ... are never minted publicly
+                return jsonify({'success': False, 'error': 'point_type_not_allowed', 'point_type': pt}), 400
+        result = unified_points_db.add_points_batch(user_id, batch, source='api_batch')
         return jsonify(result), 200 if result.get('success') else 400
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
