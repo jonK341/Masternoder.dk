@@ -13,10 +13,12 @@ Rules (see backend/services/user_identity_store.py):
 import os
 import json
 import hashlib
+import logging
 import time
 from typing import Dict, Optional
 from datetime import datetime
 
+from backend.services.mn2_onchain_wallet import provision_signup_deposit_address
 from backend.services.user_identity_store import (
     atomic_write_json,
     creation_lock,
@@ -27,6 +29,8 @@ from backend.services.user_identity_store import (
     safe_filename_id,
     validate_new_user_id,
 )
+
+_log = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -86,17 +90,30 @@ class UserIdentification:
                         'reason': 'ip_rate_limited', 'identifiers': identifiers}
             self._save_identifier_mapping(new_user_id, identifiers)
 
-        try:
-            from backend.services.mn2_onchain_wallet import ensure_user_address
-            ensure_user_address(new_user_id)
-        except Exception:
-            pass
+        mn2_wallet = provision_signup_deposit_address(new_user_id, attempts=3)
+        if not mn2_wallet.get("assigned"):
+            _log.warning(
+                "identify_or_create without deposit address user=%s code=%s err=%s",
+                new_user_id,
+                mn2_wallet.get("code"),
+                mn2_wallet.get("error"),
+            )
 
         return {
             'success': True,
             'user_id': new_user_id,
             'new_user': True,
-            'identifiers': identifiers
+            'identifiers': identifiers,
+            'mn2_wallet': mn2_wallet,
+            'mn2_deposit_address': mn2_wallet.get('deposit_address'),
+            'mn2_wallet_warning': (
+                None
+                if mn2_wallet.get("assigned")
+                else (
+                    mn2_wallet.get("error")
+                    or "Deposit address was not assigned; open the MN2 wallet to retry."
+                )
+            ),
         }
 
     # ------------------------------------------------------------ identifiers
