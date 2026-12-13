@@ -205,6 +205,14 @@ if (typeof window !== 'undefined') {
         if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('console.error'), { source: 'user-identification.js', context: 'console.error' }); }
         console.error('User identification initialization failed:', err);
     });
+    // Logout clears MnUserId storage — also drop in-memory cache so re-identify
+    // does not revive a stale user_id after signed_out.
+    try {
+        window.addEventListener('mn:logout', function () {
+            userIdentification.userId = null;
+            userIdentification.identificationPromise = null;
+        });
+    } catch (eLogout) { /* ignore */ }
 }
 
 // Export for use in other scripts

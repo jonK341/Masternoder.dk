@@ -147,94 +147,90 @@
     async function createAccount() {
         var uid = (document.getElementById('shop-pm-user-id').value || '').trim();
         var displayName = (document.getElementById('shop-pm-display-name').value || '').trim();
-        if (!uid || isGuest(uid)) {
-            setStatus('Choose an account id that is not default_user.');
+        if (!window.MnUserAuth) {
+            setStatus('Auth module still loading — try again in a moment.');
             return;
         }
         setStatus('Creating account…');
-        var out = await readJson('/api/user/create', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                user_id: uid,
-                referral_source: 'shop',
-                landing_page: '/shop',
-                preferences: displayName ? { display_name: displayName } : {}
-            })
+        var result = await window.MnUserAuth.create(uid, {
+            displayName: displayName,
+            referralSource: 'shop',
+            landingPage: '/shop'
         });
-        if (!out.data || !out.data.success) {
-            setStatus((out.data && out.data.error) || 'Create failed');
+        if (!result.ok) {
+            setStatus(result.message || 'Could not create the account.');
             return;
         }
-        rememberAccount(uid);
-        await bindSession(uid);
-        setStatus('Account created. Reloading the shop on this profile…');
+        var input = document.getElementById('shop-pm-user-id');
+        if (input) input.value = result.user_id || uid;
+        if (displayName === '' && result.display_name) {
+            var nameInput = document.getElementById('shop-pm-display-name');
+            if (nameInput) nameInput.value = result.display_name;
+        }
+        setAccountLabel(result.display_name || uid, result.user_id || uid);
+        setStatus((result.message || 'Account ready.') + ' Reloading the shop…');
         reloadShop();
     }
 
     async function loginAccount() {
         var uid = (document.getElementById('shop-pm-user-id').value || '').trim();
-        if (!uid) {
-            setStatus('Enter an account id first.');
+        if (!window.MnUserAuth) {
+            setStatus('Auth module still loading — try again in a moment.');
             return;
         }
-        setStatus('Logging in…');
-        var body = { user_id: uid, auto_create: false };
-        var out = await readJson('/api/user/login', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        });
-        if (out.data && out.data.requires_password) {
-            var pwd = window.prompt('This account requires a password to log in:');
-            if (!pwd) {
-                setStatus('Password required to log in.');
-                return;
-            }
-            body.password = pwd;
-            out = await readJson('/api/user/login', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-        }
-        if (!out.data || !out.data.success) {
-            setStatus((out.data && out.data.error) || 'Login failed');
+        setStatus('Signing in…');
+        var result = await window.MnUserAuth.login(uid, {});
+        if (!result.ok) {
+            setStatus(result.message || 'Could not sign in.');
             return;
         }
-        rememberAccount(uid);
-        await bindSession(uid, body.password);
-        setStatus('Logged in. Reloading the shop…');
+        var input = document.getElementById('shop-pm-user-id');
+        if (input) input.value = result.user_id || uid;
+        var nameInput = document.getElementById('shop-pm-display-name');
+        if (nameInput && result.display_name) nameInput.value = result.display_name;
+        setAccountLabel(result.display_name || uid, result.user_id || uid);
+        setStatus((result.message || 'Signed in.') + ' Reloading…');
         reloadShop();
     }
 
     async function useAccount() {
         var uid = (document.getElementById('shop-pm-user-id').value || '').trim() || 'default_user';
         setStatus('Connecting this id to the shop…');
-        var out = await bindSession(uid);
-        rememberAccount(uid);
-        setStatus(out.ok && out.data && out.data.success ? 'Session saved. Reloading…' : ((out.data && out.data.error) || 'Saved on this device. Reloading…'));
+        if (window.MnUserAuth) {
+            var out = await window.MnUserAuth.bindSession(uid);
+            window.MnUserAuth.remember(uid);
+            setStatus(out.ok ? 'Session saved. Reloading…' : ((out.data && out.data.error) || 'Saved on this device. Reloading…'));
+        } else {
+            var legacy = await bindSession(uid);
+            rememberAccount(uid);
+            setStatus(legacy.ok && legacy.data && legacy.data.success ? 'Session saved. Reloading…' : ((legacy.data && legacy.data.error) || 'Saved on this device. Reloading…'));
+        }
         reloadShop();
     }
 
     async function logoutAccount() {
-        try {
-            await readJson('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
-        } catch (err) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'shop-profile-manager.js', context: 'catch' }); } /* ignore */ }
-        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
-            window.MnUserId.clear();
+        if (window.MnUserAuth) {
+            var result = await window.MnUserAuth.logout();
+            setStatus(result.message || 'Signed out.');
         } else {
-            localStorage.removeItem('game_user_id');
-            localStorage.removeItem('user_id');
-            localStorage.removeItem('mn_user_id');
-            localStorage.removeItem('user_token');
+            try {
+                await readJson('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
+            } catch (err) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'shop-profile-manager.js', context: 'catch' }); } /* ignore */ }
+            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                window.MnUserId.clear();
+            } else {
+                localStorage.removeItem('game_user_id');
+                localStorage.removeItem('user_id');
+                localStorage.removeItem('mn_user_id');
+                localStorage.removeItem('user_token');
+            }
+            setStatus('Logged out. Browsing as guest — Use this id to sign in again.');
         }
-        setStatus('Logged out. Browsing as guest — Use this id to sign in again.');
         var input = document.getElementById('shop-pm-user-id');
         if (input) input.value = '';
+        var nameInput = document.getElementById('shop-pm-display-name');
+        if (nameInput) nameInput.value = '';
+        setAccountLabel('', 'default_user');
         reloadShop();
     }
 
@@ -252,11 +248,34 @@
         }
         var displayName = (document.getElementById('shop-pm-display-name').value || '').trim();
         var bio = (document.getElementById('shop-pm-bio').value || '').trim();
+        setStatus('Saving profile…');
+        if (window.MnUserAuth && displayName) {
+            var named = await window.MnUserAuth.setDisplayName(uid, displayName);
+            if (!named.ok) {
+                setStatus(named.message || 'Could not save display name.');
+                return;
+            }
+            if (bio) {
+                await readJson('/api/user/profile/update', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id: uid,
+                        update_data: { preferences: Object.assign({}, prefsCache, { bio: bio, display_name: displayName }) }
+                    })
+                });
+            }
+            prefsCache = Object.assign({}, prefsCache, { display_name: displayName, bio: bio });
+            setAccountLabel(named.display_name || displayName, uid);
+            setStatus(named.message || 'Saved.');
+            await loadLedger(uid, { display_name: named.display_name || displayName, username: uid, bio: bio });
+            return;
+        }
         var preferences = Object.assign({}, prefsCache, {
             display_name: displayName,
             bio: bio
         });
-        setStatus('Saving profile…');
         var out = await readJson('/api/user/profile/update', {
             method: 'POST',
             credentials: 'same-origin',

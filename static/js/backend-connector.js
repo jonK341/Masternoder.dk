@@ -16,6 +16,16 @@ class BackendConnector {
         
         // Initialize user identification
         this.initializeUser();
+
+        // Drop cached identity on logout so we do not revive a stale user_id.
+        try {
+            if (typeof window !== 'undefined' && window.addEventListener) {
+                window.addEventListener('mn:logout', () => {
+                    this.userId = null;
+                    this.identificationPromise = null;
+                });
+            }
+        } catch (eLogout) { /* ignore */ }
     }
 
     /**

@@ -652,6 +652,12 @@ UNIT_TEST_MODULES = [
     {'nr': 7, 'name': 'Shop', 'module': 'tests.unit.test_07_shop', 'description': 'shop_db_service'},
     {'nr': 8, 'name': 'Migrations', 'module': 'tests.unit.test_08_migrations', 'description': 'migration idempotency'},
     {'nr': 9, 'name': 'Solutions', 'module': 'tests.unit.test_09_solutions', 'description': 'response shapes, contracts'},
+    {'nr': 10, 'name': 'User create/login', 'module': 'tests.unit.test_user_create_login_cycle', 'description': 'create → logout → login without reminted usernames'},
+    {'nr': 11, 'name': 'User inactivity', 'module': 'tests.unit.test_user_inactivity_autologoff', 'description': '1h idle auto-logoff'},
+    {'nr': 12, 'name': 'User logout/wallet', 'module': 'tests.unit.test_user_logout_profile_wallet', 'description': 'logout, profile edits, wallet display names'},
+    {'nr': 13, 'name': 'User accounting', 'module': 'tests.unit.test_user_accounting_attributes', 'description': 'soft-delete, privacy, sessions, export, summary'},
+    {'nr': 14, 'name': 'API Monitor categories', 'module': 'tests.unit.test_api_monitor_categories', 'description': 'monitor category annotation + create-user helpers'},
+    {'nr': 15, 'name': 'Website benchmarks', 'module': 'tests.unit.test_website_benchmarks', 'description': 'CWV / SEO / news-readiness international standards'},
 ]
 
 
