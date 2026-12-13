@@ -309,7 +309,14 @@ def _token_store_path() -> str:
 
 
 def oauth_token_storage_enabled() -> bool:
-    return (os.getenv("SOCIAL_AUTH_STORE_TOKENS") or "").strip().lower() in {"1", "true", "yes", "on"}
+    """Store OAuth tokens by default so social login/logout can revoke them.
+
+    Set SOCIAL_AUTH_STORE_TOKENS=0/false/off to disable.
+    """
+    raw = (os.getenv("SOCIAL_AUTH_STORE_TOKENS") or "1").strip().lower()
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    return True
 
 
 def _sanitize_token_payload(token: Dict) -> Dict:
@@ -386,7 +393,11 @@ def logout_linked_providers(user_id: str) -> Dict:
         "note": (
             "Stored OAuth tokens revoked where possible."
             if any_revoked
-            else "Local logout only — enable SOCIAL_AUTH_STORE_TOKENS for provider token revocation."
+            else (
+                "No stored provider tokens to revoke for this session."
+                if oauth_token_storage_enabled()
+                else "Local logout only — SOCIAL_AUTH_STORE_TOKENS is disabled."
+            )
         ),
     }
 
@@ -533,7 +544,6 @@ def _ensure_user_from_social(
         except Exception:
             pass
 
-    update_data = {"username": norm.get("name")}
     profile = user_onboarding.get_user_profile(user_id) or {}
     prefs = profile.get("preferences")
     try:
@@ -545,10 +555,31 @@ def _ensure_user_from_social(
         "provider_user_id": provider_user_id,
         "email": norm.get("email"),
         "avatar": norm.get("avatar"),
+        "name": norm.get("name"),
         "linked_at": int(time.time()),
     }
     prefs_obj = _append_linked_provider(prefs_obj, provider)
-    update_data["preferences"] = prefs_obj
+    # Prefer MN2 wallet address as account name until the user customizes it.
+    wallet_name = None
+    try:
+        from backend.services.account_identity_service import (
+            apply_wallet_as_display_name,
+            is_username_customized,
+        )
+        if not is_username_customized(user_id):
+            wallet_result = apply_wallet_as_display_name(user_id)
+            wallet_name = (wallet_result or {}).get("wallet_address") or (wallet_result or {}).get("display_name")
+    except Exception:
+        wallet_name = None
+    display_username = wallet_name or prefs_obj.get("display_name") or profile.get("username") or norm.get("name") or user_id
+    if wallet_name:
+        prefs_obj["wallet_display_name"] = wallet_name
+        prefs_obj["display_name"] = wallet_name
+    elif not prefs_obj.get("username_customized") and not prefs_obj.get("display_name"):
+        prefs_obj["display_name"] = display_username
+    update_data = {"preferences": prefs_obj}
+    if not prefs_obj.get("username_customized") and not prefs_obj.get("display_name_customized"):
+        update_data["username"] = display_username
     user_onboarding.update_user_profile(user_id, update_data)
 
     try:
@@ -556,14 +587,19 @@ def _ensure_user_from_social(
 
         ensure_user_account(
             user_id,
-            username=norm.get("name") or user_id,
+            username=display_username,
             email=norm.get("email"),
             auth_provider=provider,
         )
     except Exception:
         pass
 
-    return {"success": True, "user_id": user_id}
+    return {
+        "success": True,
+        "user_id": user_id,
+        "display_name": display_username,
+        "oauth_token_stored": oauth_token_storage_enabled() and bool(token),
+    }
 
 
 def handle_callback(provider: str, code: str, state: str) -> Dict:

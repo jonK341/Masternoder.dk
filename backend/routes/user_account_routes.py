@@ -440,13 +440,82 @@ def user_account_export():
     return jsonify(export), 200
 
 
+def _ops_authorized() -> bool:
+    secret = (
+        (os.environ.get("ACCOUNT_OPS_SECRET") or "").strip()
+        or (os.environ.get("MN2_OPS_SECRET") or "").strip()
+        or (os.environ.get("ADMIN_OPS_SECRET") or "").strip()
+    )
+    if not secret:
+        return False
+    token = (
+        request.headers.get("X-Ops-Token")
+        or request.headers.get("X-Ops-Secret")
+        or request.args.get("ops_secret")
+        or ""
+    ).strip()
+    return bool(token) and token == secret
+
+
 @user_account_bp.route("/api/user/hard-delete/candidates", methods=["GET"])
 def user_hard_delete_candidates():
-    """List soft-deleted accounts past retention (mark-only; no ledger wipe)."""
+    """List soft-deleted accounts past retention (ops)."""
+    if not _ops_authorized():
+        return jsonify({"success": False, "error": "ops authorization required"}), 403
     try:
         from backend.services.account_hard_delete_service import list_expired_soft_deletes
         limit = min(int(request.args.get("limit", 100)), 500)
         return jsonify(list_expired_soft_deletes(limit=limit)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@user_account_bp.route("/api/user/hard-delete/mark", methods=["POST"])
+def user_hard_delete_mark():
+    """Mark expired soft-deletes as hard-delete eligible (ops)."""
+    if not _ops_authorized():
+        return jsonify({"success": False, "error": "ops authorization required"}), 403
+    try:
+        from backend.services.account_hard_delete_service import mark_hard_delete_candidates
+        data = request.get_json(silent=True) or {}
+        user_ids = data.get("user_ids") if isinstance(data.get("user_ids"), list) else None
+        limit = min(int(data.get("limit") or request.args.get("limit") or 50), 200)
+        return jsonify(mark_hard_delete_candidates(user_ids=user_ids, limit=limit)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@user_account_bp.route("/api/user/hard-delete/execute", methods=["POST"])
+def user_hard_delete_execute():
+    """Execute hard-delete purge for eligible soft-deletes (ops). Ledgers retained."""
+    if not _ops_authorized():
+        return jsonify({"success": False, "error": "ops authorization required"}), 403
+    try:
+        from backend.services.account_hard_delete_service import execute_hard_delete
+        data = request.get_json(silent=True) or {}
+        user_ids = data.get("user_ids") if isinstance(data.get("user_ids"), list) else None
+        limit = min(int(data.get("limit") or 50), 200)
+        dry_run = bool(data.get("dry_run", False))
+        return jsonify(execute_hard_delete(user_ids=user_ids, limit=limit, dry_run=dry_run)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@user_account_bp.route("/api/user/display-name", methods=["POST"])
+def user_display_name_change():
+    """Set a custom username/display name (unlocks Name Claimed achievement)."""
+    user_id = _resolve()
+    denied = _require_owned(user_id)
+    if denied:
+        return denied
+    data = request.get_json() or {}
+    name = str(data.get("display_name") or data.get("username") or "").strip()
+    if len(name) < 2 or len(name) > 80:
+        return jsonify({"success": False, "error": "display_name must be 2–80 characters"}), 400
+    try:
+        from backend.services.account_identity_service import mark_username_customized
+        result = mark_username_customized(user_id, name)
+        return jsonify(result), 200 if result.get("success") else 400
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -474,6 +543,11 @@ def user_account_delete():
         update_settings(user_id, {"privacy": "private", "notifications_enabled": False, "email_notifications": False})
     except Exception:
         pass
+    try:
+        from backend.services.account_hard_delete_service import retention_days as _retention_days
+        days = _retention_days()
+    except Exception:
+        days = 90
     return jsonify({
         "success": bool(result.get("success")),
         "user_id": user_id,
@@ -483,9 +557,12 @@ def user_account_delete():
             "profile_hidden": True,
             "data_kept": True,
             "spend_disabled": True,
-            "retention_days": 90,
-            "hard_delete": "not_available",
-            "note": "Soft-delete hides the profile, disables spend, and keeps ledgers for ~90 days. Hard-delete is not offered yet.",
+            "retention_days": days,
+            "hard_delete": "ops_after_retention",
+            "note": (
+                f"Soft-delete hides the profile, disables spend, and keeps ledgers for ~{days} days. "
+                "Ops can hard-delete identity surfaces after retention via /api/user/hard-delete/*."
+            ),
         },
         "profile_result": result,
     }), 200 if result.get("success") else 400
@@ -537,7 +614,11 @@ def user_linked_providers():
             "linked_providers": linked,
             "providers": provider_status,
             "revocation_supported": token_store_supported,
-            "revocation_note": "Provider tokens can be revoked when SOCIAL_AUTH_STORE_TOKENS is enabled." if token_store_supported else "Provider disconnect is local-only until OAuth token storage is enabled.",
+            "revocation_note": (
+                "Provider tokens are stored and revoked on unlink/logout."
+                if token_store_supported
+                else "Provider disconnect is local-only (SOCIAL_AUTH_STORE_TOKENS disabled)."
+            ),
         }), 200
 
     data = request.get_json() or {}

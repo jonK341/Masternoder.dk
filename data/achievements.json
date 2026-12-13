@@ -20,6 +20,7 @@
     {"id": "social_friend", "name": "Friendly", "description": "Add your first friend", "icon": "🤝", "points": 30, "criteria": {"type": "friends_count", "min": 1}},
     {"id": "crew_join", "name": "Crew Mate", "description": "Join a crew", "icon": "🚀", "points": 50, "criteria": {"type": "in_crew", "min": 1}},
     {"id": "password_set", "name": "Account Guardian", "description": "Set account password protection", "icon": "🔐", "points": 25, "criteria": {"type": "password_set", "min": 1}},
+    {"id": "username_changed", "name": "Name Claimed", "description": "Choose a custom username for your account", "icon": "🏷️", "points": 25, "criteria": {"type": "username_changed", "min": 1}},
     {"id": "generation_points_100", "name": "Content Creator", "description": "Earn 100 generation points", "icon": "🎬", "points": 50, "criteria": {"type": "generation_points", "min": 100}},
     {"id": "collect_daily", "name": "Daily Collector", "description": "Collect Star Map buildup rewards", "icon": "📦", "points": 20, "criteria": {"type": "buildup_collects", "min": 1}},
     {"id": "trophy_first", "name": "Trophy Hunter", "description": "Collect your first trophy", "icon": "🏅", "points": 60, "criteria": {"type": "trophies_collected", "min": 1}},

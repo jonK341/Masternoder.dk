@@ -46,6 +46,14 @@ def _user_has_password(user_id: str) -> bool:
         return False
 
 
+def _user_changed_username(user_id: str) -> bool:
+    try:
+        from backend.services.account_identity_service import is_username_customized
+        return bool(is_username_customized(user_id))
+    except Exception:
+        return False
+
+
 def _user_buildup_collects(user_id: str) -> int:
     """Approximate: 1 if user has ever collected (last_collect_ts set)."""
     if not os.path.exists(BUILDUP_PATH):
@@ -112,6 +120,8 @@ def _evaluate_achievement(ach: Dict, context: Dict[str, Any]) -> bool:
         return (context.get("in_crew") or 0) >= min_val
     if ctype == "password_set":
         return bool(context.get("password_set"))
+    if ctype == "username_changed":
+        return bool(context.get("username_changed"))
     if ctype == "buildup_collects":
         return (context.get("buildup_collects") or 0) >= min_val
     if ctype == "shop_purchases":
@@ -162,6 +172,7 @@ def get_achievements_with_progress(user_id: str) -> List[Dict[str, Any]]:
         "friends_count": friends_count,
         "in_crew": in_crew,
         "password_set": _user_has_password(user_id),
+        "username_changed": _user_changed_username(user_id),
         "buildup_collects": _user_buildup_collects(user_id),
         "shop_purchases": _user_shop_purchases_count(user_id),
     }
