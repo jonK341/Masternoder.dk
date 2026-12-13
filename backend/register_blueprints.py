@@ -1128,6 +1128,16 @@ def _register_all_blueprints_impl(app):
     except Exception as e:
         print(f"  [ERROR] Error registering ops_stream: {e}")
     try:
+        from backend.routes.nft_routes import nft_bp
+        if "nft" not in app.blueprints:
+            app.register_blueprint(nft_bp)
+            registered_count += 1
+            print("  [OK] Registered nft blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import nft: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering nft: {e}")
+    try:
         from backend.routes.mn2_staking_routes import mn2_staking_bp
         if 'mn2_staking' not in app.blueprints:
             app.register_blueprint(mn2_staking_bp)
