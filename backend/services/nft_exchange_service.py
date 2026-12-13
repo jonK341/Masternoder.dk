@@ -7,17 +7,81 @@ registry, not a public-chain mint.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+try:  # POSIX only; on other platforms the lock degrades to per-process
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 import backend.services.unified_points_database as points_mod
 from backend.services.mn2_earn_auth import require_earn_user
 from backend.services.studio_floor_service import nft_link
 
-_LOCK = threading.RLock()
+logger = logging.getLogger(__name__)
+
+_LOCK_TIMEOUT_SEC = 20.0
+
+
+class _StateLock:
+    """Re-entrant lock around every read-modify-write of the NFT state file.
+
+    gunicorn runs several worker processes, so a thread lock alone lets two workers
+    load the same state, both append, and one write silently wins (duplicate serials,
+    double-sold listings). This adds an exclusive flock on `<state>.lock` so the
+    whole read-modify-write is serialised across processes as well as threads.
+    """
+
+    def __init__(self) -> None:
+        self._rlock = threading.RLock()
+        self._depth = 0
+        self._fh = None
+
+    def __enter__(self) -> "_StateLock":
+        self._rlock.acquire()
+        try:
+            if self._depth == 0 and fcntl is not None:
+                path = _STATE + ".lock"
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                fh = open(path, "a+")
+                deadline = time.monotonic() + _LOCK_TIMEOUT_SEC
+                while True:
+                    try:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            fh.close()
+                            raise TimeoutError("nft state lock busy")
+                        time.sleep(0.02)
+                self._fh = fh
+            self._depth += 1
+        except BaseException:
+            self._rlock.release()
+            raise
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            self._depth -= 1
+            if self._depth == 0 and self._fh is not None:
+                try:
+                    fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)
+                finally:
+                    self._fh.close()
+                    self._fh = None
+        finally:
+            self._rlock.release()
+
+
+_LOCK = _StateLock()
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CATALOG = os.path.join(_BASE, "data", "nft_catalog.json")
 _STATE = os.path.join(_BASE, "data", "nft_exchange_state.json")
@@ -69,28 +133,70 @@ def _empty_state() -> Dict[str, Any]:
     return {"editions": [], "listings": [], "trades": []}
 
 
-def _read_state() -> Dict[str, Any]:
-    if not os.path.isfile(_STATE):
-        return _empty_state()
-    try:
-        with open(_STATE, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except Exception:
-        return _empty_state()
+def _normalise_state(data: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(data, dict):
-        return _empty_state()
+        return None
     data.setdefault("editions", [])
     data.setdefault("listings", [])
     data.setdefault("trades", [])
     return data
 
 
+def _load_json_file(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return _normalise_state(json.load(handle))
+    except Exception:
+        return None
+
+
+def _read_state() -> Dict[str, Any]:
+    """Load the state file. A damaged file is never treated as 'no NFTs exist'.
+
+    The old behaviour returned an empty state on any read error, and the next write
+    then replaced the file, wiping every edition. Now the damaged file is copied
+    aside and the last good `.bak` copy is used instead.
+    """
+    if not os.path.isfile(_STATE):
+        return _empty_state()
+    state = _load_json_file(_STATE)
+    if state is not None:
+        return state
+    try:
+        if os.path.getsize(_STATE) > 0:
+            aside = f"{_STATE}.corrupt-{int(time.time())}"
+            if not os.path.exists(aside):
+                shutil.copy2(_STATE, aside)
+            logger.error("nft state unreadable, kept a copy at %s", aside)
+    except OSError:
+        pass
+    backup = _load_json_file(_STATE + ".bak")
+    if backup is not None:
+        return backup
+    return _empty_state()
+
+
 def _write_state(state: Dict[str, Any]) -> None:
+    """Atomic replace through a per-writer temp file; keeps the previous good file as `.bak`."""
     os.makedirs(os.path.dirname(_STATE), exist_ok=True)
-    tmp = _STATE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(state, handle, indent=2)
-    os.replace(tmp, _STATE)
+    tmp = f"{_STATE}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.path.isfile(_STATE) and _load_json_file(_STATE) is not None:
+            try:
+                shutil.copy2(_STATE, _STATE + ".bak")
+            except OSError:
+                pass
+        os.replace(tmp, _STATE)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def _fee_percent() -> int:
@@ -146,7 +252,7 @@ def _sku_meta(sku: str) -> Dict[str, Any]:
 
 def _public_edition(row: Dict[str, Any]) -> Dict[str, Any]:
     meta = _sku_meta(str(row.get("sku") or ""))
-    return {
+    out = {
         "edition_id": row.get("edition_id"),
         "sku": row.get("sku"),
         "name": row.get("name"),
@@ -156,9 +262,14 @@ def _public_edition(row: Dict[str, Any]) -> Dict[str, Any]:
         "minted_at": row.get("minted_at"),
         "mint_source": row.get("mint_source"),
         "trophy_id": meta.get("trophy_id"),
-        "emblem_icon": meta.get("emblem_icon"),
-        "avatar_url": meta.get("avatar_url"),
+        "emblem_icon": row.get("emblem_icon") or meta.get("emblem_icon"),
+        "avatar_url": row.get("avatar_url") or meta.get("avatar_url"),
     }
+    if row.get("mint_source") == "chain":
+        # Chain mints carry their own art and metadata (they are not catalog SKUs).
+        for key in ("rarity", "block_height", "block_hash", "seed", "traits", "claim_price_coins", "generator_version"):
+            out[key] = row.get(key)
+    return out
 
 
 def _public_listing(row: Dict[str, Any], edition: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -229,6 +340,21 @@ def _move_coins(user_id: str, amount: float, source: str, reference: str) -> Dic
     )
 
 
+def _spend_coins(user_id: str, amount: float, source: str, reference: str) -> Dict[str, Any]:
+    """Debit coins through the unified points API's atomic spend (balance check and write are one step)."""
+    result = points_mod.unified_points_db.spend_points(
+        user_id,
+        "coins",
+        amount,
+        source=source,
+        metadata={"reference": reference},
+    )
+    if not result.get("success") and result.get("error") == "insufficient_funds":
+        result = dict(result)
+        result["error"] = "insufficient_coins"
+    return result
+
+
 def _append_trade(state: Dict[str, Any], row: Dict[str, Any]) -> None:
     trades = state.setdefault("trades", [])
     trades.append(row)
@@ -274,7 +400,7 @@ def buy_with_coins(user_id: str, sku: str) -> Dict[str, Any]:
         if _coin_balance(uid) < price:
             return {"success": False, "error": "insufficient_coins"}
         ref = f"nft-primary:{uuid.uuid4().hex[:12]}"
-        debit = _move_coins(uid, -price, "nft_primary", ref)
+        debit = _spend_coins(uid, price, "nft_primary", ref)
         if not debit.get("success"):
             return {"success": False, "error": debit.get("error") or "coin_debit_failed"}
         minted = _mint(state, uid, sku_row, "coins")
@@ -454,7 +580,7 @@ def provision_trader_agent_nft_wallets() -> Dict[str, Any]:
         if _editions_for_owner(oid):
             continue
         sku = skus[index % len(skus)]
-        result = mint_agent_edition(aid, sku, source="agent_wallet_bootstrap")
+        result = mint_agent_edition(aid, sku, source="agent_wallet_bootstrap", only_if_empty=True)
         if not result.get("success"):
             continue
         edition = result.get("edition") or {}
@@ -465,7 +591,9 @@ def provision_trader_agent_nft_wallets() -> Dict[str, Any]:
     return {"success": True, "minted": minted, "count": len(minted)}
 
 
-def mint_agent_edition(agent_id: str, sku: str, *, source: str = "agent_grant") -> Dict[str, Any]:
+def mint_agent_edition(
+    agent_id: str, sku: str, *, source: str = "agent_grant", only_if_empty: bool = False
+) -> Dict[str, Any]:
     aid = str(agent_id or "").strip()
     if not aid:
         return {"success": False, "error": "missing_agent_id"}
@@ -474,6 +602,11 @@ def mint_agent_edition(agent_id: str, sku: str, *, source: str = "agent_grant") 
         return {"success": False, "error": "unknown_sku"}
     with _LOCK:
         state = _read_state()
+        if only_if_empty and any(
+            row.get("owner_id") == agent_owner_id(aid) for row in state.get("editions") or []
+        ):
+            # checked under the lock so two workers cannot both bootstrap the same agent
+            return {"success": False, "error": "already_has_edition"}
         if _minted_count(state, sku_row["sku"]) >= int(sku_row.get("supply") or 0):
             return {"success": False, "error": "sold_out"}
         minted = _mint(state, agent_owner_id(aid), sku_row, source)
@@ -708,7 +841,7 @@ def buy_listing(buyer_id: str, listing_id: str) -> Dict[str, Any]:
         if _coin_balance(buyer) < price:
             return {"success": False, "error": "insufficient_coins"}
         ref = f"nft-fill:{listing_id}:{uuid.uuid4().hex[:8]}"
-        debit = _move_coins(buyer, -price, "nft_resale_buy", ref)
+        debit = _spend_coins(buyer, price, "nft_resale_buy", ref)
         if not debit.get("success"):
             return {"success": False, "error": debit.get("error") or "coin_debit_failed"}
         credit = _move_coins(seller, seller_gets, "nft_resale_sell", ref + ":seller")

@@ -123,3 +123,5 @@ tests/unit/test_exchange_withdraw_gate.py
 tests/unit/test_casino_security_fail_closed.py
 tests/unit/test_ops_auth.py
 tests/unit/test_points_hardening.py
+tests/unit/test_nft_chain_mint.py
+tests/unit/test_nft_exchange.py

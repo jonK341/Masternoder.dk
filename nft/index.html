@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/static/css/modern-design-system.css">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20260909b">
-    <link rel="stylesheet" href="/static/css/nft-hub.css?v=20261010a">
+    <link rel="stylesheet" href="/static/css/nft-hub.css?v=20261213a">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="layout-standard mn-no-hypnotic nft-frontpage-match">
@@ -42,6 +42,15 @@
             </div>
         </header>
 
+        <section class="nft-chain-strip" id="nft-chain-strip" aria-label="Next chain mint">
+            <div class="nft-chain-strip-main">
+                <p class="fp-kicker"><span>Minted by the blockchain</span></p>
+                <div class="nft-chain-countdown" id="nft-chain-countdown" aria-live="polite">—</div>
+                <p class="nft-muted" id="nft-chain-detail">Reading the MN2 chain…</p>
+            </div>
+            <button type="button" class="fp-secondary-action" data-nft-go="chain">See chain mints</button>
+        </section>
+
         <section class="fp-stats nft-glance-stats" aria-label="NFT market at a glance">
             <div class="fp-stat"><div class="v" id="nft-glance-schema">v2</div><div class="l">Schema</div></div>
             <div class="fp-stat"><div class="v" id="nft-glance-minted">—</div><div class="l">Minted</div></div>
@@ -59,6 +68,7 @@
             </div>
             <div class="gh-tabs gh-tabs--compact nft-hub-tabs" id="nft-hub-nav" role="tablist" aria-label="NFT hub sections">
                 <button type="button" class="gh-tab is-active" data-nft-tab="primary" role="tab" aria-selected="true" aria-controls="nft-panel-primary"><span class="gh-tab-icon" aria-hidden="true">💎</span><span class="gh-tab-label">Primary</span></button>
+                <button type="button" class="gh-tab" data-nft-tab="chain" role="tab" aria-selected="false" aria-controls="nft-panel-chain"><span class="gh-tab-icon" aria-hidden="true">⛓️</span><span class="gh-tab-label">Chain mints</span></button>
                 <button type="button" class="gh-tab" data-nft-tab="resale" role="tab" aria-selected="false" aria-controls="nft-panel-resale"><span class="gh-tab-icon" aria-hidden="true">📖</span><span class="gh-tab-label">Resale</span></button>
                 <button type="button" class="gh-tab" data-nft-tab="wallet" role="tab" aria-selected="false" aria-controls="nft-panel-wallet"><span class="gh-tab-icon" aria-hidden="true">👛</span><span class="gh-tab-label">Wallet</span></button>
                 <button type="button" class="gh-tab" data-nft-tab="agents" role="tab" aria-selected="false" aria-controls="nft-panel-agents"><span class="gh-tab-icon" aria-hidden="true">🤖</span><span class="gh-tab-label">Agents</span></button>
@@ -74,6 +84,40 @@
                 <p class="nft-muted" id="nft-fee-note"></p>
             </header>
             <div class="nft-catalog-grid" id="nft-catalog-grid">Loading catalog…</div>
+        </section>
+        </div>
+
+        <div id="nft-panel-chain" class="nft-hub-panel" role="tabpanel" data-nft-panel="chain" hidden aria-labelledby="nft-chain-heading">
+        <section class="nft-frame nft-frame--bold" id="nft-chain" aria-labelledby="nft-chain-heading">
+            <header class="nft-frame-head">
+                <h2 id="nft-chain-heading"><strong>Chain mints</strong></h2>
+                <p id="nft-chain-status-line">Loading chain status…</p>
+            </header>
+            <div class="nft-chain-stats">
+                <div class="fp-stat"><div class="v" id="nft-chain-total">—</div><div class="l">Minted</div></div>
+                <div class="fp-stat"><div class="v" id="nft-chain-unclaimed">—</div><div class="l">Unclaimed</div></div>
+                <div class="fp-stat"><div class="v" id="nft-chain-tip">—</div><div class="l">Chain height</div></div>
+                <div class="fp-stat"><div class="v nft-chain-small" id="nft-chain-interval">—</div><div class="l">Cadence</div></div>
+            </div>
+            <p class="nft-muted" id="nft-chain-rarities"></p>
+            <h3 class="nft-chain-sub">Latest mints</h3>
+            <div class="nft-chain-grid" id="nft-chain-latest">Loading…</div>
+            <h3 class="nft-chain-sub">Gallery</h3>
+            <div class="nft-chain-filters">
+                <label>Rarity
+                    <select id="nft-chain-filter">
+                        <option value="">All</option><option value="legendary">Legendary</option><option value="epic">Epic</option>
+                        <option value="rare">Rare</option><option value="uncommon">Uncommon</option><option value="common">Common</option>
+                    </select>
+                </label>
+                <label>Show
+                    <select id="nft-chain-owner"><option value="">All</option><option value="unclaimed">Unclaimed only</option></select>
+                </label>
+                <span class="nft-muted" id="nft-chain-count"></span>
+            </div>
+            <div class="nft-chain-grid" id="nft-chain-gallery">Loading gallery…</div>
+            <p><button type="button" class="nft-btn nft-btn--ghost" id="nft-chain-more" hidden>Load more</button></p>
+            <p class="nft-muted">Each NFT is generated from its block's hash, so it is the same for everyone and can be re-derived. They are site-issued editions, not on-chain tokens. Claiming uses shop coins; claimed editions can be resold in the Resale tab.</p>
         </section>
         </div>
 
@@ -114,7 +158,8 @@
     <script src="/static/js/error-manager.js"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/user-id.js?v=20261213a"></script>
     <script src="/static/js/nft-paypal-return.js?v=20261002b"></script>
-    <script src="/static/js/nft-hub.js?v=20261010a"></script>
+    <script src="/static/js/nft-hub.js?v=20261213a"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import urllib.parse
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from backend.services.account_resolution_service import resolve_user_id
 from backend.services.account_security_service import check_purchase_action
@@ -21,6 +21,40 @@ def _uid(from_body: bool = False) -> str:
     return resolve_user_id(from_body=from_body, from_query=True)
 
 
+def _int_arg(name: str, default: int, lo: int, hi: int) -> int:
+    """Query int that never raises on junk input (a bad ?limit= used to be a 500)."""
+    try:
+        value = int(request.args.get(name) or default)
+    except (TypeError, ValueError):
+        value = default
+    return max(lo, min(hi, value))
+
+
+def _signed_in_user():
+    """Signed-in session user for routes that spend coins or change ownership.
+
+    The old code took user_id from the request body before the session, so anyone could
+    spend another account's coins, list or cancel its editions, or change its avatar by
+    sending that account's id. Same rule as the points routes: the session decides, and a
+    body/query id that differs from it is refused. Returns (user_id, None) or (None, response).
+    """
+    from backend.services.points_api_auth import claimed_user, session_uid
+
+    uid = session_uid()
+    if not uid:
+        return None, (jsonify({"success": False, "error": "Sign in first.", "code": "SESSION_REQUIRED"}), 401)
+    claimed = claimed_user(request.get_json(silent=True) or {}, request)
+    if claimed and claimed != uid:
+        return None, (jsonify({
+            "success": False,
+            "error": "user_id does not match the signed-in account.",
+            "code": "USER_MISMATCH",
+        }), 403)
+    if uid.lower().startswith(("house:", "agent:")):
+        return None, (jsonify({"success": False, "error": "reserved_user_id"}), 403)
+    return uid, None
+
+
 def _base_url() -> str:
     base = (os.environ.get("BASE_URL") or "").strip().rstrip("/")
     if base.endswith("/vidgenerator"):
@@ -35,14 +69,12 @@ def nft_catalog():
 
 @nft_bp.route("/api/nft/listings", methods=["GET"])
 def nft_listings():
-    limit = int(request.args.get("limit") or 50)
-    return jsonify(nft.open_listings(limit=limit))
+    return jsonify(nft.open_listings(limit=_int_arg("limit", 50, 1, 200)))
 
 
 @nft_bp.route("/api/nft/deals", methods=["GET"])
 def nft_deals():
-    limit = int(request.args.get("limit") or 20)
-    return jsonify(nft.deals(limit=limit))
+    return jsonify(nft.deals(limit=_int_arg("limit", 20, 1, 100)))
 
 
 @nft_bp.route("/api/nft/holdings", methods=["GET"])
@@ -53,7 +85,10 @@ def nft_holdings():
 @nft_bp.route("/api/nft/buy-coins", methods=["POST"])
 def nft_buy_coins():
     data = request.get_json(silent=True) or {}
-    result = nft.buy_with_coins(_uid(from_body=True), data.get("sku"))
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = nft.buy_with_coins(uid, data.get("sku"))
     return jsonify(result), 200 if result.get("success") else 400
 
 
@@ -133,21 +168,30 @@ def nft_buy_paypal():
 @nft_bp.route("/api/nft/list", methods=["POST"])
 def nft_list():
     data = request.get_json(silent=True) or {}
-    result = nft.list_for_sale(_uid(from_body=True), data.get("edition_id"), data.get("price_coins"))
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = nft.list_for_sale(uid, data.get("edition_id"), data.get("price_coins"))
     return jsonify(result), 200 if result.get("success") else 400
 
 
 @nft_bp.route("/api/nft/buy", methods=["POST"])
 def nft_buy_listing():
     data = request.get_json(silent=True) or {}
-    result = nft.buy_listing(_uid(from_body=True), data.get("listing_id"))
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = nft.buy_listing(uid, data.get("listing_id"))
     return jsonify(result), 200 if result.get("success") else 400
 
 
 @nft_bp.route("/api/nft/cancel", methods=["POST"])
 def nft_cancel():
     data = request.get_json(silent=True) or {}
-    result = nft.cancel_listing(_uid(from_body=True), data.get("listing_id"))
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = nft.cancel_listing(uid, data.get("listing_id"))
     return jsonify(result), 200 if result.get("success") else 400
 
 
@@ -169,5 +213,75 @@ def nft_emblems():
 @nft_bp.route("/api/nft/equip-avatar", methods=["POST"])
 def nft_equip_avatar():
     data = request.get_json(silent=True) or {}
-    result = nft.equip_avatar(_uid(from_body=True), data.get("edition_id"))
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = nft.equip_avatar(uid, data.get("edition_id"))
+    return jsonify(result), 200 if result.get("success") else 400
+
+
+# ---- chain-driven mints (docs/NFT_CHAIN_MINT.md) ----------------------------
+
+def _chain():
+    from backend.services import nft_chain_mint_service
+
+    return nft_chain_mint_service
+
+
+@nft_bp.route("/api/nft/chain/status", methods=["GET"])
+def nft_chain_status():
+    """Countdown, latest mints and totals. Also pulls: mints any newly eligible block (throttled)."""
+    try:
+        body = _chain().status(run_sync=True, latest=_int_arg("latest", 6, 1, 24))
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)[:200]}), 500
+    resp = jsonify(body)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@nft_bp.route("/api/nft/chain/mints", methods=["GET"])
+def nft_chain_mints():
+    return jsonify(_chain().mints(
+        limit=_int_arg("limit", 24, 1, 100),
+        offset=_int_arg("offset", 0, 0, 1_000_000),
+        rarity=(request.args.get("rarity") or "").strip().lower(),
+        owner=(request.args.get("owner") or "").strip(),
+    ))
+
+
+@nft_bp.route("/api/nft/chain/sync", methods=["POST"])
+def nft_chain_sync():
+    """Pull-mint now (idempotent). Safe for anyone to call: it only mints heights that are already final."""
+    try:
+        return jsonify(_chain().sync())
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)[:200]}), 500
+
+
+@nft_bp.route("/api/nft/chain/mint/<int:height>", methods=["GET"])
+def nft_chain_mint_one(height: int):
+    row = _chain().get_edition_by_height(height)
+    if not row:
+        return jsonify({"success": False, "error": "not_minted"}), 404
+    return jsonify({"success": True, "mint": _chain()._gallery_row(row), "seed": row.get("seed"), "traits": row.get("traits")})
+
+
+@nft_bp.route("/api/nft/chain/art/<int:height>.svg", methods=["GET"])
+def nft_chain_art(height: int):
+    row = _chain().get_edition_by_height(height)
+    if not row:
+        return Response("not minted", status=404, mimetype="text/plain")
+    resp = Response(_chain().render_svg(row), mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+    return resp
+
+
+@nft_bp.route("/api/nft/chain/claim", methods=["POST"])
+def nft_chain_claim():
+    data = request.get_json(silent=True) or {}
+    uid, denied = _signed_in_user()
+    if denied:
+        return denied
+    result = _chain().claim(uid, data.get("edition_id"))
     return jsonify(result), 200 if result.get("success") else 400
