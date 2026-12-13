@@ -231,6 +231,9 @@ def provision_signup_deposit_address(user_id: str, *, attempts: int = 3) -> Dict
             )
             continue
 
+        if not isinstance(last, dict):
+            last = {"success": False, "error": "provision_returned_no_result", "code": "provision_exception"}
+
         addr = str(last.get("deposit_address") or "").strip()
         if last.get("success") and addr:
             ledger_only = bool(last.get("ledger_only") or addr.startswith("LGR"))
