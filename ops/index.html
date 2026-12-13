@@ -195,16 +195,22 @@
 #ops-apilab .status-ok{ color: var(--accent); }
 #ops-apilab .status-bad{ color: var(--danger); }
 #ops-apilab .pill{ color: var(--warn); font-size: 0.8rem; }
+#ops-apilab button.ep.unused{ opacity: 0.72; border-style: dashed; }
+#ops-apilab .toolbar-row{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
+#ops-apilab .toolbar-row label{ color: var(--muted); font-size: 0.85rem; display:flex; gap:6px; align-items:center; white-space:nowrap; }
+#ops-apilab #api-lab-summary{ color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
         </style>
-        <h2>API Lab</h2>
-        <p class="ops-sub">Pick a category, push an endpoint, and try it. Safe GET calls run immediately. Writes ask you to confirm and send a JSON body.</p>
+        <h2 id="apis">API Lab</h2>
+        <p class="ops-sub">Categories are product-ordered. Used endpoints (referenced in UI) show first; unused routes stay hidden until you enable them.</p>
+        <p id="api-lab-summary" class="ops-muted">Loading catalog…</p>
         <div class="shell">
     <aside class="panel">
       <div class="cats" id="cats"></div>
     </aside>
     <section class="panel">
-      <div class="toolbar">
-        <input id="q" type="search" placeholder="Search path, method, category" autocomplete="off">
+      <div class="toolbar-row">
+        <input id="q" type="search" placeholder="Search path, method, category" autocomplete="off" style="flex:1;min-width:160px;">
+        <label><input id="api-lab-show-unused" type="checkbox"> Show unused</label>
       </div>
       <div class="list" id="list"></div>
     </section>
