@@ -166,7 +166,6 @@ FILES_TO_DEPLOY = [
     "backend/routes/rewards_routes_v2.py",
     "backend/routes/shop_v2_enhanced_routes.py",
     "backend/routes/shop_v2_routes.py",
-    "backend/routes/shop_v3_routes.py",
     "backend/routes/space_time_battlegrounds.py",
     "backend/routes/theme_points.py",
     "backend/routes/theme_points_page.py",

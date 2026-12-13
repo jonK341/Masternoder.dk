@@ -1288,6 +1288,22 @@ def _super_stack_bundle_entries():
     ]
 
 
+_SHOP_V3_DEPRECATED_SUCCESSORS = {
+    '/api/shop-v3/items': '/api/game/shop/items',
+    '/api/shop-v3/purchase': '/api/shop/api-purchase',
+}
+
+
+@shop_bp.after_request
+def _mark_shop_v3_aliases_deprecated(response):
+    """KTD3: /api/shop-v3/{items,purchase} are deprecated aliases served by shop_bp."""
+    successor = _SHOP_V3_DEPRECATED_SUCCESSORS.get(request.path.rstrip('/'))
+    if successor:
+        response.headers['Deprecation'] = 'true'
+        response.headers['Link'] = f'<{successor}>; rel="successor-version"'
+    return response
+
+
 @shop_bp.route('/api/shop-v3/items', methods=['GET'])
 def shop_v3_items():
     """Shop-v3: items, artifacts, boosters, category_counts (for overview), etc. (unified format)."""
