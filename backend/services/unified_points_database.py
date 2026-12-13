@@ -260,9 +260,9 @@ class UnifiedPointsDatabase:
     @staticmethod
     def _durable_ref_key(point_type: str, metadata: Optional[Dict[str, Any]]) -> str:
         """``<type>:<reference>`` for money types that carry a reference, else ''."""
-        if point_type not in _MONEY_POINT_TYPES:
-            return ""
         meta = metadata if isinstance(metadata, dict) else {}
+        if point_type not in _MONEY_POINT_TYPES and not meta.get("durable_reference"):
+            return ""
         ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
         return f"{point_type}:{ref}" if ref else ""
 
@@ -365,7 +365,7 @@ class UnifiedPointsDatabase:
         """In-process fast path; the durable check in the file store is authoritative."""
         meta = metadata if isinstance(metadata, dict) else {}
         ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
-        if not (ref and pt in _MONEY_POINT_TYPES):
+        if not (ref and (pt in _MONEY_POINT_TYPES or meta.get("durable_reference"))):
             return None
         cache_key = f"{user_id}:{pt}:{ref}"
         with _IDEMPOTENCY_LOCK:
@@ -379,6 +379,80 @@ class UnifiedPointsDatabase:
                 }
             _IDEMPOTENCY_CACHE[cache_key] = datetime.now().isoformat()
         return None
+
+    def _forget_idempotency(self, user_id: str, pt: str, metadata: Optional[Dict[str, Any]]) -> None:
+        meta = metadata if isinstance(metadata, dict) else {}
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        if ref:
+            with _IDEMPOTENCY_LOCK:
+                _IDEMPOTENCY_CACHE.pop(f"{user_id}:{pt}:{ref}", None)
+
+    def transfer_points(
+        self,
+        from_user_id: str,
+        to_user_id: str,
+        point_type: str,
+        amount: float,
+        reason: str = "transfer",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict:
+        """Move non-money points from one user to another: atomic debit, then credit, refund if the credit fails.
+
+        Needs metadata["reference"]. Each leg carries its own durable reference, so a retry or a double click
+        applies once; if a crash left only the debit applied, the retry finishes the credit. Money types, XP
+        and self-transfers are refused (MN2 and coins move through the MN2 transfer and gift services).
+        """
+        pt = (point_type or "").strip()
+        src, dst = str(from_user_id or "").strip(), str(to_user_id or "").strip()
+        try:
+            amt = float(amount)
+        except (TypeError, ValueError):
+            return {"success": False, "error": "invalid_amount"}
+        if amt != amt or amt in (float("inf"), float("-inf")) or amt <= 0:
+            return {"success": False, "error": "amount must be positive"}
+        if not (pt and src and dst):
+            return {"success": False, "error": "from_user_id, to_user_id and point_type are required"}
+        if src == dst:
+            return {"success": False, "error": "cannot_transfer_to_self"}
+        if pt in _MONEY_POINT_TYPES or pt in ("xp", "xp_points", "xp_total", "credits"):
+            return {"success": False, "error": "point_type_not_allowed"}
+        meta = dict(metadata) if isinstance(metadata, dict) else {}
+        ref = str(meta.get("reference") or meta.get("idempotency_key") or "").strip()
+        if not ref:
+            return {"success": False, "error": "reference_required"}
+        base = {k: v for k, v in meta.items() if k not in ("reference", "idempotency_key")}
+        base.update({"durable_reference": True, "reason": reason, "from": src, "to": dst})
+        debit = self.spend_points(src, pt, amt, source="transfer_out", metadata={**base, "reference": f"transfer:{ref}:out:{src}"})
+        if not debit.get("success"):
+            return debit
+        credit = self.add_points(dst, pt, amt, source="transfer_in", metadata={**base, "reference": f"transfer:{ref}:in:{dst}"})
+        if not credit.get("success"):
+            self.add_points(src, pt, amt, source="transfer_refund", metadata={**base, "reference": f"transfer:{ref}:refund:{src}"})
+            return {"success": False, "error": "credit_failed_refunded"}
+        return {
+            "success": True,
+            "duplicate": bool(debit.get("duplicate") and credit.get("duplicate")),
+            "from_user_id": src, "to_user_id": dst, "point_type": pt, "amount": amt, "reference": ref,
+        }
+
+    def add_points_batch(self, user_id: str, items: Any, source: str = "batch") -> Dict:
+        """Apply several non-money credits. The whole batch is validated first; nothing is applied if any item is bad."""
+        if not isinstance(items, list) or not items:
+            return {"success": False, "error": "points_batch must be a non-empty list"}
+        clean = []
+        for it in items[:100]:
+            if not isinstance(it, dict):
+                return {"success": False, "error": "invalid_item"}
+            pt = str(it.get("point_type") or it.get("type") or "").strip()
+            try:
+                amt = float(it.get("amount") or 0)
+            except (TypeError, ValueError):
+                return {"success": False, "error": "invalid_amount"}
+            if not pt or pt in _MONEY_POINT_TYPES or amt != amt or amt <= 0:
+                return {"success": False, "error": "invalid_item", "point_type": pt}
+            clean.append((pt, amt, it.get("metadata") if isinstance(it.get("metadata"), dict) else None))
+        results = [self.add_points(user_id, pt, amt, source, meta) for pt, amt, meta in clean]
+        return {"success": all(r.get("success") for r in results), "user_id": user_id, "applied": len(results)}
 
     def add_points(self, user_id: str, point_type: str, amount: float, source: str = "system", metadata: Optional[Dict[str, Any]] = None) -> Dict:
         """Add (or, with a negative amount, remove) points. File store first, SQL mirror best-effort."""
@@ -399,6 +473,8 @@ class UnifiedPointsDatabase:
         # Clawbacks that must be allowed to go negative say so with metadata["allow_overdraft"].
         guard = amt < 0 and pt in _MONEY_POINT_TYPES and not meta_d.get("allow_overdraft")
         file_result = self._award_points_file_fallback(user_id, pt, amt, source, metadata, _require_funds=guard)
+        if not file_result.get("success"):
+            self._forget_idempotency(user_id, pt, metadata)  # a refused write must stay retryable
         if not file_result.get("success") or file_result.get("duplicate"):
             return file_result
         self._after_file_write(user_id, pt, amt, source, metadata, file_result)
@@ -431,6 +507,8 @@ class UnifiedPointsDatabase:
         file_result = self._award_points_file_fallback(
             user_id, pt, -amt, source, metadata, _require_funds=True
         )
+        if not file_result.get("success"):
+            self._forget_idempotency(user_id, pt, metadata)  # insufficient funds must stay retryable
         if not file_result.get("success") or file_result.get("duplicate"):
             return file_result
         self._after_file_write(user_id, pt, -amt, source, metadata, file_result)

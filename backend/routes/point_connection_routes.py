@@ -5,16 +5,19 @@ Systematic solution to connect all points
 from flask import Blueprint, request, jsonify
 from backend.services.point_connection_system import point_connection
 import sys
+from flask import g
+from backend.services.points_api_auth import require_points_caller, points_add_type_blocked
 
 point_connection_bp = Blueprint('point_connection', __name__)
 
 
 @point_connection_bp.route('/api/points/connect-all', methods=['POST'], strict_slashes=False)
+@require_points_caller
 def connect_all_points():
     """Connect all points from all systems"""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id', 'anonymous')
+        user_id = g.points_user
         
         result = point_connection.connect_all_points(user_id)
         
@@ -28,17 +31,25 @@ def connect_all_points():
 
 
 @point_connection_bp.route('/api/points/ensure-counting', methods=['POST'], strict_slashes=False)
+@require_points_caller
 def ensure_point_counting():
     """Ensure a point is counted in all systems"""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id', 'anonymous')
+        user_id = g.points_user
         point_type = data.get('point_type')
-        points = data.get('points', 0)
         source = data.get('source', 'unknown')
+        try:
+            points = float(data.get('points', 0))
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'points must be a number'}), 400
         
         if not point_type:
             return jsonify({'success': False, 'error': 'point_type required'}), 400
+        if points_add_type_blocked(str(point_type)):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
+        if points != points or points < 0:
+            return jsonify({'success': False, 'error': 'points must be >= 0'}), 400
         
         success = point_connection.ensure_point_counting(user_id, point_type, points, source)
         

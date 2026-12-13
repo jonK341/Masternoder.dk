@@ -76,54 +76,56 @@ def get_points_summary():
 @unified_points_bp.route('/api/points/batch', methods=['POST'])
 @rate_limit()
 def add_points_batch():
-    """Add multiple points in a single batch operation"""
+    """Add several non-money credits for the signed-in user (money types are refused)."""
+    from backend.services.points_api_auth import authorize_points_request
+
     try:
-        data = request.get_json() or {}
-        user_id = data.get('user_id') or get_user_id()
-        points_batch = data.get('points_batch', [])
-        
-        if not points_batch:
-            return jsonify({
-                'success': False,
-                'error': 'points_batch is required'
-            }), 400
-        
-        result = unified_points_db.add_points_batch(user_id, points_batch)
+        data = request.get_json(silent=True) or {}
+        user_id, err = authorize_points_request(request, data)
+        if err:
+            return jsonify(err[0]), err[1]
+        result = unified_points_db.add_points_batch(user_id, data.get('points_batch', []), source='api_batch')
         return jsonify(result), 200 if result.get('success') else 400
     except Exception as e:
-        return jsonify({
-            'success': False,
-            'error': str(e)
-        }), 500
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @unified_points_bp.route('/api/points/transfer', methods=['POST'])
 @rate_limit()
 def transfer_points():
-    """Transfer points from one user to another"""
+    """Move non-money points from the signed-in user to another user. Atomic and idempotent (needs "reference").
+
+    The sender is always the session user. Money types (MN2, coins, credits, fiat, staked) and XP are refused.
+    """
+    from backend.services.points_api_auth import authorize_points_request, points_add_type_blocked
+
     try:
-        data = request.get_json() or {}
-        from_user_id = data.get('from_user_id')
-        to_user_id = data.get('to_user_id')
-        point_type = data.get('point_type')
-        amount = float(data.get('amount', 0))
-        reason = data.get('reason', 'transfer')
-        metadata = data.get('metadata', {})
-        
-        if not all([from_user_id, to_user_id, point_type, amount > 0]):
-            return jsonify({
-                'success': False,
-                'error': 'from_user_id, to_user_id, point_type, and amount are required'
-            }), 400
-        
+        data = request.get_json(silent=True) or {}
+        data_for_auth = {k: v for k, v in data.items() if k != 'user_id'}
+        from_user, err = authorize_points_request(request, {**data_for_auth, 'user_id': data.get('from_user_id')})
+        if err:
+            return jsonify(err[0]), err[1]
+        to_user = str(data.get('to_user_id') or '').strip()
+        point_type = str(data.get('point_type') or '').strip()
+        if not (to_user and point_type):
+            return jsonify({'success': False, 'error': 'to_user_id and point_type are required'}), 400
+        if points_add_type_blocked(point_type):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
+        try:
+            from backend.services.user_id_policy import user_exists
+            if user_exists(to_user) is False:
+                return jsonify({'success': False, 'error': 'recipient_not_found'}), 404
+        except Exception:
+            pass
+        meta = data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
+        ref = str(data.get('reference') or data.get('idempotency_key') or meta.get('reference') or '').strip()
         result = unified_points_db.transfer_points(
-            from_user_id, to_user_id, point_type, amount, reason, metadata
+            from_user, to_user, point_type, data.get('amount'), str(data.get('reason') or 'transfer')[:80],
+            {**meta, 'reference': ref},
         )
-        return jsonify(result), 200 if result.get('success') else 400
+        status = 200 if result.get('success') else (409 if result.get('error') == 'insufficient_funds' else 400)
+        return jsonify(result), status
     except Exception as e:
-        return jsonify({
-            'success': False,
-            'error': str(e)
-        }), 500
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @unified_points_bp.route('/api/points/statistics', methods=['GET'])
 @rate_limit()
@@ -210,30 +212,25 @@ def get_point_history_analytics():
 @unified_points_bp.route('/api/points/add', methods=['POST'])
 @rate_limit()
 def add_points():
-    """Add points to a user (enhanced with source and metadata)"""
+    """Add non-money points to the signed-in user. Same rules as points_routes.points_add (auth, no money types)."""
+    from backend.services.points_api_auth import authorize_points_request, points_add_type_blocked
+
     try:
-        data = request.get_json() or {}
-        user_id = data.get('user_id') or get_user_id()
-        point_type = data.get('point_type')
-        amount = float(data.get('amount', 0))
-        source = data.get('source', 'api')
-        metadata = data.get('metadata', {})
-        
-        if not point_type or amount == 0:
-            return jsonify({
-                'success': False,
-                'error': 'point_type and amount are required'
-            }), 400
-        
-        success = unified_points_db.add_points(user_id, point_type, amount, source, metadata)
-        return jsonify({
-            'success': success,
-            'user_id': user_id,
-            'point_type': point_type,
-            'amount': amount
-        }), 200 if success else 400
+        data = request.get_json(silent=True) or {}
+        user_id, err = authorize_points_request(request, data)
+        if err:
+            return jsonify(err[0]), err[1]
+        point_type = str(data.get('point_type') or '').strip()
+        try:
+            amount = float(data.get('amount', 0))
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'amount must be a number'}), 400
+        if not point_type or amount != amount or amount <= 0:
+            return jsonify({'success': False, 'error': 'point_type and a positive amount are required'}), 400
+        if points_add_type_blocked(point_type):
+            return jsonify({'success': False, 'error': 'point_type_not_allowed'}), 400
+        result = unified_points_db.add_points(user_id, point_type, amount, str(data.get('source') or 'api'), {'via': 'api/points/add'})
+        ok = bool(result.get('success'))
+        return jsonify({'success': ok, 'user_id': user_id, 'point_type': point_type, 'amount': amount}), 200 if ok else 400
     except Exception as e:
-        return jsonify({
-            'success': False,
-            'error': str(e)
-        }), 500
+        return jsonify({'success': False, 'error': str(e)}), 500

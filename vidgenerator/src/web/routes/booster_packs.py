@@ -169,6 +169,9 @@ def get_all_stats():
 @booster_packs_bp.route('/api/stats/update', methods=['POST'])
 def update_stats():
     """Update statistics"""
+    denied = _require_stats_caller()
+    if denied:
+        return denied
     try:
         data = request.get_json()
         stat_type = data.get('type')
@@ -199,9 +202,24 @@ def update_stats():
         return jsonify({'error': str(e)}), 500
 
 
+def _require_stats_caller():
+    """Stats writes need a signed-in caller or the ops secret. Returns an error response tuple or None."""
+    try:
+        from backend.services.points_api_auth import authorize_points_request
+    except Exception:
+        return jsonify({'error': 'auth unavailable'}), 503
+    _uid, err = authorize_points_request(request)
+    if err:
+        return jsonify(err[0]), err[1]
+    return None
+
+
 @booster_packs_bp.route('/api/stats/add-points', methods=['POST'])
 def add_stat_points():
     """Add points to a specific stat and update all related stats"""
+    denied = _require_stats_caller()
+    if denied:
+        return denied
     try:
         data = request.get_json()
         category = data.get('category')
@@ -238,6 +256,9 @@ def add_stat_points():
 @booster_packs_bp.route('/api/stats/increment', methods=['POST'])
 def increment_stat():
     """Increment a stat by a specific amount"""
+    denied = _require_stats_caller()
+    if denied:
+        return denied
     try:
         data = request.get_json()
         category = data.get('category')

@@ -64,3 +64,41 @@ def points_add_type_blocked(point_type: str) -> bool:
     """True for any balance / money style point type. Public routes must refuse these."""
     pt = (point_type or "").strip().lower()
     return pt in POINTS_ADD_BLOCKED or any(f in pt for f in _BLOCKED_FRAGMENTS)
+
+
+def authorize_points_request(request, data: Optional[dict] = None):
+    """Who is calling a points-writing route. Returns (user_id, None) or (None, (body, status)).
+
+    Session user, or the ops secret (then the body/query user_id is used). A body or query user_id that differs
+    from the session user is a 403; anonymous callers get 401. Never trusts a user id from the request alone.
+    """
+    if data is None:
+        data = request.get_json(silent=True) or {}
+    claimed = claimed_user(data if isinstance(data, dict) else {}, request)
+    if ops_authorized(request):
+        if not claimed:
+            return None, ({"success": False, "error": "user_id required"}, 400)
+        return claimed, None
+    uid = session_uid()
+    if not uid:
+        return None, ({"success": False, "error": "Sign in first.", "code": "SESSION_REQUIRED"}, 401)
+    if claimed and claimed != uid:
+        return None, ({"success": False, "error": "user_id does not match the signed-in account.", "code": "USER_MISMATCH"}, 403)
+    return uid, None
+
+
+def require_points_caller(fn):
+    """View decorator: authorize, then expose the caller as flask.g.points_user."""
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        from flask import g, jsonify, request as _req
+
+        uid, err = authorize_points_request(_req)
+        if err:
+            return jsonify(err[0]), err[1]
+        g.points_user = uid
+        return fn(*args, **kwargs)
+
+    return wrapper

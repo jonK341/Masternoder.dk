@@ -279,7 +279,8 @@ def cancel_listing(seller_id: str, listing_id: str) -> Dict[str, Any]:
             return {"success": False, "error": "Listing has a pending order; try again shortly"}
         refund = round(float(listing.get("mn2_available", 0) or 0), 8)
         if refund > 0:
-            _points().add_points(sid, "mn2_balance", refund, source="mn2_p2p_escrow_return")
+            _points().add_points(sid, "mn2_balance", refund, source="mn2_p2p_escrow_return",
+                                 metadata={"reference": f"p2p_cancel:{listing_id}"})
             _ledger(sid, "p2p_escrow_return", refund, metadata={"listing_id": listing_id})
         listing["mn2_available"] = 0.0
         listing["status"] = "cancelled"
@@ -423,7 +424,8 @@ def _settle_capture(orders: Dict[str, Any], listings: Dict[str, Any], order: Dic
 
     # Credit buyer (held / not withdrawable until cleared)
     _points().add_points(bid, "mn2_balance", want, source="mn2_p2p_buy",
-                         metadata={"order_id": order["order_id"], "paypal_capture_id": capture_id})
+                         metadata={"order_id": order["order_id"], "paypal_capture_id": capture_id,
+                                   "reference": f"p2p_buy:{order['order_id']}"})
     _ledger(bid, "p2p_buy", want, metadata={"order_id": order["order_id"], "usd_amount": order["usd_amount"]})
 
     # Seller payout is pending; released only after buyer hold clears (chargeback coverage)
@@ -558,7 +560,8 @@ def _clawback(orders: Dict[str, Any], listings: Dict[str, Any], order: Dict[str,
     shortfall = round(want - clawed, 8)
     # Return the seller's escrowed MN2 (they keep their coins; the trade is unwound)
     _points().add_points(sid, "mn2_balance", want, source="mn2_p2p_escrow_return",
-                         metadata={"order_id": order["order_id"], "reason": reason})
+                         metadata={"order_id": order["order_id"], "reason": reason,
+                                   "reference": f"p2p_unwind:{order['order_id']}"})
     _ledger(sid, "p2p_escrow_return", want, metadata={"order_id": order["order_id"], "reason": reason})
 
     # Cancel any pending seller payout for this order

@@ -92,7 +92,7 @@
   }
   function start() {
     get();
-    if (!timer) timer = setInterval(function () { if (!global.document || !global.document.hidden) refresh(); }, POLL_MS);
+    if (!timer) timer = setInterval(function () { if (last === null && !uid()) return; if (!global.document || !global.document.hidden) refresh(); }, POLL_MS);
   }
   global.MnWallet = { get: get, refresh: refresh, uid: uid, fmt: fmt, paint: paint, start: start,
     last: function () { return last; }, subscribe: function (fn) { subs.push(fn); if (last) fn(last); return function () { subs = subs.filter(function (f) { return f !== fn; }); }; } };

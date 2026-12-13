@@ -1063,7 +1063,7 @@
     }
 
     function formatNet(value) {
-        if (activeCurrency === 'mn2') return Number(value).toFixed(4);
+        if (activeCurrency === 'mn2') return window.MnWallet ? window.MnWallet.fmt.mn2(value) : Number(value).toFixed(4);
         if (activeCurrency === 'usd') return Number(value).toFixed(2);
         return Math.round(value);
     }
@@ -1074,8 +1074,8 @@
         const coins = wrap.querySelector('[data-fund="coins"]');
         const mn2 = wrap.querySelector('[data-fund="mn2"]');
         const usd = wrap.querySelector('[data-fund="usd"]');
-        if (coins) coins.textContent = 'Coins ' + Math.round(data.balance || 0);
-        if (mn2) mn2.textContent = 'MN2 ' + Number(data.mn2_balance || 0).toFixed(4);
+        if (coins) coins.textContent = 'Coins ' + (window.MnWallet ? window.MnWallet.fmt.coins(data.balance) : Math.round(data.balance || 0));
+        if (mn2) mn2.textContent = 'MN2 ' + (window.MnWallet ? window.MnWallet.fmt.mn2(data.mn2_balance) : Number(data.mn2_balance || 0).toFixed(4));
         if (usd) usd.textContent = 'USD $' + Number(data.fiat_balance || 0).toFixed(2);
     }
 
