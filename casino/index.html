@@ -783,6 +783,8 @@
                     <article class="casino-panel">
                         <h3>Casino shop</h3>
                         <div id="casino-shop" class="casino-shop-grid">Loading shop…</div>
+                        <h3 class="casino-subheading">Shop RTP audit</h3>
+                        <div id="casino-rtp-audit" class="casino-rtp-audit" aria-live="polite">Loading audit…</div>
                     </article>
                     <article class="casino-panel">
                         <h3>Trophies</h3>
@@ -901,7 +903,11 @@
                     <article class="casino-panel">
                         <h2>Your stats</h2>
                         <div id="casino-progression" class="casino-progression">Loading…</div>
-                        <button type="button" id="casino-daily-wheel" class="casino-daily-wheel-btn">Daily lucky wheel</button>
+                        <button type="button" id="casino-daily-wheel" class="casino-daily-wheel-btn" disabled>Daily lucky wheel</button>
+                        <p id="casino-daily-wheel-status" class="casino-daily-wheel-status" aria-live="polite">Checking daily wheel…</p>
+                        <canvas id="daily-wheel-canvas" class="daily-wheel-canvas" width="220" height="220" aria-label="Daily lucky wheel"></canvas>
+                        <div id="casino-daily-wheel-result" class="casino-result" aria-live="polite"></div>
+                        <div id="daily-wheel-fairness" class="casino-fairness-state" aria-live="polite"></div>
                         <div id="casino-vip-lounge" class="casino-vip-lounge hidden">
                             <h3 class="casino-subheading">VIP Lounge</h3>
                             <div id="casino-vip-lounge-body">Loading…</div>
