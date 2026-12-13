@@ -35,8 +35,8 @@ def resolve_wallet_address(user_id: str) -> Optional[str]:
     if not uid or uid.lower() == "default_user":
         return None
     try:
-        from backend.services.mn2_onchain_wallet import ensure_user_address
-        result = ensure_user_address(uid)
+        from backend.services.mn2_onchain_wallet import provision_signup_deposit_address
+        result = provision_signup_deposit_address(uid, attempts=3)
         addr = str((result or {}).get("deposit_address") or "").strip()
         if addr:
             return addr
