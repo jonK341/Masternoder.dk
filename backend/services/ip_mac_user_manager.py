@@ -4,6 +4,8 @@ Automatically creates new users for each new IP or MAC address
 Tracks IP and MAC associations with users
 """
 from typing import Dict, Any, Optional
+
+from backend.services.user_identity_store import atomic_write_json, file_lock, is_bot_user_agent
 from datetime import datetime
 import json
 import os
@@ -55,8 +57,7 @@ class IPMACUserManager:
     def _save_json(self, file_path: str, data: Any) -> bool:
         """Save JSON file"""
         try:
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            atomic_write_json(file_path, data)  # unique tmp + os.replace, never a half-written file
             return True
         except Exception as e:
             print(f"[IPMACUserManager] Error saving {file_path}: {e}", flush=True)
@@ -85,6 +86,16 @@ class IPMACUserManager:
         Returns:
             User information with user_id
         """
+        # Every gunicorn worker has its own in-memory copy of these maps. Take the cross-process
+        # lock and reload from disk first, otherwise each worker overwrites the others' users.
+        with file_lock(self.user_details_file):
+            self.ip_to_user = self._load_json(self.ip_to_user_file, {})
+            self.mac_to_user = self._load_json(self.mac_to_user_file, {})
+            self.user_details = self._load_json(self.user_details_file, {})
+            return self._get_or_create_user_locked(ip_address, mac_address, user_agent)
+
+    def _get_or_create_user_locked(self, ip_address: str, mac_address: Optional[str] = None,
+                                   user_agent: Optional[str] = None) -> Dict[str, Any]:
         # Normalize IP address (handle proxies)
         ip_address = self._normalize_ip(ip_address)
         
@@ -112,7 +123,8 @@ class IPMACUserManager:
                 self.ip_to_user[ip_address] = user_id
                 self.user_details[user_id]['last_seen'] = datetime.utcnow().isoformat()
                 self.user_details[user_id]['last_ip'] = ip_address
-                self.user_details[user_id]['ips'].append(ip_address)
+                if ip_address not in self.user_details[user_id].setdefault('ips', []):
+                    self.user_details[user_id]['ips'].append(ip_address)
                 self._save_all()
                 return {
                     'user_id': user_id,

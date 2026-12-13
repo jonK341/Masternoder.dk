@@ -1,4 +1,6 @@
 """Multi-wallet deposit/withdraw + one daemon for all coins."""
+import time
+
 import pytest
 
 
@@ -80,9 +82,12 @@ def test_confirm_deposit_credits_wallet(env, monkeypatch):
         lambda coin=None, status=None, start_ms=None, end_ms=None, limit=100,
                dry_run=None, skip_live_gate=True: {
             "success": True,
-            "deposits": [{"txId": "txid-btc-1", "amount": 0.02, "status": 1, "coin": "BTC"}],
+            "deposits": [{"txId": "txid-btc-1", "amount": 0.02, "status": 1, "coin": "BTC",
+                          "insertTime": int((time.time() + 5) * 1000)}],
         },
     )
+    # A deposit is only credited against the caller's own open intent for that asset/amount.
+    assert mw.create_deposit_intent("u1", "BTC", 0.02)["success"] is True
     res = mw.confirm_deposit_txid("u1", "BTC", "txid-btc-1")
     assert res["success"] is True
     assert float(ex.get_wallet("u1")["assets"]["BTC"]) == pytest.approx(0.02)

@@ -18,6 +18,18 @@ user_onboarding = _LazyUserOnboarding()
 
 user_identification_bp = Blueprint('user_identification', __name__)
 
+
+def _bind_session_if_open(user_id):
+    """Make the server session carry the id we just returned, so the cookie and the browser's
+    localStorage agree. Skipped for password-protected accounts: those bind through /api/user/login."""
+    try:
+        from backend.services.account_resolution_service import set_session_user
+        from backend.services.login_security_service import login_requires_password
+        if user_id and not login_requires_password(user_id):
+            set_session_user(user_id)
+    except Exception:
+        pass
+
 @user_identification_bp.route('/api/user/identify', methods=['POST'])
 def identify_user():
     """Identify or create user based on request data"""
@@ -38,6 +50,7 @@ def identify_user():
         
         if result.get('success'):
             user_id = result.get('user_id')
+            _bind_session_if_open(user_id)
             
             # If new user, create profile
             if result.get('new_user'):
@@ -51,6 +64,14 @@ def identify_user():
                     result['profile_error'] = str(e)
             
             return jsonify(result), 200
+        elif result.get('anonymous'):
+            # Crawler, script, or rate-limited IP: no account is created.
+            return jsonify({
+                'success': False,
+                'anonymous': True,
+                'reason': result.get('reason'),
+                'user_id': 'default_user'
+            }), 200
         else:
             return jsonify({
                 'success': False,
@@ -72,6 +93,7 @@ def identify_user_simple():
         
         if result.get('success'):
             user_id = result.get('user_id')
+            _bind_session_if_open(user_id)
             
             # If new user, create basic profile
             if result.get('new_user'):

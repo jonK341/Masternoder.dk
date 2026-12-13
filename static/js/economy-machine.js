@@ -77,7 +77,7 @@
     setMsg("Sign in to earn, spend or get a wallet", true);
   }
 
-  function fmt(n, d) { return Number(n || 0).toFixed(d == null ? 4 : d); }
+  function fmt(n, d) { if (d == null && window.MnWallet) return window.MnWallet.fmt.mn2(n); return Number(n || 0).toFixed(d == null ? 4 : d); }
 
   function hms(totalSec) {
     var s = Math.max(0, Math.floor(totalSec));

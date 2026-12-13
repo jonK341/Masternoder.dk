@@ -8,7 +8,7 @@
   function fmt(value) {
     var n = Number(value);
     if (!isFinite(n)) return '—';
-    return n.toFixed(8);
+    return global.MnWallet ? global.MnWallet.fmt.mn2Full(n) : n.toFixed(8);
   }
 
   function renderOnchain(el, data) {

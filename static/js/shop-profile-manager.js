@@ -94,8 +94,8 @@
                 readJson('/api/mn2/balance?user_id=' + encodeURIComponent(uid)),
                 readJson('/api/shop/purchases?user_id=' + encodeURIComponent(uid) + '&limit=5')
             ]);
-            if (pack[0].data && pack[0].data.success) coins = String(pack[0].data.currency || 0);
-            if (pack[1].data && pack[1].data.mn2_balance != null) mn2 = String(pack[1].data.mn2_balance);
+            if (pack[0].data && pack[0].data.success) coins = window.MnWallet ? window.MnWallet.fmt.coins(pack[0].data.currency || 0) : String(pack[0].data.currency || 0);
+            if (pack[1].data && pack[1].data.mn2_balance != null) mn2 = window.MnWallet ? window.MnWallet.fmt.mn2(pack[1].data.mn2_balance) : String(pack[1].data.mn2_balance);
             if (pack[2].data && Array.isArray(pack[2].data.purchases)) orders = String(pack[2].data.purchases.length);
         } catch (err) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'shop-profile-manager.js', context: 'catch' }); }
             coins = 'unavailable';

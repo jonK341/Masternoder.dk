@@ -71,6 +71,9 @@
     });
   }
 
+  // Same MN2 string as every other widget (grouped, 4 decimals) via the shared MnWallet module.
+  function wfmt(n) { return global.MnWallet ? global.MnWallet.fmt.mn2(n) : Number(n || 0).toFixed(4); }
+
   function renderBalance(balData) {
     var balanceEl = document.getElementById('profile-mn2-balance');
     var fiatEl = document.getElementById('profile-mn2-balance-fiat');
@@ -81,7 +84,7 @@
       return;
     }
     var balNum = Number(balData.mn2_balance) || 0;
-    if (balanceEl) balanceEl.textContent = balNum.toFixed(8);
+    if (balanceEl) balanceEl.textContent = global.MnWallet ? global.MnWallet.fmt.mn2Full(balNum) : balNum.toFixed(8);
     if (global.Mn2Wallet) {
       global.Mn2Wallet.renderOnchain(document.getElementById('profile-mn2-onchain'), balData);
     }
@@ -89,9 +92,9 @@
     var chainBal = balData.onchain && balData.onchain.available ? Number(balData.onchain.confirmed_mn2) : NaN;
     if (showcase) {
       if (isFinite(chainBal) && chainBal > balNum + 0.00000001) {
-        showcase.textContent = balNum.toFixed(4) + ' MN2 spendable · ' + chainBal.toFixed(4) + ' on-chain';
+        showcase.textContent = wfmt(balNum) + ' MN2 spendable · ' + wfmt(chainBal) + ' on-chain';
       } else {
-        showcase.textContent = balNum.toFixed(4) + ' MN2';
+        showcase.textContent = wfmt(balNum) + ' MN2';
       }
     }
     if (fiatEl && localStorage.getItem('mn2_fiat_display') === '1') {
@@ -601,6 +604,24 @@
     fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + q, { timeout: 10000 }).then(function (res) {
       if (res && res.data && res.data.success) renderBalance(res.data);
     });
+    // Re-render when any other widget, tab or spend changes the wallet (MnWallet publishes a new version).
+    if (!global.__profileWalletSub) {
+      global.__profileWalletSub = true;
+      var seenVersion = null;
+      var subscribeWallet = function (n) {
+        if (!global.MnWallet) { if ((n || 0) < 10) setTimeout(function () { subscribeWallet((n || 0) + 1); }, 500); return; }
+        global.MnWallet.subscribe(function (s) {
+          if (!s || !s.success) return;
+          if (seenVersion === null) { seenVersion = s.version; return; }
+          if (s.version === seenVersion) return;
+          seenVersion = s.version;
+          fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + encodeURIComponent(uid()), { timeout: 10000 }).then(function (res) {
+            if (res && res.data && res.data.success) renderBalance(res.data);
+          });
+        });
+      };
+      subscribeWallet(0);
+    }
     fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + q, { timeout: 12000 }).then(function (res) {
       renderDeposit(res.data);
     });

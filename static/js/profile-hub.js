@@ -202,8 +202,14 @@
       .then(function (b) {
         var bal = b && b.success ? Number(b.mn2_balance) : NaN;
         updateMn2Glow(bal);
-        if (isFinite(bal)) animateStat('profile-glance-mn2', bal, statOpts);
+        if (isFinite(bal)) setElText('profile-glance-mn2', window.MnWallet ? window.MnWallet.fmt.mn2(bal) : String(bal));
         else setElText('profile-glance-mn2', '—');
+        if (window.MnWallet && !window.__profileHubWalletSub) {
+          window.__profileHubWalletSub = true;
+          window.MnWallet.subscribe(function (s) {
+            if (s && s.success) { updateMn2Glow(Number(s.mn2_balance)); setElText('profile-glance-mn2', window.MnWallet.fmt.mn2(s.mn2_balance)); }
+          });
+        }
       })
       .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'profile-hub.js', context: 'catch' }); }
         updateMn2Glow(NaN);
