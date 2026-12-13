@@ -172,6 +172,12 @@ def economy_monitor():
     return jsonify(eng.monitor(user_id=uid))
 
 
+@economy_bp.route("/api/economy/revenue", methods=["GET"])
+def economy_revenue():
+    """Public read-only revenue breakdown (tips / packs / battles / treasury)."""
+    return jsonify(eng.revenue_breakdown())
+
+
 @economy_bp.route("/api/economy/leaderboard", methods=["GET"])
 def economy_leaderboard():
     limit = request.args.get("limit", 20, type=int)
@@ -304,15 +310,20 @@ def economy_heartbeat():
     # Presence earn is credited to the signed-in user only, never to a viewer id.
     play_id = uid
     eng.record_view(user_id=uid, viewer_id=viewer_id, page=page)
-    try:
-        result = limb.economy_heartbeat(
-            viewer_id=viewer_id or uid or "anon",
-            page=page,
-            referrer=str(body.get("referrer") or ""),
-            user_id=uid,
-        )
-    except Exception as exc:
-        result = {"ok": False, "error": "head_exception", "detail": str(exc)[:200]}
+    if eng.head_recently_down():
+        # A head call just failed: do not make every poll wait on another timeout.
+        result = {"ok": False, "error": "head_unreachable", "detail": "skipped: head recently down"}
+    else:
+        try:
+            result = limb.economy_heartbeat(
+                viewer_id=viewer_id or uid or "anon",
+                page=page,
+                referrer=str(body.get("referrer") or ""),
+                user_id=uid,
+            )
+        except Exception as exc:
+            result = {"ok": False, "error": "head_exception", "detail": str(exc)[:200]}
+        eng.note_head_result("heartbeat", result if isinstance(result, dict) else {"ok": False})
     earn = eng.record_heartbeat_earn(user_id=play_id, viewer_id=viewer_id)
     me = eng.user_stats(play_id) if play_id else None
     if not result.get("ok"):
@@ -489,6 +500,7 @@ def economy_wallet():
     me = eng.user_stats(uid)
     return jsonify({
         "ok": bool(wallet.get("success")),
+        "daemon_starting": str(wallet.get("error") or "").startswith("daemon_starting"),
         "user_id": uid,
         "deposit_address": wallet.get("deposit_address"),
         "mn2_balance": me.get("mn2_balance"),

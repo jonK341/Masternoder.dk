@@ -2,14 +2,42 @@
   "use strict";
 
   var VIEWER_KEY = "mn2_economy_viewer_id";
+  var POLL_MS = 8000;
+  var POLL_MAX_MS = 60000;
+  var REVENUE_EVERY_MS = 30000;
+  var GET_TIMEOUT_MS = 12000;
+  var POST_TIMEOUT_MS = 30000;
   var HEARTBEAT_EVERY = 5;
-  var msgEl = document.getElementById("econ-msg");
-  var boardEl = document.getElementById("econ-board");
-  var feedEl = document.getElementById("econ-feed");
-  var meterFill = document.getElementById("econ-meter-fill");
-  var meterText = document.getElementById("econ-meter-text");
+
+  function $(id) { return document.getElementById(id); }
+  var msgEl = $("econ-msg");
+  var boardEl = $("econ-board");
+  var feedEl = $("econ-feed");
+  var mineEl = $("econ-mine");
+  var meterFill = $("econ-meter-fill");
+  var meterText = $("econ-meter-text");
+  var statusEl = $("econ-status");
+  var updatedEl = $("econ-updated");
+  var refreshBtn = $("econ-refresh");
+  var claimBtn = $("econ-claim-daily");
+  var claimCountEl = $("econ-claim-count");
+
   var tickCount = 0;
   var inviteCode = "";
+  var depositAddress = "";
+
+  // null = unknown yet, true/false once the server has answered (session based).
+  var signedIn = null;
+  var daemonStarting = false;
+  var headState = "online";
+  var failures = 0;
+  var inflight = false;
+  var lastRevenueAt = 0;
+  var pollTimer = null;
+  var claimDeadline = 0;      // Date.now() ms when the daily claim unlocks
+  var capDeadline = 0;        // Date.now() ms when the daily earn cap resets
+  var capReached = false;
+  var claimLocked = false;
 
   function viewerId() {
     try {
@@ -24,32 +52,9 @@
     }
   }
 
-  function userId() {
-    if (window.MnUserId && typeof window.MnUserId.get === "function") {
-      try {
-        var id = String(window.MnUserId.get() || "").trim();
-        if (id) return id;
-      } catch (_) {}
-    }
-    if (typeof window.getUserId === "function") {
-      try {
-        return String(window.getUserId() || "").trim() || "";
-      } catch (_) {
-        return "";
-      }
-    }
-    return "";
-  }
-
-  /** Signed-in id only: the server credits and debits the session user. */
-  function playId() {
-    return userId();
-  }
-
-  /** Password-verification token from the shared security flow, if still valid. */
+  /** Securely stored password-verification token from the shared security flow, if still valid. */
   function securityToken() {
     try {
-      // Same storage as casino.js / crypto-exchange.js (ISO expiry string).
       var tok = localStorage.getItem("casino_security_token") || "";
       var exp = localStorage.getItem("casino_security_expires") || "";
       if (tok && exp && new Date(exp).getTime() > Date.now() + 5000) return tok;
@@ -57,8 +62,9 @@
     return "";
   }
 
-  function needSignIn() {
-    setMsg("Sign in to earn, spend or get a wallet", true);
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   function setMsg(text, isErr) {
@@ -67,170 +73,356 @@
     msgEl.classList.toggle("err", !!isErr);
   }
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/</g, "&lt;");
+  function needSignIn() {
+    setMsg("Sign in to earn, spend or get a wallet", true);
+  }
+
+  function fmt(n, d) { return Number(n || 0).toFixed(d == null ? 4 : d); }
+
+  function hms(totalSec) {
+    var s = Math.max(0, Math.floor(totalSec));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    function p(v) { return v < 10 ? "0" + v : String(v); }
+    return p(h) + ":" + p(m) + ":" + p(x);
+  }
+
+  function friendlyError(err) {
+    var p = (err && err.payload) || {};
+    var code = String(p.error || (err && err.message) || "");
+    if (err && err.network) return "Can't reach the server - check your connection";
+    if (code === "daily_cap_reached") {
+      var left = p.seconds_until_reset;
+      return "Daily earn cap reached" + (left != null ? " - resets in " + hms(left) : " - resets at 00:00 UTC");
+    }
+    if (code === "already_claimed_today") return "Already claimed today";
+    if (p.code === "SESSION_REQUIRED" || (err && err.status === 401)) return "Sign in to earn, spend or get a wallet";
+    if (p.code === "USER_MISMATCH") return "Signed in as a different account - reload the page";
+    if (p.code === "PASSWORD_VERIFICATION_REQUIRED") return "Password verification required for spends";
+    if (code === "insufficient_mn2") return "Not enough MN2 - top up your wallet";
+    if (code.indexOf("daemon_starting") === 0) return "MN2 daemon is starting - try again in a minute";
+    if (code === "head_unreachable") return "Money machine is offline right now";
+    return code || "Something went wrong";
   }
 
   async function api(path, opts) {
-    var res = await fetch(path, Object.assign({
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-    }, opts || {}));
+    opts = opts || {};
+    var method = (opts.method || "GET").toUpperCase();
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) timer = setTimeout(function () { ctrl.abort(); }, method === "GET" ? GET_TIMEOUT_MS : POST_TIMEOUT_MS);
+    var res;
+    try {
+      res = await fetch(path, Object.assign({
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        credentials: "same-origin",
+        signal: ctrl ? ctrl.signal : undefined,
+      }, opts));
+    } catch (e) {
+      var ne = new Error(e && e.name === "AbortError" ? "timeout" : "network_error");
+      ne.network = true;
+      throw ne;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     var data = await res.json().catch(function () { return {}; });
     if (!res.ok) {
-      var err = (data && (data.error || data.detail)) || ("http_" + res.status);
-      var e = new Error(String(err));
-      e.payload = data;
-      e.status = res.status;
-      throw e;
+      var msg = (data && (data.error || data.detail)) || ("http_" + res.status);
+      var e2 = new Error(String(msg));
+      e2.payload = data;
+      e2.status = res.status;
+      throw e2;
     }
     return data;
   }
 
-  var depositAddress = "";
+  /* ---------- status banner ---------- */
+
+  function showStatus(kind, text) {
+    if (!statusEl) return;
+    statusEl.className = "econ-status" + (kind ? " " + kind : "");
+    statusEl.textContent = text || "";
+    statusEl.hidden = !text;
+  }
+
+  function refreshBanner(extra) {
+    if (failures > 0) {
+      showStatus("err", "Can't reach the server - retrying" + (extra || "") + ". Your earnings are safe.");
+    } else if (signedIn === null) {
+      showStatus("info", "Loading your economy...");
+    } else if (signedIn === false) {
+      showStatus("warn", "Sign in to earn, spend or get a wallet. You can still watch the live numbers below.");
+    } else if (daemonStarting || headState === "starting") {
+      showStatus("warn", "MN2 daemon is starting - earnings are recorded in-app and on-chain payouts resume when it is ready.");
+    } else if (headState === "offline") {
+      showStatus("warn", "Money machine head is offline - presence earning still counts; tips and plays are paused.");
+    } else if (capReached) {
+      showStatus("info", "Daily earn cap reached - resets in " + hms((capDeadline - Date.now()) / 1000) + " (00:00 UTC).");
+    } else {
+      showStatus("", "");
+    }
+  }
+
+  function setLoading(on) {
+    document.body.classList.toggle("econ-loading", !!on);
+    if (refreshBtn) {
+      refreshBtn.disabled = !!on;
+      refreshBtn.textContent = on ? "Refreshing..." : "Refresh";
+    }
+  }
+
+  /* ---------- renderers ---------- */
 
   function renderWallet(info) {
     if (!info) return;
     if (info.deposit_address) depositAddress = String(info.deposit_address);
-    var wBal = document.getElementById("econ-wallet-bal");
-    var wAddr = document.getElementById("econ-wallet-addr");
-    if (wBal && info.mn2_balance != null) {
-      wBal.textContent = "Balance " + Number(info.mn2_balance || 0).toFixed(4) + " MN2";
-    }
+    var wBal = $("econ-wallet-bal");
+    var wAddr = $("econ-wallet-addr");
+    if (wBal && info.mn2_balance != null) wBal.textContent = "Balance " + fmt(info.mn2_balance) + " MN2";
     if (wAddr) {
       wAddr.textContent = depositAddress
-        ? ("Addr " + depositAddress.slice(0, 10) + "…" + depositAddress.slice(-6))
-        : "Address —";
+        ? ("Addr " + depositAddress.slice(0, 10) + "..." + depositAddress.slice(-6))
+        : "Address -";
       wAddr.title = depositAddress || "";
     }
-  }
-
-  function renderMe(me) {
-    if (!me) return;
-    var bal = document.getElementById("econ-balance");
-    var earned = document.getElementById("econ-earned");
-    var streak = document.getElementById("econ-streak");
-    if (bal) bal.textContent = "Balance " + Number(me.mn2_balance || 0).toFixed(4);
-    if (earned) earned.textContent = "Earned " + Number(me.earned_mn2 || 0).toFixed(4);
-    if (streak) streak.textContent = "Streak " + (me.streak_days || 0);
-    renderWallet(me);
-    if (me.invite_code) {
-      inviteCode = me.invite_code;
-      var codeEl = document.getElementById("econ-invite-code");
-      if (codeEl) codeEl.textContent = inviteCode;
-    }
-    var hb = Number(me.heartbeats || 0);
-    tickCount = hb % HEARTBEAT_EVERY;
-    updateMeter(tickCount, Number((me.earn_rules && me.earn_rules.heartbeat_reward_mn2) || 0.002));
   }
 
   function updateMeter(ticks, reward) {
     var t = Math.max(0, Math.min(HEARTBEAT_EVERY, ticks | 0));
     if (meterFill) meterFill.style.width = ((t / HEARTBEAT_EVERY) * 100) + "%";
     if (meterText) meterText.textContent = "Presence tick " + t + "/" + HEARTBEAT_EVERY;
-    var tickEarn = document.getElementById("econ-tick-earn");
+    var tickEarn = $("econ-tick-earn");
     if (tickEarn) tickEarn.textContent = "+" + Number(reward || 0.002).toFixed(3) + " MN2 / tick";
+  }
+
+  function kindLabel(ev) {
+    var k = String(ev.kind || "event");
+    var src = ev.source ? String(ev.source).replace(/_/g, " ") : "";
+    return src && src !== k ? (k + " - " + src) : k;
+  }
+
+  function renderMine(events) {
+    if (!mineEl) return;
+    if (signedIn === false) {
+      mineEl.innerHTML = "<li>Sign in to see your own activity.</li>";
+      return;
+    }
+    if (!events || !events.length) {
+      mineEl.innerHTML = "<li>Nothing yet - claim daily or stay on the page.</li>";
+      return;
+    }
+    mineEl.innerHTML = events.slice(0, 10).map(function (ev) {
+      var when = ev.ts ? new Date(ev.ts * 1000).toLocaleTimeString() : "";
+      var amt = ev.amount_mn2 != null ? (" " + fmt(ev.amount_mn2) + " MN2") : "";
+      return "<li>" + esc(kindLabel(ev)) + amt + (when ? " <span class=\"econ-when\">" + esc(when) + "</span>" : "") + "</li>";
+    }).join("");
+  }
+
+  function renderMe(me) {
+    if (!me) return;
+    var bal = $("econ-balance"), earned = $("econ-earned"), streak = $("econ-streak");
+    if (bal) bal.textContent = "Balance " + fmt(me.mn2_balance);
+    if (earned) earned.textContent = "Earned " + fmt(me.earned_mn2);
+    if (streak) streak.textContent = "Streak " + (me.streak_days || 0);
+    renderWallet(me);
+    if (me.invite_code) {
+      inviteCode = me.invite_code;
+      var codeEl = $("econ-invite-code");
+      if (codeEl) codeEl.textContent = inviteCode;
+    }
+    tickCount = Number(me.heartbeats || 0) % HEARTBEAT_EVERY;
+    updateMeter(tickCount, 0.002);
+    // claim cooldown + cap, anchored to the local clock from server-relative seconds
+    claimDeadline = me.daily_visit_claimed ? Date.now() + Number(me.daily_claim_seconds_left || 0) * 1000 : 0;
+    capReached = !!me.daily_cap_reached;
+    capDeadline = Date.now() + Number(me.daily_reset_seconds_left || 0) * 1000;
+    renderMine(me.recent_activity || []);
+    updateClaimUi();
   }
 
   function renderBoard(rows) {
     if (!boardEl) return;
     if (!rows || !rows.length) {
-      boardEl.innerHTML = "<li>Be first — keep watching.</li>";
+      boardEl.innerHTML = "<li>Be first - keep watching.</li>";
       return;
     }
     boardEl.innerHTML = rows.slice(0, 8).map(function (r) {
-      return "<li><strong>#" + (r.rank || "?") + " " + esc(r.display_name || r.user_id) +
-        "</strong> — " + Number(r.weekly_earned_mn2 != null ? r.weekly_earned_mn2 : r.earned_mn2 || 0).toFixed(4) +
-        " MN2 · streak " + (r.streak_days || 0) + "</li>";
+      return "<li><strong>#" + esc(r.rank || "?") + " " + esc(r.display_name || r.user_id) +
+        "</strong> - " + fmt(r.weekly_earned_mn2 != null ? r.weekly_earned_mn2 : r.earned_mn2) +
+        " MN2 &middot; streak " + esc(r.streak_days || 0) + "</li>";
     }).join("");
   }
 
   function renderFeed(events) {
     if (!feedEl) return;
     if (!events || !events.length) {
-      feedEl.innerHTML = "<li>Waiting for the next earn…</li>";
+      feedEl.innerHTML = "<li>Waiting for the next earn...</li>";
       return;
     }
     feedEl.innerHTML = events.slice(0, 10).map(function (ev) {
       var who = esc(ev.display_name || ev.user_id || "player");
-      var amt = ev.amount_mn2 != null ? (" " + Number(ev.amount_mn2).toFixed(4) + " MN2") : "";
-      return "<li>" + esc(ev.kind || "event") + " · " + who + amt + "</li>";
+      var amt = ev.amount_mn2 != null ? (" " + fmt(ev.amount_mn2) + " MN2") : "";
+      return "<li>" + esc(ev.kind || "event") + " &middot; " + who + amt + "</li>";
     }).join("");
   }
 
-  async function heartbeat() {
-    var uid = playId();
-    if (!uid) return {};
+  function renderRevenue(rev) {
+    var bars = $("econ-rev-bars"), total = $("econ-rev-total"), note = $("econ-rev-note");
+    if (!bars) return;
+    if (!rev || !rev.head_online) {
+      bars.innerHTML = "<p class=\"econ-muted\">Revenue breakdown unavailable while the money machine is " +
+        (rev && rev.head_state === "starting" ? "starting" : "offline") + ".</p>";
+      if (total) total.textContent = "-";
+      return;
+    }
+    var slices = rev.slices || [];
+    var max = 0;
+    slices.forEach(function (s) { max = Math.max(max, Number(s.mn2 || 0)); });
+    if (total) total.textContent = fmt(rev.revenue_mn2, 3) + " MN2";
+    bars.innerHTML = slices.map(function (s) {
+      var pct = max > 0 ? Math.round((Number(s.mn2 || 0) / max) * 100) : 0;
+      return "<div class=\"econ-bar-row\"><span class=\"econ-bar-label\">" + esc(s.label) + "</span>" +
+        "<span class=\"econ-bar\"><span class=\"econ-bar-fill " + esc(s.id) + "\" style=\"width:" + pct + "%\"></span></span>" +
+        "<span class=\"econ-bar-val\">" + fmt(s.mn2, 3) + "</span></div>";
+    }).join("");
+    if (note) note.textContent = "Fee " + (rev.fee_bps / 100).toFixed(2) + "% - " + rev.pack_sales + " pack sales - " + rev.heartbeats + " heartbeats";
+  }
+
+  /* ---------- claim cooldown ---------- */
+
+  function updateClaimUi() {
+    if (!claimBtn) return;
+    var now = Date.now();
+    var leftMs = claimDeadline - now;
+    var cooling = claimDeadline > 0 && leftMs > 0;
+    var busy = claimBtn.getAttribute("data-busy") === "1";
+    var blocked = cooling || (capReached && signedIn);
+    claimLocked = blocked;
+    claimBtn.disabled = busy || cooling;
+    if (cooling) {
+      claimBtn.textContent = "Claimed - next in " + hms(leftMs / 1000);
+    } else if (capReached && signedIn) {
+      claimBtn.textContent = "Claim daily MN2";
+    } else {
+      claimBtn.textContent = "Claim daily MN2";
+    }
+    if (claimCountEl) {
+      if (cooling) claimCountEl.textContent = "Next daily claim in " + hms(leftMs / 1000) + " (00:00 UTC)";
+      else if (capReached && signedIn) claimCountEl.textContent = "Daily earn cap reached - resets in " + hms((capDeadline - now) / 1000);
+      else if (signedIn) claimCountEl.textContent = "Daily claim ready";
+      else claimCountEl.textContent = "";
+    }
+    if (claimDeadline > 0 && leftMs <= 0) {
+      claimDeadline = 0;  // unlocked: refresh once to confirm with the server
+      schedulePoll(0);
+    }
+    if (capReached && capDeadline - now <= 0) {
+      capReached = false;
+      schedulePoll(0);
+    }
+  }
+
+  /* ---------- polling ---------- */
+
+  async function beat() {
     try {
       var r = await api("/api/economy/heartbeat", {
         method: "POST",
-        body: JSON.stringify({
-          viewer_id: viewerId(),
-          page: "/economy/",
-          referrer: document.referrer || "",
-          user_id: uid,
-        }),
+        body: JSON.stringify({ viewer_id: viewerId(), page: "/economy/", referrer: document.referrer || "" }),
       });
+      if (r.me) renderMe(r.me);
+      if (r.earn && r.earn.earned_mn2) setMsg("Presence +" + fmt(r.earn.earned_mn2) + " MN2");
+      headState = r.head_online === false ? (headState === "online" ? "offline" : headState) : "online";
       return r;
     } catch (err) {
-      // Soft path: local earn may still be on the error payload
+      if (err.status === 401) { signedIn = false; return null; }
       if (err.payload && (err.payload.earn || err.payload.me)) return err.payload;
       throw err;
     }
   }
 
-  async function refresh() {
-    var watch = document.getElementById("econ-watch");
-    if (watch) watch.textContent = "Live";
-    try {
-      var hb = await heartbeat();
-      if (hb.me) renderMe(hb.me);
-      if (hb.earn && hb.earn.earned_mn2) {
-        setMsg("Presence +" + Number(hb.earn.earned_mn2).toFixed(4) + " MN2");
-        tickCount = 0;
-        updateMeter(0, 0.002);
-      } else {
-        tickCount = (tickCount + 1) % HEARTBEAT_EVERY;
-        updateMeter(tickCount, 0.002);
-      }
-    } catch (_) {
-      if (watch) watch.textContent = "Reconnecting";
+  async function loadState() {
+    var mon = await api("/api/economy/monitor");
+    signedIn = !!mon.me;
+    headState = mon.head_state || (mon.head_online ? "online" : "offline");
+    if (mon.earn_rules && mon.earn_rules.heartbeat_every) {
+      HEARTBEAT_EVERY = Number(mon.earn_rules.heartbeat_every) || 5;
     }
+    if (mon.me) renderMe(mon.me); else { claimDeadline = 0; capReached = false; renderMine([]); updateClaimUi(); }
+    var views = $("econ-views");
+    if (views) views.textContent = "Views " + (mon.views_total || 0);
+    renderBoard(mon.weekly_highscore && mon.weekly_highscore.length ? mon.weekly_highscore : (mon.highscore || []));
+    renderFeed(mon.activity || []);
+    return mon;
+  }
 
+  async function loadRevenue(force) {
+    if (!force && Date.now() - lastRevenueAt < REVENUE_EVERY_MS) return;
+    lastRevenueAt = Date.now();
+    try { renderRevenue(await api("/api/economy/revenue")); } catch (_) { /* keep the last bars */ }
+  }
+
+  /** One refresh pass. withBeat=false for the manual button / after actions (no presence tick). */
+  async function pass(withBeat) {
+    if (inflight) return;
+    inflight = true;
+    setLoading(true);
+    var watch = $("econ-watch");
     try {
-      var mon = await api("/api/economy/monitor");
-      if (mon.me) renderMe(mon.me);
-      if (mon.earn_rules && mon.earn_rules.heartbeat_every) {
-        HEARTBEAT_EVERY = Number(mon.earn_rules.heartbeat_every) || 5;
-      }
-      var views = document.getElementById("econ-views");
-      if (views) views.textContent = "Views " + (mon.views_total || 0);
-      var rows = mon.weekly_highscore && mon.weekly_highscore.length
-        ? mon.weekly_highscore
-        : (mon.highscore || []);
-      renderBoard(rows);
-      renderFeed(mon.activity || []);
-    } catch (_) {
-      setMsg("Monitor offline — keep the tab open", true);
+      if (withBeat && signedIn !== false && !document.hidden) await beat();
+      await loadState();
+      await loadRevenue(false);
+      failures = 0;
+      if (watch) watch.textContent = "Live";
+      if (updatedEl) updatedEl.textContent = "Updated " + new Date().toLocaleTimeString();
+    } catch (err) {
+      failures += 1;
+      if (watch) watch.textContent = "Reconnecting";
+    } finally {
+      inflight = false;
+      setLoading(false);
+      refreshBanner(failures ? " in " + Math.round(nextDelay() / 1000) + "s" : "");
+      schedulePoll();
+    }
+  }
+
+  function nextDelay() {
+    return Math.min(POLL_MAX_MS, POLL_MS * Math.pow(2, Math.max(0, failures - 1)));
+  }
+
+  function schedulePoll(delay) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(function () {
+      if (document.hidden) { schedulePoll(); return; }  // paused while the tab is hidden
+      pass(true);
+    }, delay != null ? delay : nextDelay());
+  }
+
+  /* ---------- actions (one at a time per button) ---------- */
+
+  async function guarded(btn, fn) {
+    if (btn && btn.getAttribute("data-busy") === "1") return;
+    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
+    try { return await fn(); }
+    finally {
+      if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; }
+      updateClaimUi();
     }
   }
 
   async function ensureWallet() {
-    var uid = playId();
-    if (!uid) {
-      needSignIn();
-      return null;
-    }
+    if (signedIn === false) { needSignIn(); return null; }
     try {
-      var r = await api("/api/economy/wallet", {
-        method: "POST",
-        body: JSON.stringify({ user_id: uid }),
-      });
+      var r = await api("/api/economy/wallet", { method: "POST", body: JSON.stringify({}) });
       renderWallet(r);
+      daemonStarting = !!r.daemon_starting;
       if (r.ok) setMsg("Wallet ready");
-      else setMsg(String(r.wallet_error || "wallet_failed"), true);
+      else if (daemonStarting) setMsg("MN2 daemon is starting - wallet address will appear shortly", true);
+      else setMsg(friendlyError({ message: String(r.wallet_error || "wallet_failed") }), true);
+      refreshBanner();
       return r;
     } catch (err) {
-      setMsg(String(err.message || err), true);
+      if (err.status === 401) { signedIn = false; refreshBanner(); }
+      setMsg(friendlyError(err), true);
       return null;
     }
   }
@@ -238,181 +430,137 @@
   async function copyWallet() {
     if (!depositAddress) await ensureWallet();
     if (!depositAddress) return;
-    try {
-      await navigator.clipboard.writeText(depositAddress);
-      setMsg("Deposit address copied");
-    } catch (_) {
-      setMsg(depositAddress);
-    }
+    try { await navigator.clipboard.writeText(depositAddress); setMsg("Deposit address copied"); }
+    catch (_) { setMsg(depositAddress); }
   }
 
   async function claimDaily() {
-    var uid = playId();
-    if (!uid) return needSignIn();
-    setMsg("Claiming…");
+    if (signedIn === false) return needSignIn();
+    if (claimLocked && claimDeadline > Date.now()) return;
+    setMsg("Claiming...");
     try {
       await ensureWallet();
-      var r = await api("/api/economy/claim-daily", {
-        method: "POST",
-        body: JSON.stringify({ user_id: uid }),
-      });
-      var chainBits = "";
-      if (r.chain_txid) chainBits = " · tx " + String(r.chain_txid).slice(0, 12) + "…";
-      else if (r.credit && r.credit.chain_txid) chainBits = " · tx " + String(r.credit.chain_txid).slice(0, 12) + "…";
-      setMsg("Daily +" + Number(r.earned_mn2 || 0).toFixed(4) + " · streak " + (r.streak_days || 1) + chainBits);
+      var r = await api("/api/economy/claim-daily", { method: "POST", body: JSON.stringify({}) });
+      var tx = r.chain_txid || (r.credit && r.credit.chain_txid) || "";
+      setMsg("Daily +" + fmt(r.earned_mn2) + " - streak " + (r.streak_days || 1) + (tx ? " - tx " + String(tx).slice(0, 12) + "..." : ""));
       if (r.me) renderMe(r.me);
-      await refresh();
     } catch (err) {
       var p = err.payload || {};
-      if (p.error === "already_claimed_today") {
-        setMsg("Already claimed today · streak " + (p.streak_days || "?"));
-      } else {
-        setMsg(String(err.message || err), true);
-      }
+      if (p.me) renderMe(p.me);
+      if (p.error === "already_claimed_today") setMsg("Already claimed today - streak " + (p.streak_days || "?"));
+      else setMsg(friendlyError(err), true);
     }
+    await pass(false);
   }
 
   async function tip(amount) {
-    var uid = playId();
-    if (!uid) return needSignIn();
-    setMsg("Tipping " + amount + "…");
+    if (signedIn === false) return needSignIn();
+    setMsg("Tipping " + amount + "...");
     try {
       var r = await api("/api/economy/tip", {
         method: "POST",
-        body: JSON.stringify({
-          amount_mn2: amount,
-          user_id: uid,
-          from_user: uid,
-          verification_token: securityToken(),
-          note: "economy quick tip",
-        }),
+        body: JSON.stringify({ amount_mn2: amount, verification_token: securityToken(), note: "economy quick tip" }),
       });
-      setMsg("Tipped " + Number(r.debited_mn2 || amount).toFixed(4) +
-        " · bonus +" + Number(r.commit_bonus_mn2 || 0).toFixed(4));
+      setMsg("Tipped " + fmt(r.debited_mn2 || amount) + " - bonus +" + fmt(r.commit_bonus_mn2));
       if (r.me) renderMe(r.me);
-      await refresh();
     } catch (err) {
       var p = err.payload || {};
-      if (p.error === "insufficient_mn2") {
-        setMsg("Need " + (p.need_mn2 || amount) + " MN2 — top up wallet", true);
-      } else {
-        setMsg(String(err.message || err), true);
-      }
+      if (p.error === "insufficient_mn2") setMsg("Need " + (p.need_mn2 || amount) + " MN2 - top up wallet", true);
+      else setMsg(friendlyError(err), true);
     }
+    await pass(false);
   }
 
   async function makeInvite() {
-    var uid = playId();
-    if (!uid) return needSignIn();
+    if (signedIn === false) return needSignIn();
     try {
-      var r = await api("/api/economy/invite?user_id=" + encodeURIComponent(uid));
+      var r = await api("/api/economy/invite");
       inviteCode = r.invite_code || "";
-      var codeEl = document.getElementById("econ-invite-code");
-      if (codeEl) codeEl.textContent = inviteCode || "—";
+      var codeEl = $("econ-invite-code");
+      if (codeEl) codeEl.textContent = inviteCode || "-";
       setMsg(inviteCode ? ("Code ready: " + inviteCode) : "No code");
-    } catch (err) {
-      setMsg(String(err.message || err), true);
-    }
+    } catch (err) { setMsg(friendlyError(err), true); }
   }
 
   async function copyInvite() {
     if (!inviteCode) await makeInvite();
     if (!inviteCode) return;
     var link = window.location.origin + "/economy/?ref=" + encodeURIComponent(inviteCode);
-    try {
-      await navigator.clipboard.writeText(link);
-      setMsg("Invite link copied");
-    } catch (_) {
-      setMsg(link);
-    }
+    try { await navigator.clipboard.writeText(link); setMsg("Invite link copied"); }
+    catch (_) { setMsg(link); }
   }
 
   async function redeemInvite() {
-    var uid = playId();
-    if (!uid) return needSignIn();
-    var code = ((document.getElementById("econ-invite-in") || {}).value || "").trim();
-    if (!code) {
-      setMsg("Enter a friend code", true);
-      return;
-    }
+    if (signedIn === false) return needSignIn();
+    var code = (($("econ-invite-in") || {}).value || "").trim();
+    if (!code) { setMsg("Enter a friend code", true); return; }
     try {
-      var r = await api("/api/economy/invite", {
-        method: "POST",
-        body: JSON.stringify({ user_id: uid, code: code }),
-      });
-      setMsg("Welcome +" + Number(r.join_bonus_mn2 || 0).toFixed(4) + " MN2");
+      var r = await api("/api/economy/invite", { method: "POST", body: JSON.stringify({ code: code }) });
+      setMsg("Welcome +" + fmt(r.join_bonus_mn2) + " MN2");
       if (r.me) renderMe(r.me);
-      await refresh();
-    } catch (err) {
-      setMsg(String(err.message || err), true);
-    }
+    } catch (err) { setMsg(friendlyError(err), true); }
+    await pass(false);
   }
 
-  var playOut = document.getElementById("econ-play-out");
+  var playOut = $("econ-play-out");
 
   async function runPlay(action) {
-    var uid = playId();
-    if (!uid) return needSignIn();
-    setMsg("Running " + action + "…");
-    if (playOut) playOut.textContent = "Running " + action + "…";
+    if (signedIn === false) return needSignIn();
+    setMsg("Running " + action + "...");
+    if (playOut) playOut.textContent = "Running " + action + "...";
     try {
-      var wallet = await ensureWallet();
+      await ensureWallet();
       var r = await api("/api/economy/play/run", {
         method: "POST",
-        body: JSON.stringify({
-          action: action,
-          player_id: uid,
-          user_id: uid,
-          verification_token: securityToken(),
-        }),
+        body: JSON.stringify({ action: action, verification_token: securityToken() }),
       });
-      setMsg("Play " + action + " · ok");
+      setMsg("Play " + action + " - ok");
       if (r.me) renderMe(r.me);
       if (playOut) playOut.textContent = JSON.stringify(r, null, 2).slice(0, 1800);
-      await refresh();
     } catch (err) {
-      setMsg(String(err.message || err), true);
-      if (playOut) playOut.textContent = String(err.message || err);
+      setMsg(friendlyError(err), true);
+      if (playOut) playOut.textContent = friendlyError(err);
     }
+    await pass(false);
   }
 
-  var claimBtn = document.getElementById("econ-claim-daily");
-  if (claimBtn) claimBtn.addEventListener("click", claimDaily);
-  var walletBtn = document.getElementById("econ-wallet-ensure");
-  if (walletBtn) walletBtn.addEventListener("click", ensureWallet);
-  var walletCopy = document.getElementById("econ-wallet-copy");
-  if (walletCopy) walletCopy.addEventListener("click", copyWallet);
+  /* ---------- wiring ---------- */
+
+  function on(id, fn) { var el = $(id); if (el) el.addEventListener("click", function () { guarded(el, fn); }); }
+  on("econ-claim-daily", claimDaily);
+  on("econ-wallet-ensure", ensureWallet);
+  on("econ-wallet-copy", copyWallet);
+  on("econ-invite-make", makeInvite);
+  on("econ-invite-copy", copyInvite);
+  on("econ-invite-redeem", redeemInvite);
+  if (refreshBtn) refreshBtn.addEventListener("click", function () { loadRevenue(true); pass(false); });
   document.querySelectorAll("[data-tip]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      tip(parseFloat(btn.getAttribute("data-tip") || "0.05"));
+      guarded(btn, function () { return tip(parseFloat(btn.getAttribute("data-tip") || "0.05")); });
     });
   });
   document.querySelectorAll("[data-play]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      runPlay(btn.getAttribute("data-play") || "list");
+      guarded(btn, function () { return runPlay(btn.getAttribute("data-play") || "list"); });
     });
   });
-  var invMake = document.getElementById("econ-invite-make");
-  if (invMake) invMake.addEventListener("click", makeInvite);
-  var invCopy = document.getElementById("econ-invite-copy");
-  if (invCopy) invCopy.addEventListener("click", copyInvite);
-  var invRedeem = document.getElementById("econ-invite-redeem");
-  if (invRedeem) invRedeem.addEventListener("click", redeemInvite);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) schedulePoll(0);
+  });
 
   try {
     var ref = new URLSearchParams(window.location.search).get("ref");
-    if (ref && playId()) {
-      api("/api/economy/invite", {
-        method: "POST",
-        body: JSON.stringify({ user_id: playId(), code: ref }),
-      }).then(function (r) {
-        if (r && r.ok) setMsg("Welcome bonus +" + Number(r.join_bonus_mn2 || 0).toFixed(4) + " MN2");
+    if (ref) {
+      api("/api/economy/invite", { method: "POST", body: JSON.stringify({ code: ref }) }).then(function (r) {
+        if (r && r.ok) setMsg("Welcome bonus +" + fmt(r.join_bonus_mn2) + " MN2");
       }).catch(function () {});
     }
   } catch (_) {}
 
-  ensureWallet().finally(function () {
-    refresh();
-    setInterval(refresh, 8000);
-  });
+  setInterval(updateClaimUi, 1000);
+  refreshBanner();
+  // First pass: learn the session state, then (if signed in) make sure a wallet exists.
+  pass(false).then(function () {
+    if (signedIn) return ensureWallet();
+  }).then(function () { schedulePoll(); });
 })();
