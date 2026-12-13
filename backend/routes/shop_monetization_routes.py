@@ -9,28 +9,30 @@ shop_routes module stays focused on the core catalog/purchase flow.
 from flask import Blueprint, jsonify, request
 
 from backend.services import shop_monetization_service as mon
+from backend.services.account_resolution_service import (
+    money_auth_error,
+    private_read_mismatch_response,
+    resolve_money_user_id,
+    resolve_private_read_user_id,
+)
 
 shop_monetization_bp = Blueprint("shop_monetization", __name__)
 
 
-def _uid():
-    from backend.services.account_resolution_service import resolve_user_id
+def _read_uid():
+    """Private reads: session-first. Returns (user_id, error_response).
 
-    return resolve_user_id(use_identification=False)
-
-
-def _req_uid(data):
-    return (
-        (data.get("user_id") if isinstance(data, dict) else None)
-        or request.args.get("user_id")
-        or _uid()
-    )
+    A conflicting ?user_id= gets 403 USER_MISMATCH; guests get the guest identity.
+    """
+    uid, reason = resolve_private_read_user_id()
+    if reason == "claim_mismatch":
+        body, status = private_read_mismatch_response()
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 def _money_uid(data):
     """POST spend paths: session-bound only."""
-    from backend.services.account_resolution_service import money_auth_error, resolve_money_user_id
-
     claimed = (data.get("user_id") if isinstance(data, dict) else None) or request.args.get("user_id")
     uid, reason = resolve_money_user_id(claimed)
     if not uid:
@@ -42,7 +44,9 @@ def _money_uid(data):
 @shop_monetization_bp.route("/api/shop/monetization/overview", methods=["GET"])
 def monetization_overview():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "user_id": user_id, "overview": mon.get_overview(user_id),
                         "version": mon.get_config().get("version") or "9.2.0"}), 200
     except Exception as e:
@@ -54,7 +58,9 @@ def monetization_overview():
 @shop_monetization_bp.route("/api/shop/vip/status", methods=["GET"])
 def vip_status():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "user_id": user_id, "vip": mon.get_vip_status(user_id)}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -78,7 +84,9 @@ def vip_claim_daily():
 @shop_monetization_bp.route("/api/shop/mystery-boxes", methods=["GET"])
 def mystery_boxes():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "boxes": mon.list_mystery_boxes(user_id)}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e), "boxes": []}), 500
@@ -106,7 +114,9 @@ def open_box():
 @shop_monetization_bp.route("/api/shop/spin-wheel", methods=["GET"])
 def spin_status():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "user_id": user_id, "spin": mon.get_spin_status(user_id)}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -158,7 +168,9 @@ def gift():
 @shop_monetization_bp.route("/api/shop/gifts", methods=["GET"])
 def gifts():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         limit = min(int(request.args.get("limit", 50)), 200)
         return jsonify({"success": True, "user_id": user_id, **mon.list_gifts(user_id, limit=limit)}), 200
     except Exception as e:
@@ -170,7 +182,9 @@ def gifts():
 @shop_monetization_bp.route("/api/shop/loyalty", methods=["GET"])
 def loyalty():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "user_id": user_id, "loyalty": mon.get_loyalty(user_id)}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -224,7 +238,9 @@ def auction_featured():
 @shop_monetization_bp.route("/api/shop/top25/status", methods=["GET"])
 def top25_status():
     try:
-        user_id = request.args.get("user_id") or _uid()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
         return jsonify({"success": True, "user_id": user_id, "top25": mon.get_top25_status(user_id)}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500

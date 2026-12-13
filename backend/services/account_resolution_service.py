@@ -292,3 +292,48 @@ def money_auth_error(reason: str):
         "code": "ACCOUNT_REQUIRED",
         "auth_state": "guest",
     }, 401
+
+
+def resolve_private_read_user_id(claimed_user_id: Optional[str] = None) -> Tuple[str, str]:
+    """
+    Resolve identity for private (per-user) reads. Session is authoritative.
+
+    - Signed-in session: returns (session_uid, "session"). A conflicting claimed
+      user_id (arg, JSON body, or ?user_id=) yields (session_uid, "claim_mismatch").
+    - No session (guest / signed out / idle logoff): the claim is ignored and
+      ("default_user", "guest") is returned so callers can serve a guest-empty payload.
+    """
+    if enforce_inactivity_timeout() or is_signed_out():
+        return "default_user", "guest"
+
+    uid, source = resolve_user_id_with_source(
+        from_body=False,
+        from_query=False,
+        use_session=True,
+        use_identification=False,
+    )
+    if source != "session" or not uid or uid.strip().lower() == "default_user":
+        return "default_user", "guest"
+
+    claimed = (claimed_user_id or "").strip()
+    if not claimed:
+        try:
+            data = request.get_json(silent=True) or {}
+            claimed = str(data.get("user_id") or "").strip() if isinstance(data, dict) else ""
+        except Exception:
+            claimed = ""
+    if not claimed:
+        claimed = str(request.args.get("user_id") or "").strip()
+
+    if claimed and claimed.lower() != "default_user" and claimed != uid:
+        return uid, "claim_mismatch"
+    return uid, "session"
+
+
+def private_read_mismatch_response():
+    """JSON body + HTTP status for a private read whose claimed user_id differs from the session."""
+    return {
+        "success": False,
+        "error": "user_id does not match the signed-in account.",
+        "code": "USER_MISMATCH",
+    }, 403

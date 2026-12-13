@@ -9,6 +9,10 @@ from typing import Any, Dict
 
 from backend.services.shop_catalog_seed import build_seed_shop_items as _seed_shop_items
 from backend.services.shop_api_hit_service import get_hit_stats, record_hit
+from backend.services.account_resolution_service import (
+    private_read_mismatch_response,
+    resolve_private_read_user_id,
+)
 
 shop_bp = Blueprint('shop', __name__)
 
@@ -20,10 +24,18 @@ USE_SHOP_V3 = os.environ.get("USE_SHOP_V3", "true").strip().lower() in ("1", "tr
 SHOP_UI_VERSION = "9.3.0"
 
 
-def _resolve_user_id():
-    """Resolve user_id from session/request (no fingerprint mint for shop reads)."""
-    from backend.services.account_resolution_service import resolve_user_id
-    return resolve_user_id(use_identification=False)
+def _resolve_read_user_id():
+    """Session-first identity for private reads.
+
+    Returns (user_id, error_response). A signed-in session wins; a conflicting claimed
+    user_id yields a 403 USER_MISMATCH response; with no session the claim is ignored
+    and the guest identity ("default_user") is returned.
+    """
+    uid, reason = resolve_private_read_user_id()
+    if reason == "claim_mismatch":
+        body, status = private_read_mismatch_response()
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 def _resolve_money_user_id(claimed=None):
@@ -1015,7 +1027,9 @@ def shop_integration_health():
 def get_shop_currency():
     """Get user currency for shop"""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
         
         # Try to get currency from unified points system
         try:
@@ -1088,7 +1102,9 @@ def get_paypal_shop_items():
 def get_digital_goods_catalog():
     """Digital goods catalog with ownership/download metadata for Phase 2 delivery."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
         goods = []
         for good in _digital_goods_config():
             iid = good.get("id")
@@ -1130,7 +1146,16 @@ def download_digital_good(item_id):
             return jsonify({'success': False, 'error': 'Digital good not found'}), 404
 
         is_free = (good.get("delivery") == "free_info") or float(good.get("price_usd") or 0) <= 0 and int(good.get("price_coins") or 0) <= 0
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
+        if not is_free and user_id == 'default_user':
+            return jsonify({
+                'success': False,
+                'error': 'Sign in to download purchased digital goods.',
+                'code': 'ACCOUNT_REQUIRED',
+                'item_id': item_id,
+            }), 401
         if not is_free and not _user_owns_shop_item(user_id, item_id):
             return jsonify({
                 'success': False,
@@ -1697,8 +1722,12 @@ def _merge_mn2_service_purchases(user_id: str, purchases: list, limit: int = 50)
 def shop_purchases():
     """Get purchase history for user (requires migration)."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
         limit = min(int(request.args.get('limit', 50)), 100)
+        if user_id == 'default_user':
+            return jsonify({'success': True, 'user_id': user_id, 'purchases': [], 'guest': True}), 200
         try:
             from backend.services.shop_db_service import get_purchases
             purchases = get_purchases(user_id, limit=limit)
@@ -1714,7 +1743,11 @@ def shop_purchases():
 def shop_inventory():
     """Get user inventory (requires migration)."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
+        if user_id == 'default_user':
+            return jsonify({'success': True, 'user_id': user_id, 'inventory': [], 'guest': True}), 200
         try:
             from backend.services.shop_db_service import get_inventory
             inventory = get_inventory(user_id)
@@ -1729,7 +1762,7 @@ def shop_inventory():
             if good and good.get("delivery") in ("download", "free_info", "inventory"):
                 path = _artifact_abs_path(good)
                 if path and os.path.isfile(path):
-                    ent["download_url"] = f"/api/shop/digital-goods/{iid}/download?user_id={user_id}"
+                    ent["download_url"] = f"/api/shop/digital-goods/{iid}/download"
                     ent["digital_good"] = True
             enriched.append(ent)
         return jsonify({'success': True, 'user_id': user_id, 'inventory': enriched}), 200
@@ -1777,14 +1810,20 @@ def shop_auction_listings():
 def shop_auction_my_listings():
     """Shop v5 auction house: listings bought/sold/active for a profile."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
+        if user_id == 'default_user':
+            return jsonify({
+                'success': True, 'user_id': user_id, 'selling': [], 'bought': [], 'sold': [], 'guest': True,
+            }), 200
         limit = min(int(request.args.get('limit', 100)), 200)
         from backend.services.shop_auction_service import list_user_listings
         return jsonify({'success': True, 'user_id': user_id, **list_user_listings(user_id, limit=limit)}), 200
     except Exception as e:
         return jsonify({
             'success': True,
-            'user_id': request.args.get('user_id') or 'default_user',
+            'user_id': 'default_user',
             'selling': [],
             'bought': [],
             'sold': [],
@@ -1973,7 +2012,13 @@ def super_stack_inventory():
 def shop_analytics():
     """Aggregate analytics: popular items, revenue by item/category, refund stats. Optional user_id for that user's spending."""
     try:
-        user_id = request.args.get('user_id')
+        user_id = None
+        if request.args.get('user_id'):
+            user_id, denied = _resolve_read_user_id()
+            if denied:
+                return denied
+            if user_id == 'default_user':
+                user_id = None
         limit = min(int(request.args.get('limit', 10)), 50)
         days = request.args.get('days', type=int)
         from backend.services.shop_db_service import (
@@ -2001,7 +2046,9 @@ def shop_analytics():
 def shop_paypal_control_panel():
     """PayPal conversion control panel payload for profile/debugger cards."""
     try:
-        user_id = request.args.get('user_id') or _resolve_user_id()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
         best_agent = {}
         top_agent_offers = []
         booster_cards = []
@@ -2181,7 +2228,9 @@ def shop_ai_recommendations():
         else:
             data = request.args.to_dict()
 
-        user_id = (data.get('user_id') or _resolve_user_id() or 'default_user').strip()
+        user_id, denied = _resolve_read_user_id()
+        if denied:
+            return denied
         budget  = int(data.get('budget', 500))
         focus   = (data.get('focus') or 'value').strip()
 
