@@ -20,9 +20,19 @@ SHOP_UI_VERSION = "9.2.0"
 
 
 def _resolve_user_id():
-    """Resolve user_id from session, request, or identification."""
+    """Resolve user_id from session/request (no fingerprint mint for shop reads)."""
     from backend.services.account_resolution_service import resolve_user_id
-    return resolve_user_id()
+    return resolve_user_id(use_identification=False)
+
+
+def _resolve_money_user_id(claimed=None):
+    """Session-bound buyer only — refuse guest / spoofed user_id on spend."""
+    from backend.services.account_resolution_service import money_auth_error, resolve_money_user_id
+    uid, reason = resolve_money_user_id(claimed)
+    if not uid:
+        body, status = money_auth_error(reason)
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 def _booster_sku_map():
@@ -1099,9 +1109,10 @@ def shop_purchase():
     try:
         data = request.get_json() or {}
         item_id = data.get('item_id') or request.form.get('item_id')
-        user_id = (
-            data.get('user_id') or request.form.get('user_id') or request.args.get('user_id')
-        ) or _resolve_user_id()
+        claimed = data.get('user_id') or request.form.get('user_id') or request.args.get('user_id')
+        user_id, denied = _resolve_money_user_id(claimed)
+        if denied:
+            return denied
         quantity = int(data.get('quantity', 1))
         
         if not item_id:

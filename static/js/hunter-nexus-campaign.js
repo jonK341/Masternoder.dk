@@ -35,11 +35,12 @@
 
   function userId() {
     try {
-      const u = localStorage.getItem("game_user_id") || (window.MnUserId ? window.MnUserId.read() : '');
-      localStorage.setItem("game_user_id", u);
-      return u;
+      if (window.MnUserId && typeof window.MnUserId.read === 'function') {
+        return window.MnUserId.read() || '';
+      }
+      return localStorage.getItem("game_user_id") || localStorage.getItem("user_id") || '';
     } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'hunter-nexus-campaign.js', context: 'catch' }); }
-      return (window.MnUserId ? window.MnUserId.read() : '');
+      return (window.MnUserId ? window.MnUserId.read() : '') || '';
     }
   }
 

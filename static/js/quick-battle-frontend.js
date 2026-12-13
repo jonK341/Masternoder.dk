@@ -13,13 +13,10 @@ class QuickBattleFrontend {
     
     getUserId() {
         // Share the same profile identity as Battle, Game, Lab, and Profile.
-        let userId = localStorage.getItem('game_user_id') || localStorage.getItem('user_id');
-        if (!userId) {
-            userId = 'anonymous_' + Date.now();
-            localStorage.setItem('game_user_id', userId);
+        if (window.MnUserId && typeof window.MnUserId.read === 'function') {
+            return window.MnUserId.read() || '';
         }
-        localStorage.setItem('user_id', userId);
-        return userId;
+        return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || '';
     }
     
     init() {

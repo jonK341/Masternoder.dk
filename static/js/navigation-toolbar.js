@@ -1103,9 +1103,14 @@
     window.logout = function() {
         if (confirm('Logout?')) {
             fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' }).catch(function() { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'navigation-toolbar.js', context: 'catch' }); }});
-            localStorage.removeItem('game_user_id');
-            localStorage.removeItem('user_id');
-            localStorage.removeItem('user_token');
+            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                window.MnUserId.clear();
+            } else {
+                localStorage.removeItem('game_user_id');
+                localStorage.removeItem('user_id');
+                localStorage.removeItem('mn_user_id');
+                localStorage.removeItem('user_token');
+            }
             window.location.href = '/';
         }
     };

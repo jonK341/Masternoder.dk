@@ -245,9 +245,15 @@ def user_identity_full():
     Return full user identity and account data for the profile: user_id, resolution source,
     session state, stored identifiers (sanitized), and where progress is stored.
     """
+    from backend.services.account_resolution_service import is_signed_out
+
     user_id, resolution_source = resolve_user_id_with_source(from_body=True, from_query=True)
+    signed_out = is_signed_out() or resolution_source == "signed_out"
+    if signed_out:
+        user_id = "default_user"
+        resolution_source = "signed_out"
     user_index = _user_index_from_id(user_id)
-    session_bound = resolution_source == "session"
+    session_bound = resolution_source == "session" and not signed_out
 
     # Stored identifiers (sanitized for client: no raw IP, fingerprint truncated)
     identifiers_display = {}
@@ -296,16 +302,25 @@ def user_identity_full():
     if not isinstance(linked_providers, list):
         linked_providers = []
 
+    display_name = preferences.get("display_name") or (profile or {}).get("username") or user_id
+    if signed_out:
+        display_name = "Guest"
+        identifiers_display = {}
+        linked_providers = []
+        progress_stores = []
+
     return jsonify({
         "success": True,
         "user_id": user_id,
         "user_index": user_index,
         "session_bound": session_bound,
+        "signed_out": signed_out,
+        "auth_state": "guest" if signed_out or not session_bound else "authenticated",
         "resolution_source": resolution_source,
         "identity_model": {
             "anonymous_device_id": identifiers_display.get("ip_hash") or f"browser:{user_index}",
             "authenticated_user_id": user_id if session_bound else None,
-            "display_name": preferences.get("display_name") or (profile or {}).get("username") or user_id,
+            "display_name": display_name,
             "linked_providers": linked_providers,
         },
         "identifiers": identifiers_display,
@@ -439,7 +454,19 @@ def user_account_delete():
         update_settings(user_id, {"privacy": "private", "notifications_enabled": False, "email_notifications": False})
     except Exception:
         pass
-    return jsonify({"success": bool(result.get("success")), "user_id": user_id, "deleted": bool(result.get("success")), "mode": "soft_delete", "profile_result": result}), 200 if result.get("success") else 400
+    return jsonify({
+        "success": bool(result.get("success")),
+        "user_id": user_id,
+        "deleted": bool(result.get("success")),
+        "mode": "soft_delete",
+        "retention": {
+            "profile_hidden": True,
+            "data_kept": True,
+            "hard_delete": "not_available",
+            "note": "Soft-delete hides the profile and turns off notifications. Ledger/wallet rows are retained; hard-delete is not offered yet.",
+        },
+        "profile_result": result,
+    }), 200 if result.get("success") else 400
 
 
 @user_account_bp.route("/api/user/linked-providers", methods=["GET", "POST"])

@@ -76,6 +76,13 @@ class UserIdentification {
 
             if (response.ok) {
                 const data = await response.json();
+                if (data.signed_out || data.guest || data.auth_state === 'guest') {
+                    this.userId = null;
+                    if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                        window.MnUserId.clear();
+                    }
+                    return null;
+                }
                 if (data.success && this._isUsableUserId(data.user_id)) {
                     this.userId = String(data.user_id).trim();
                     

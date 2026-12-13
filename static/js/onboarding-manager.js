@@ -22,16 +22,10 @@ class OnboardingManager {
      * Get user ID from localStorage or generate one
      */
     getUserId() {
-        let userId = localStorage.getItem('game_user_id') || localStorage.getItem('user_id');
-        
-        if (!userId) {
-            // Generate a temporary user ID
-            userId = 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-            localStorage.setItem('game_user_id', userId);
-            localStorage.setItem('user_id', userId);
+        if (window.MnUserId && typeof window.MnUserId.read === 'function') {
+            return window.MnUserId.read() || '';
         }
-        
-        return userId;
+        return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || '';
     }
 
     /**

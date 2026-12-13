@@ -495,6 +495,17 @@
             min-width: 180px;
         }
         .account-status { font-size: 0.85rem; color: #00ff88; }
+        .account-action-banner {
+            margin: 0 0 12px 0;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 170, 0, 0.45);
+            background: rgba(255, 170, 0, 0.12);
+            color: #ffcc66;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        .account-action-banner[hidden] { display: none !important; }
         .social-status { color: #00d4ff; }
         .social-login-label { font-size: 0.9rem; opacity: 0.9; }
         .social-btn {
@@ -833,6 +844,7 @@
             <div class="section-card account-card-top" id="profile-section-account" data-profile-route="account">
                 <h2 class="section-title">Account &amp; Login</h2>
                 <p class="profile-lede">Create an account or sign in. Your user ID stays in this browser until you clear it.</p>
+                <div id="account-action-banner" class="account-action-banner" hidden role="status" aria-live="polite"></div>
                 <div class="account-row">
                     <label style="font-weight: 600;">User ID:</label>
                     <input type="text" id="account-user-id" placeholder="default_user" class="account-input">
@@ -2323,7 +2335,9 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Session revoke failed');
-                    if (status) status.textContent = 'Session revoked.';
+                    if (status) {
+                        status.textContent = 'Other device revoked. You stay signed in here. Use Logout to sign out this browser.';
+                    }
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Session revoke failed.';
@@ -2349,7 +2363,9 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Delete failed');
-                    if (status) status.textContent = 'Account soft-deleted. Profile is now private.';
+                    if (status) {
+                        status.textContent = 'Account soft-deleted. Profile is private; data is retained (hard-delete not available yet).';
+                    }
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Delete failed.';
@@ -2923,19 +2939,41 @@
             async loadUserIdentity() {
                 const content = document.getElementById('user-identity-content');
                 const syncBtn = document.getElementById('sync-session-btn');
-                const syncStatus = document.getElementById('sync-session-status');
-                const browserUid = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId();
-                if (!browserUid) return;
+                const actionBanner = document.getElementById('account-action-banner');
+                const browserUid = (window.MnUserId && typeof window.MnUserId.read === 'function')
+                    ? (window.MnUserId.read() || '')
+                    : (localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId() || '');
                 try {
-                    const r = await fetch(`${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`);
+                    const url = browserUid
+                        ? `${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`
+                        : `${window.location.origin}/api/user/identity`;
+                    const r = await fetch(url, { credentials: 'same-origin' });
                     const data = r.ok ? await r.json() : {};
                     if (!content) return;
                     if (!data.success) {
                         content.innerHTML = '<p class="info-message">Could not load identity. Progress is still stored under your user_id when you use the site.</p>';
                         return;
                     }
+                    const signedOut = data.signed_out === true || data.auth_state === 'guest';
+                    if (actionBanner) {
+                        if (signedOut) {
+                            actionBanner.hidden = false;
+                            actionBanner.textContent = 'Guest mode — logged out on this browser. Use this ID / Login / Create to sign in. Logout does not revoke other devices.';
+                        } else {
+                            actionBanner.hidden = true;
+                            actionBanner.textContent = '';
+                        }
+                    }
+                    if (signedOut) {
+                        content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
+                            '<div><strong>Auth</strong>: Guest (signed out)</div>' +
+                            '<div><strong>Browser</strong>: <code>(cleared)</code></div>' +
+                            '<div>Fingerprint will not auto-bind until you Use this ID, Login, or Create.</div>' +
+                            '</div>';
+                        return;
+                    }
                     const serverUid = data.user_id || '—';
-                    const match = (serverUid === browserUid);
+                    const match = browserUid && (serverUid === browserUid);
                     const sessionBound = data.session_bound === true;
                     const source = data.resolution_source || '—';
                     let storesHtml = '';
@@ -2955,7 +2993,7 @@
                     }
                     content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
                         '<div><strong>Server user_id</strong>: <code>' + profileEscapeHtml(serverUid) + '</code></div>' +
-                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid) + '</code> ' +
+                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid || '—') + '</code> ' +
                         (match ? '<span style="color:#00ff88;">✓ Match</span>' : '<span style="color:#ffa500;">Session not synced — click Sync session</span>') + '</div>' +
                         '<div><strong>Session bound</strong>: ' + (sessionBound ? 'Yes' : 'No') + ' &nbsp;|&nbsp; <strong>Resolution</strong>: ' + profileEscapeHtml(source) + '</div>' +
                         (idsHtml ? '<div><strong>Stored identifiers</strong>' + idsHtml + '</div>' : '') +
@@ -3139,13 +3177,24 @@
                         try {
                             await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
                         } catch (e) { /* ignore */ }
-                        localStorage.removeItem('game_user_id');
-                        localStorage.removeItem('user_id');
-                        if (status) status.textContent = 'Logged out on this device.';
-                        input.value = profileResolvedUserId();
-                        this.userId = profileResolvedUserId();
-                        await this.loadUserIdentity();
-                        await this.loadProfile();
+                        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                            window.MnUserId.clear();
+                        } else {
+                            localStorage.removeItem('game_user_id');
+                            localStorage.removeItem('user_id');
+                            localStorage.removeItem('mn_user_id');
+                            localStorage.removeItem('user_token');
+                        }
+                        this.userId = null;
+                        this.currentProfile = null;
+                        if (input) input.value = '';
+                        if (status) {
+                            status.textContent = 'Logged out. Browsing as guest — Use ID or create an account to sign in again.';
+                        }
+                        // Stay on guest shell; do not re-resolve fingerprint identity into the form.
+                        try {
+                            await this.loadUserIdentity();
+                        } catch (e2) { /* ignore */ }
                         if (typeof window.refreshProfileHubSummary === 'function') {
                             window.refreshProfileHubSummary('default_user', { animate: true });
                         }
@@ -3174,17 +3223,38 @@
                             });
                             const data = await res.json();
                             if (!data.success) {
+                                if (res.status === 409 || data.existing || data.code === 'user_exists') {
+                                    if (status) {
+                                        status.textContent = data.error
+                                            || 'That ID already exists — click Use this ID or Login instead of Create.';
+                                    }
+                                    return;
+                                }
                                 if (status) status.textContent = data.error || 'Create failed';
                                 return;
                             }
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
+                            if (data.existing && !data.created) {
+                                if (status) {
+                                    status.textContent = 'You already have this account. Binding session…';
+                                }
+                            }
+                            if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                                window.MnUserId.set(data.user_id || uid);
+                            } else {
+                                localStorage.setItem('game_user_id', uid);
+                                localStorage.setItem('user_id', uid);
+                                localStorage.setItem('mn_user_id', uid);
+                            }
                             await fetch('/api/user/bind-session', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ user_id: uid })
+                                body: JSON.stringify({ user_id: data.user_id || uid })
                             }).catch(() => {});
-                            if (status) status.textContent = 'Account created. Session synced. Reloading…';
+                            if (status) {
+                                status.textContent = data.created === false
+                                    ? 'Already yours — session synced. Reloading…'
+                                    : 'Account created. Session synced. Reloading…';
+                            }
                             setTimeout(() => location.reload(), 500);
                         } catch (e) {
                             if (status) status.textContent = 'Create error: ' + (e.message || e);
