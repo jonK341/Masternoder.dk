@@ -208,6 +208,9 @@ def test_casino_referral_register_route(tmp_path, monkeypatch):
     with app.test_client() as client:
         inviter = client.get("/api/casino/social/referral?user_id=referrer-a").get_json()
         code = inviter["referral_code"]
+        # Referral register is session-bound: act as the new player.
+        with client.session_transaction() as sess:
+            sess["user_id"] = "new-player"
         reg = client.post(
             "/api/casino/social/referral/register",
             json={"user_id": "new-player", "referral_code": code},
@@ -229,6 +232,9 @@ def test_casino_referral_daily_share_route(tmp_path, monkeypatch):
     )
     app = _app(tmp_path, monkeypatch)
     with app.test_client() as client:
+        # Daily share is session-bound: act as the host.
+        with client.session_transaction() as sess:
+            sess["user_id"] = "host-share"
         first = client.post(
             "/api/casino/social/referral/daily-share",
             json={"user_id": "host-share"},
