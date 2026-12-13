@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
+
+_BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _prefs(profile: Dict[str, Any]) -> Dict[str, Any]:
@@ -129,3 +132,78 @@ def mark_username_customized(user_id: str, new_display_name: str) -> Dict[str, A
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+def _iter_profile_user_ids(limit: int = 500) -> List[str]:
+    from backend.services.user_onboarding import user_onboarding
+
+    candidates: List[str] = []
+    roots = [os.path.join(_BASE, "logs", "user_profiles")]
+    try:
+        roots.append(os.path.join(str(getattr(user_onboarding, "base_dir", "") or ""), "logs", "user_profiles"))
+    except Exception:
+        pass
+    seen = set()
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for name in os.listdir(root):
+            if not name.endswith(".json"):
+                continue
+            uid = name[:-5]
+            if uid in seen or uid.lower() == "default_user":
+                continue
+            seen.add(uid)
+            candidates.append(uid)
+            if len(candidates) >= limit:
+                return candidates
+    return candidates
+
+
+def backfill_wallet_display_names(*, limit: int = 200, dry_run: bool = False) -> Dict[str, Any]:
+    """Apply wallet-as-display-name for users who have not customized their username."""
+    applied = []
+    skipped = []
+    pending = []
+    errors = []
+    for uid in _iter_profile_user_ids(limit=max(limit, 1)):
+        if len(applied) + len(skipped) + len(pending) + len(errors) >= limit:
+            break
+        try:
+            if is_username_customized(uid):
+                skipped.append({"user_id": uid, "reason": "username_customized"})
+                continue
+            if dry_run:
+                addr = resolve_wallet_address(uid)
+                if addr:
+                    applied.append({"user_id": uid, "dry_run": True, "wallet_address": addr})
+                else:
+                    pending.append({"user_id": uid, "reason": "wallet_address_unavailable"})
+                continue
+            result = apply_wallet_as_display_name(uid)
+            if result.get("skipped"):
+                skipped.append({"user_id": uid, "reason": result.get("reason")})
+            elif result.get("pending"):
+                pending.append({"user_id": uid, "reason": result.get("reason")})
+            elif result.get("success"):
+                applied.append({
+                    "user_id": uid,
+                    "display_name": result.get("display_name"),
+                    "wallet_address": result.get("wallet_address"),
+                })
+            else:
+                errors.append({"user_id": uid, "error": result.get("error") or "apply failed"})
+        except Exception as e:
+            errors.append({"user_id": uid, "error": str(e)})
+    return {
+        "success": len(errors) == 0,
+        "dry_run": dry_run,
+        "applied_count": len(applied),
+        "skipped_count": len(skipped),
+        "pending_count": len(pending),
+        "error_count": len(errors),
+        "applied": applied[:50],
+        "skipped": skipped[:50],
+        "pending": pending[:50],
+        "errors": errors[:50],
+    }

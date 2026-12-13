@@ -119,3 +119,34 @@ def test_hard_delete_ops_execute(monkeypatch, tmp_path):
     assert executed.get("success")
     assert any(r.get("user_id") == uid for r in executed.get("purged") or [])
     assert store["preferences"].get("hard_delete_status") == "completed"
+
+
+def test_backfill_wallet_display_names(monkeypatch, tmp_path):
+    from backend.services import account_identity_service as ais
+
+    profiles = tmp_path / "logs" / "user_profiles"
+    profiles.mkdir(parents=True)
+    uid = "bf_user_1"
+    store = {"user_id": uid, "username": "Player_x", "preferences": {}}
+    (profiles / f"{uid}.json").write_text("{}", encoding="utf-8")
+
+    class FakeOnboarding:
+        base_dir = str(tmp_path)
+
+        def get_user_profile(self, user_id):
+            return dict(store) if user_id == uid else None
+
+        def update_user_profile(self, user_id, update_data):
+            if "username" in update_data:
+                store["username"] = update_data["username"]
+            if "preferences" in update_data:
+                store["preferences"] = dict(update_data["preferences"])
+            return {"success": True, "profile": dict(store)}
+
+    monkeypatch.setattr(ais, "_BASE", str(tmp_path))
+    monkeypatch.setattr("backend.services.user_onboarding.user_onboarding", FakeOnboarding())
+    monkeypatch.setattr(ais, "resolve_wallet_address", lambda user_id: "MN2BackfillAddr")
+
+    result = ais.backfill_wallet_display_names(limit=10, dry_run=False)
+    assert result.get("applied_count") == 1
+    assert store["username"] == "MN2BackfillAddr"

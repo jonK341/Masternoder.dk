@@ -503,6 +503,36 @@ def user_hard_delete_execute():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@user_account_bp.route("/api/user/hard-delete/cron", methods=["POST"])
+def user_hard_delete_cron():
+    """Mark + execute hard-delete for expired soft-deletes (ops/cron)."""
+    if not _ops_authorized():
+        return jsonify({"success": False, "error": "ops authorization required"}), 403
+    try:
+        from backend.services.account_hard_delete_service import run_hard_delete_cron
+        data = request.get_json(silent=True) or {}
+        limit = min(int(data.get("limit") or request.args.get("limit") or 50), 200)
+        dry_run = bool(data.get("dry_run", False))
+        return jsonify(run_hard_delete_cron(limit=limit, dry_run=dry_run)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@user_account_bp.route("/api/user/wallet-display-name/backfill", methods=["POST"])
+def user_wallet_display_name_backfill():
+    """Backfill wallet address as display name for non-customized accounts (ops)."""
+    if not _ops_authorized():
+        return jsonify({"success": False, "error": "ops authorization required"}), 403
+    try:
+        from backend.services.account_identity_service import backfill_wallet_display_names
+        data = request.get_json(silent=True) or {}
+        limit = min(int(data.get("limit") or request.args.get("limit") or 200), 1000)
+        dry_run = bool(data.get("dry_run", False))
+        return jsonify(backfill_wallet_display_names(limit=limit, dry_run=dry_run)), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @user_account_bp.route("/api/user/display-name", methods=["POST"])
 def user_display_name_change():
     """Set a custom username/display name (unlocks Name Claimed achievement)."""

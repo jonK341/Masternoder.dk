@@ -45,6 +45,7 @@ def _provider_defs() -> Dict[str, Dict]:
             "scope": "openid email profile",
             "redirect_uri": f"{base}/api/auth/google/callback",
             "revoke_url": "https://oauth2.googleapis.com/revoke",
+            "end_session_url": "https://accounts.google.com/Logout",
         },
         "facebook": {
             "client_id": os.getenv("FACEBOOK_CLIENT_ID"),
@@ -55,6 +56,7 @@ def _provider_defs() -> Dict[str, Dict]:
             "scope": "email,public_profile",
             "redirect_uri": f"{base}/api/auth/facebook/callback",
             "revoke_url": "https://graph.facebook.com/me/permissions",
+            "end_session_url": "https://www.facebook.com/logout.php",
         },
         "discord": {
             "client_id": os.getenv("DISCORD_CLIENT_ID") or os.getenv("DISCORD_OAUTH_CLIENT_ID"),
@@ -74,6 +76,7 @@ def _provider_defs() -> Dict[str, Dict]:
             "user_url": "https://graph.microsoft.com/v1.0/me",
             "scope": "openid email profile User.Read",
             "redirect_uri": f"{base}/api/auth/microsoft/callback",
+            "end_session_url": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/logout",
         },
         "github": {
             "client_id": os.getenv("GITHUB_CLIENT_ID"),
@@ -85,6 +88,7 @@ def _provider_defs() -> Dict[str, Dict]:
             "scope": "read:user user:email",
             "redirect_uri": f"{base}/api/auth/github/callback",
             "revoke_url": "https://api.github.com/applications/{client_id}/grant",
+            "end_session_url": "https://github.com/logout",
         },
         "apple": {
             "client_id": os.getenv("APPLE_CLIENT_ID"),
@@ -384,15 +388,27 @@ def logout_linked_providers(user_id: str) -> Dict:
         except Exception as e:
             results.append({"provider": p, "success": False, "error": str(e)})
     any_revoked = any(r.get("revoked") for r in results)
+    defs = _provider_defs()
+    end_session_urls = []
+    for r in results:
+        p = str(r.get("provider") or "").strip().lower()
+        cfg = defs.get(p) or {}
+        url = cfg.get("end_session_url")
+        if not url:
+            continue
+        if "{tenant}" in url:
+            url = url.format(tenant=cfg.get("tenant") or "common")
+        end_session_urls.append({"provider": p, "url": url})
     return {
         "success": True,
         "user_id": uid,
         "token_storage_enabled": oauth_token_storage_enabled(),
         "providers": results,
         "any_revoked": any_revoked,
+        "end_session_urls": end_session_urls,
         "note": (
-            "Stored OAuth tokens revoked where possible."
-            if any_revoked
+            "Stored OAuth tokens revoked where possible. Optional end_session_urls clear IdP browser SSO."
+            if any_revoked or end_session_urls
             else (
                 "No stored provider tokens to revoke for this session."
                 if oauth_token_storage_enabled()
