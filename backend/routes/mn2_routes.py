@@ -1102,10 +1102,11 @@ def mn2_withdraw():
     from backend.services.mn2_rpc_client import validateaddress, sendtoaddress
     from backend.services.unified_points_database import unified_points_db
 
-    # Identity for withdrawals is resolved server-side ONLY (session > IP/fingerprint
-    # identification). A caller-supplied user_id in the body/query is NOT trusted here —
-    # otherwise anyone could drain another account by passing its id to this endpoint.
-    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=True)
+    # Identity for on-chain withdrawals comes from the signed-in session ONLY.
+    # A caller-supplied user_id is never trusted, and neither is IP/browser-fingerprint
+    # identification: a fingerprint can be guessed or shared, which would let one
+    # visitor withdraw another account's MN2. (Security fix 2026-12-13.)
+    user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=False)
     if not user_id or user_id == "default_user":
         return jsonify({
             "success": False,
