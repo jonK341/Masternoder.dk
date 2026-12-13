@@ -8,6 +8,11 @@ import time
 from flask import Blueprint, jsonify, request, session
 
 from backend.services.user_id_policy import missing_user_response, rejection_for, user_exists
+from backend.services.user_identity_store import (
+    is_bot_user_agent,
+    normalize_user_id,
+    validate_new_user_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +76,20 @@ def _gate_existing_user(user_id):
     return None
 
 
+def _canonical_id_for_new_user():
+    """Id the identity service already holds for this visitor, or None (then onboarding mints one)."""
+    try:
+        if is_bot_user_agent(request.headers.get('User-Agent', '')):
+            return None
+        from backend.services.user_identification import user_identification
+        res = user_identification.identify_or_create_user(request)
+        if res.get('success') and res.get('user_id') and not res.get('new_user'):
+            return str(res['user_id'])
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_user_id_for_request():
     """Resolve user_id from session, body, or query (for location and similar endpoints)."""
     try:
@@ -108,9 +127,35 @@ def create_user():
         
         # Optional user_id override
         user_id = data.get('user_id')
-        
+        if user_id is not None and not isinstance(user_id, str):
+            return jsonify({'success': False, 'error': 'user_id must be a string',
+                            'code': 'invalid_user_id'}), 400
+        user_id = normalize_user_id(user_id) or None
+        if user_id:
+            ok, user_id, why = validate_new_user_id(user_id)
+            if not ok:
+                return jsonify({'success': False, 'error': why, 'code': 'invalid_user_id'}), 400
+        else:
+            known_id = _canonical_id_for_new_user()
+            if known_id:
+                # This visitor already has an identity. Return it instead of minting a second one.
+                from backend.services.login_security_service import login_requires_password
+                if not login_requires_password(known_id):
+                    set_session_user(known_id)
+                return jsonify({'success': True, 'user_id': known_id, 'created': False,
+                                'existing': True}), 200
+
+        # Creating an id this session already owns is a no-op, not an error (double click, retry).
+        session_uid = normalize_user_id(session.get('user_id'))
+        if user_id and session_uid and session_uid == user_id and user_exists(user_id):
+            return jsonify({'success': True, 'user_id': user_id, 'created': False,
+                            'existing': True}), 200
+
         result = user_onboarding.create_new_user(request_data, user_id)
-        
+        if not result.get('success') and result.get('existing'):
+            result['code'] = 'user_exists'
+            return jsonify(result), 409
+
         if result.get('success'):
             uid = result.get('user_id') or user_id
             if uid:
@@ -319,6 +364,13 @@ def bind_session():
         password = (data.get('password') or '').strip()
         if not user_id:
             return jsonify({'success': False, 'error': 'user_id required'}), 400
+        rejected = _rejected_user_response(user_id)
+        if rejected:
+            return rejected
+        if user_exists(user_id) is False:
+            ok, user_id, why = validate_new_user_id(user_id)
+            if not ok:
+                return jsonify({'success': False, 'error': why, 'code': 'invalid_user_id'}), 400
 
         # Gate on login password OR bind-session setting (main), using shared verify path.
         needs_password = login_requires_password(user_id) or bind_session_requires_password(user_id)
