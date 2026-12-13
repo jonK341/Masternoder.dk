@@ -80,6 +80,7 @@ registered in `backend/register_blueprints.py` right after the shop blueprint):
 | Method | Endpoint |
 |--------|----------|
 | GET  | `/api/shop/monetization/overview` |
+| GET  | `/api/shop/monetization/rtp-summary` |
 | GET  | `/api/shop/vip/status` |
 | POST | `/api/shop/vip/claim-daily` |
 | GET  | `/api/shop/mystery-boxes` |
@@ -103,9 +104,20 @@ registered in `backend/register_blueprints.py` right after the shop blueprint):
 - `/api/shop/config` exposes a `monetization_shop.v92` capability summary.
 
 **Frontend** (`shop/index.html`):
-- New **⭐ Deals & VIP** tab and panel: VIP card, loyalty card, spin wheel, mystery
-  boxes (with published odds), flash sales, and coin gifting.
+- **Deals** tab on Shop v2 (`shop/index.html` + `static/js/shop-v2.js`, deep link
+  `?tab=deals`): VIP card, daily spin, loyalty, mystery boxes (with published odds),
+  flash sales, Top 25 progress, battle pass, coin gifting, and an "Odds and payout" disclosure
+  backed by `GET /api/shop/monetization/rtp-summary`. It hydrates from
+  `/api/shop/monetization/overview` and `/api/shop/battle-pass`. Every spend runs through the
+  shop confirm modal (and password verification when required) and binds to the signed-in
+  session; the UI never sends a `user_id`. A paid spin sends `paid: true` only after the
+  user confirms; guests see disabled actions and no spend request fires.
 - Version badges and update banner refreshed to v9.2.0.
+- **Stall** tab: signed-in inventory and purchase history (with download links for owned
+  digital goods) from `/api/shop/inventory` and `/api/shop/purchases?limit=25`.
+- **API sells** tab: ranked offers, copyable curl using the offer feed path
+  (`/api/shop/api-purchase`), and "Batch buy selected (max 25)" posting to
+  `/api/shop/api-purchase/batch` with per-line results.
 
 ## 4. Pricing & odds (defaults — tune in config)
 
@@ -113,7 +125,10 @@ registered in `backend/register_blueprints.py` right after the shop blueprint):
   2 free daily spins, +5% loyalty cashback.
 - Mystery boxes: Bronze 150 / Silver 400 / Gold 1000 coins, each with weighted loot
   and a published break-even tier (odds returned to the client).
-- Spin: 1 free/day (VIP +2), 50 coins per paid spin.
+- Spin: 1 free/day (VIP +2), 100 coins per paid spin (raised from 50: at 50 coins the
+  wheel paid out 115% coin-only RTP, i.e. positive expected value; the RTP summary below
+  now guards this). A paid spin is charged only when the request says `paid: true`;
+  otherwise the server consumes a free spin or answers `paid_spin_required`.
 - Flash sales: 3 SKUs, 20–50% off, rotate every 6h (deterministic per window).
 - Loyalty: 5 pts per 100 coins spent. Earned across the **whole catalog** — coin and
   in-wallet MN2 purchases call `accrue_purchase_loyalty` from the main purchase flow
@@ -125,6 +140,22 @@ registered in `backend/register_blueprints.py` right after the shop blueprint):
 
 ## 5. Safety notes
 
+- **RTP summary.** `GET /api/shop/monetization/rtp-summary` (public, read-only, no user
+  data) audits the shipped config: per-outcome probability and coin value, coin-only and
+  valued RTP, share of unvalued outcomes, `violations`, and `policy`. Coins count at face
+  value, MN2 at `coins_per_mn2`, loyalty at the best coin-redeem rate, boosters and items
+  at their catalog coin price (unpriced outcomes are reported as `unvalued_weight_pct`).
+  A valued RTP above 100% is a violation. This is a config audit, not a fairness proof,
+  and is separate from the casino RTP audit.
+- Prize and loot rolls use `secrets.SystemRandom`; the free-spin check and consume happen
+  under one lock hold.
+- Private reads (`inventory`, `purchases`, `currency`, digital-good downloads, VIP, loyalty,
+  gifts, Top 25, battle pass, escrow, copy-trading status, ...) are session-first: a signed-in
+  session wins and a conflicting `user_id` returns `403 USER_MISMATCH`; with no session the
+  claim is ignored and a guest-empty payload is returned. Spend and credit routes
+  (`battle-pass/purchase`, `mn2/copy-trading/premium/purchase`, `promo/apply`, spins, boxes,
+  gifts, ...) require the signed-in session (`401` for guests, `403 USER_MISMATCH` on a
+  mismatched body `user_id`).
 - All paid actions debit **before** granting and validate balances first; gifting
   refunds the sender if delivery fails.
 - Odds for mystery boxes are returned to the client for transparency.
@@ -209,3 +240,24 @@ All credits remain idempotent via the ledger's `is_txid_processed` guard.
   last value, min…max range, and % delta badge. Recent `/api/mn2/network-alerts`
   (staking-stopped / height-stall) render below it. `connections` and `mempool_tx`
   were added to the snapshot keys so they chart over time going forward.
+
+## 10. Route ownership (shop API wiring)
+
+- **Canonical machine buy path:** `POST /api/shop/api-purchase` (coins or `mn2` in
+  `payment_method`) and `POST /api/shop/api-purchase/batch` (max 25 lines; the payment rail
+  is fixed per request, lines cannot override it, and the session route rejects `agent_mn2`;
+  agents use `/api/agent/shop/batch-purchase`). `GET /api/shop/api-offers` advertises these
+  paths in each offer's `buy` block.
+- **Canonical UI purchase:** `POST /api/game/shop/purchase` (unified-points pricing, loyalty).
+  Unified-points priced items are not sold through `api-purchase`.
+- **Deprecated aliases (served by `shop_bp`, carry `Deprecation` + `Link` headers):**
+  `/api/shop-v3/items` and `/api/shop-v3/purchase`. `/api/shop-v3/categories` stays as is.
+- **One handler per URL:** every `/api/shop-v3/*` and `/api/game/shop/*` rule belongs to
+  `shop_bp`. The old duplicates in `game.py` and `shop_v3_routes.py` were removed
+  (`/api/game/shop/inventory` and `/api/shop-v3/recommendations` had no callers and are
+  gone). `backend/services/shop_v3_ultimate.py` stays unrouted because
+  `v3_monetization_integration.py` imports it; its coin path charges nothing.
+- **Auction:** listing creation is on Profile (`POST /api/shop/auction/list`). Browse
+  (`/api/shop/auction/listings`), `my-listings`, `buy`, `bid`, `accept-bid`, `cancel`,
+  `price-history`, `featured`, and `feature` are API-only; Shop v2 hosts no auction mutators.
+- Contract tests: `tests/unit/test_shop_route_surface.py`.
