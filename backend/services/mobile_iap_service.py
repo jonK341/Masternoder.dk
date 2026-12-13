@@ -126,7 +126,12 @@ def fulfill_purchase(
                 point_type="coins",
                 amount=coins,
                 source="mobile_iap",
-                metadata={"platform": platform, "product_id": store_product_id, "transaction_id": txn},
+                metadata={
+                    "platform": platform,
+                    "product_id": store_product_id,
+                    "transaction_id": txn,
+                    **({"reference": f"iap:{platform}:{txn}"} if txn else {}),
+                },
             )
         except Exception as exc:
             return {"success": False, "error": str(exc)}

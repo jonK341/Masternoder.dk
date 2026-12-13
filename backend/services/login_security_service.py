@@ -7,9 +7,11 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
+from backend.services.user_identity_store import atomic_write_json, file_lock, read_json
+
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _ATTEMPTS_PATH = os.path.join(_BASE_DIR, "data", "login_attempts.json")
-_lock = threading.Lock()
+_lock = threading.Lock()  # kept for importers; the shared file is guarded by file_lock()
 
 _MAX_ATTEMPTS = 8
 _LOCKOUT_MINUTES = 15
@@ -21,19 +23,12 @@ def _utcnow() -> datetime:
 
 
 def _load_attempts() -> Dict[str, Any]:
-    if not os.path.exists(_ATTEMPTS_PATH):
-        return {"ips": {}, "users": {}}
-    try:
-        with open(_ATTEMPTS_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {"ips": {}, "users": {}}
+    data = read_json(_ATTEMPTS_PATH, {"ips": {}, "users": {}})
+    return data if isinstance(data, dict) else {"ips": {}, "users": {}}
 
 
 def _save_attempts(data: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(_ATTEMPTS_PATH), exist_ok=True)
-    with open(_ATTEMPTS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    atomic_write_json(_ATTEMPTS_PATH, data)
 
 
 def _prune_entries(entries: dict, cutoff: datetime) -> dict:
@@ -79,7 +74,7 @@ def _is_locked(rec: dict) -> Optional[str]:
 def check_login_allowed(ip: str, user_id: str) -> Tuple[bool, Optional[str]]:
     """Return (allowed, error_message)."""
     cutoff = _utcnow() - timedelta(minutes=_WINDOW_MINUTES)
-    with _lock:
+    with file_lock(_ATTEMPTS_PATH):
         data = _load_attempts()
         data["ips"] = _prune_entries(data.get("ips") or {}, cutoff)
         data["users"] = _prune_entries(data.get("users") or {}, cutoff)
@@ -95,7 +90,7 @@ def check_login_allowed(ip: str, user_id: str) -> Tuple[bool, Optional[str]]:
 
 def record_login_failure(ip: str, user_id: str) -> None:
     now = _utcnow().isoformat()
-    with _lock:
+    with file_lock(_ATTEMPTS_PATH):
         data = _load_attempts()
         for bucket, key in (("ips", ip or "unknown"), ("users", user_id or "")):
             if not key:
@@ -114,7 +109,7 @@ def record_login_failure(ip: str, user_id: str) -> None:
 
 
 def record_login_success(ip: str, user_id: str) -> None:
-    with _lock:
+    with file_lock(_ATTEMPTS_PATH):
         data = _load_attempts()
         for bucket, key in (("ips", ip or "unknown"), ("users", user_id or "")):
             if not key:

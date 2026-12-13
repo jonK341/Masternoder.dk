@@ -114,9 +114,9 @@ def purchase_with_mn2_balance(
         return {"success": False, "error": "MN2 price not configured"}, 400
     price_mn2 = total_cost / coins_per_mn2
 
-    from backend.services.mn2_onchain_wallet import wallet_mode
+    from backend.services.mn2_onchain_wallet import settlement_mode
 
-    if wallet_mode() == "onchain":
+    if settlement_mode() == "onchain":
         return _purchase_onchain(uid, iid, item, qty, price_mn2, total_cost, agent_id)
 
     from backend.services.unified_points_database import unified_points_db

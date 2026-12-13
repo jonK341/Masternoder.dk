@@ -249,6 +249,8 @@ def fulfill_captured_shop_payment(
                         "capture_id": capture.get("capture_id"),
                         "item_id": item_id,
                         "item_name": item_name or pack.get("name"),
+                        # one credit per PayPal capture, even if the return page is hit twice
+                        "reference": f"paypal:{capture.get('capture_id') or order_id}",
                     },
                 )
         elif shop_item:

@@ -29,10 +29,18 @@
     }
 
     function fmtMn2(n, digits) {
-        var d = digits === undefined ? 4 : digits;
+        // Same string everywhere: grouped, fixed 4 decimals (8 when asked), as MnWallet.fmt and the server.
+        if (global.MnWallet) return digits === 8 ? global.MnWallet.fmt.mn2Full(n) : global.MnWallet.fmt.mn2(n);
         var v = parseFloat(n);
-        if (!isFinite(v)) return '0';
-        return v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: d });
+        if (!isFinite(v)) v = 0;
+        return v.toFixed(digits === undefined ? 4 : digits);
+    }
+
+    // Make sure the shared wallet module is on every page that has the bridge.
+    if (!global.MnWallet && global.document && !global.document.querySelector('script[src*="mn2-wallet-core.js"]')) {
+        var ws = global.document.createElement('script');
+        ws.src = '/static/js/mn2-wallet-core.js?v=20261213a';
+        global.document.head.appendChild(ws);
     }
 
     global.Mn2SiteBridge = {
@@ -40,7 +48,9 @@
         uid: uid,
         fmtMn2: fmtMn2,
         loadBalance: function () {
-            return fetchJson(BASE + '/api/mn2/balance?user_id=' + encodeURIComponent(uid()));
+            // One shared read (MnWallet) so every widget shows the same snapshot; legacy fetch as fallback.
+            if (global.MnWallet) return global.MnWallet.get();
+            return fetchJson(BASE + '/api/wallet/balance?user_id=' + encodeURIComponent(uid()));
         },
         loadPrice: function () {
             return fetchJson(BASE + '/api/mn2/price');

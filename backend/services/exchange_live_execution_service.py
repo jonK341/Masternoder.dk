@@ -151,7 +151,13 @@ def sync_internal_prices_to_external_mid(
             cache[sym] = drift
             updated[sym] = drift
 
-    ex._write_json(os.path.join(ex._DATA_DIR, "price_cache.json"), cache)
+    with ex._LOCK:
+        with ex._xlock("price_cache"):
+            fresh = ex._read_json(os.path.join(ex._DATA_DIR, "price_cache.json"), {})
+            if not isinstance(fresh, dict):
+                fresh = {}
+            fresh.update(updated)
+            ex._write_json(os.path.join(ex._DATA_DIR, "price_cache.json"), fresh)
     return {"success": True, "updated_symbols": updated, "count": len(updated)}
 
 

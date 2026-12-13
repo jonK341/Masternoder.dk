@@ -8,6 +8,9 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from backend.services.user_identity_store import validate_new_user_id
 
 
 def _get_db():
@@ -35,6 +38,13 @@ def _in_app_context(fn):
         return None
 
 
+def _select_account_row(db, user_id: str):
+    return db.session.execute(
+        text("SELECT id, user_id, username, email, is_premium, role, last_login, created_at FROM user_accounts WHERE user_id = :uid"),
+        {"uid": user_id},
+    ).fetchone()
+
+
 def ensure_user_account(
     user_id: str,
     username: Optional[str] = None,
@@ -49,10 +59,7 @@ def ensure_user_account(
     """
     def _run():
         db = _get_db()
-        row = db.session.execute(
-            text("SELECT id, user_id, username, email, is_premium, role, last_login, created_at FROM user_accounts WHERE user_id = :uid"),
-            {"uid": user_id},
-        ).fetchone()
+        row = _select_account_row(db, user_id)
 
         if row:
             db.session.execute(
@@ -70,22 +77,43 @@ def ensure_user_account(
                 },
             }
 
-        db.session.execute(
-            text("""
-                INSERT INTO user_accounts (user_id, username, email, auth_provider, last_login, last_ip, device_fingerprint, role)
-                VALUES (:uid, :uname, :email, :auth, :now, :ip, :fp, 'player')
-            """),
-            {
-                "uid": user_id,
-                "uname": username or user_id,
-                "email": email,
-                "auth": auth_provider,
-                "now": datetime.utcnow().isoformat(),
-                "ip": ip_address,
-                "fp": device_fingerprint,
-            },
-        )
-        db.session.commit()
+        ok, clean_id, why = validate_new_user_id(user_id)
+        if not ok:
+            return {"created": False, "user_id": user_id, "account": None, "error": why, "code": "invalid_user_id"}
+
+        try:
+            db.session.execute(
+                text("""
+                    INSERT INTO user_accounts (user_id, username, email, auth_provider, last_login, last_ip, device_fingerprint, role)
+                    VALUES (:uid, :uname, :email, :auth, :now, :ip, :fp, 'player')
+                """),
+                {
+                    "uid": clean_id,
+                    "uname": username or clean_id,
+                    "email": email,
+                    "auth": auth_provider,
+                    "now": datetime.utcnow().isoformat(),
+                    "ip": ip_address,
+                    "fp": device_fingerprint,
+                },
+            )
+            db.session.commit()
+        except IntegrityError:
+            # Another worker created the same id between our SELECT and INSERT. user_id is UNIQUE,
+            # so exactly one INSERT wins; the loser reports the existing row instead of failing.
+            db.session.rollback()
+            row = _select_account_row(db, clean_id)
+            if row:
+                return {
+                    "created": False,
+                    "user_id": clean_id,
+                    "account": {
+                        "id": row[0], "user_id": row[1], "username": row[2], "email": row[3],
+                        "is_premium": bool(row[4]), "role": row[5],
+                        "last_login": None, "created_at": str(row[7]),
+                    },
+                }
+            raise
 
         return {
             "created": True,
@@ -125,21 +153,43 @@ def ensure_user_profile(
         if row:
             return {"created": False, "user_id": user_id}
 
-        db.session.execute(
-            text("""
-                INSERT INTO user_profiles (user_id, username, preferences, scraped_info, agent_skillset_id, assigned_agent_ids, lifecycle_stage)
-                VALUES (:uid, :uname, :prefs, :scraped, :skillset, :agents, 'new')
-            """),
-            {
-                "uid": user_id,
-                "uname": username or user_id,
-                "prefs": json.dumps(preferences or {}),
-                "scraped": json.dumps(scraped_info or {}),
-                "skillset": agent_skillset_id,
-                "agents": json.dumps(assigned_agent_ids or []),
-            },
-        )
-        db.session.commit()
+        # user_profiles.user_id is a foreign key to user_accounts.user_id, so the account row
+        # must exist first. Without this a profile could be created for an id with no account.
+        if _select_account_row(db, user_id) is None:
+            ok, clean_id, why = validate_new_user_id(user_id)
+            if not ok:
+                return {"created": False, "user_id": user_id, "error": why, "code": "invalid_user_id"}
+            try:
+                db.session.execute(
+                    text("""
+                        INSERT INTO user_accounts (user_id, username, auth_provider, last_login, role)
+                        VALUES (:uid, :uname, 'local', :now, 'player')
+                    """),
+                    {"uid": clean_id, "uname": username or clean_id, "now": datetime.utcnow().isoformat()},
+                )
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+
+        try:
+            db.session.execute(
+                text("""
+                    INSERT INTO user_profiles (user_id, username, preferences, scraped_info, agent_skillset_id, assigned_agent_ids, lifecycle_stage)
+                    VALUES (:uid, :uname, :prefs, :scraped, :skillset, :agents, 'new')
+                """),
+                {
+                    "uid": user_id,
+                    "uname": username or user_id,
+                    "prefs": json.dumps(preferences or {}),
+                    "scraped": json.dumps(scraped_info or {}),
+                    "skillset": agent_skillset_id,
+                    "agents": json.dumps(assigned_agent_ids or []),
+                },
+            )
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()  # lost the race to another worker; the profile exists
+            return {"created": False, "user_id": user_id}
         return {"created": True, "user_id": user_id}
 
     try:
