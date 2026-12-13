@@ -10,26 +10,21 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
+from backend.services.user_identity_store import atomic_write_json, file_lock, read_json
+
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SESSIONS_PATH = os.path.join(BASE_DIR, "data", "account_sessions.json")
 
 
 def _load() -> Dict[str, Any]:
-    if not os.path.exists(SESSIONS_PATH):
-        return {"users": {}}
-    try:
-        with open(SESSIONS_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {"users": {}}
-    except Exception:
-        return {"users": {}}
+    data = read_json(SESSIONS_PATH, {"users": {}})
+    return data if isinstance(data, dict) else {"users": {}}
 
 
 def _save(data: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(SESSIONS_PATH), exist_ok=True)
-    with open(SESSIONS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    # unique temp file + os.replace: a reader never sees a half-written file
+    atomic_write_json(SESSIONS_PATH, data)
 
 
 def current_session_id(user_id: str, user_agent: str = "", remote_addr: str = "") -> str:
@@ -52,6 +47,13 @@ def build_current_session(user_id: str, resolution_source: str, user_agent: str 
 
 
 def record_current_session(user_id: str, resolution_source: str, user_agent: str = "", remote_addr: str = "") -> List[Dict[str, Any]]:
+    # read-modify-write under a cross-process lock: with 7 workers, two devices recording at
+    # once used to overwrite each other's entry (and a revoke could be undone).
+    with file_lock(SESSIONS_PATH):
+        return _record_current_session_locked(user_id, resolution_source, user_agent, remote_addr)
+
+
+def _record_current_session_locked(user_id: str, resolution_source: str, user_agent: str, remote_addr: str) -> List[Dict[str, Any]]:
     data = _load()
     users = data.setdefault("users", {})
     sessions = users.get(user_id)
@@ -88,6 +90,11 @@ def list_sessions(user_id: str) -> List[Dict[str, Any]]:
 def revoke_session(user_id: str, session_id: str, current_id: str | None = None) -> Dict[str, Any]:
     if current_id and session_id == current_id:
         return {"success": False, "error": "cannot revoke current session from this device"}
+    with file_lock(SESSIONS_PATH):
+        return _revoke_session_locked(user_id, session_id)
+
+
+def _revoke_session_locked(user_id: str, session_id: str) -> Dict[str, Any]:
     data = _load()
     users = data.setdefault("users", {})
     sessions = users.get(user_id)
