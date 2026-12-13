@@ -2637,9 +2637,16 @@ def unified_generate_video():
     try:
         data = request.get_json() or {}
         prompt = data.get('prompt', data.get('title', 'Untitled video'))
-        user_id = data.get('user_id', 'default_user')
+        from backend.routes.generator_shared import generation_user
+        user_id, _auth_err = generation_user(request, data)
+        if _auth_err:
+            return jsonify(_auth_err[0]), _auth_err[1]
         short_clip = data.get('short_clip', False)
-        duration = int(data.get('duration', 60 if short_clip else 180))
+        try:
+            duration = int(data.get('duration', 60 if short_clip else 180))
+        except (TypeError, ValueError):
+            duration = 60 if short_clip else 180
+        duration = max(10, min(300, duration))
         resolution = data.get('resolution', '1280x768')
 
         doc_id = str(uuid.uuid4())
@@ -2726,10 +2733,17 @@ def unified_generate_video():
 # ========== GENERATOR ROUTES ==========
 
 def generator_jobs_list():
-    """List video generation jobs (from DB when migration run). Optional user_id to filter."""
+    """List the caller's video generation jobs (from DB when migration run).
+
+    Scoped to the signed-in user; anonymous callers get an empty list. The ops secret may list any user.
+    """
     try:
-        user_id = request.args.get('user_id')
+        from backend.routes.generator_shared import list_scope
+        allowed, user_id = list_scope(request)
         limit = min(100, max(1, int(request.args.get('limit', 50))))
+        if not allowed:
+            return jsonify({'success': True, 'jobs': [], 'count': 0, 'sign_in_required': True,
+                            'message': 'Sign in to see your jobs'}), 200
         try:
             from backend.services.generator_db_service import generator_tables_exist, list_jobs
             if generator_tables_exist():
@@ -2768,13 +2782,14 @@ def _job_to_history_item(job):
 def generator_history():
     """My jobs – history shape for generator page (total, successful, avg_time, today, recent)."""
     try:
-        user_id = request.args.get('user_id')
+        from backend.routes.generator_shared import list_scope
+        scope_ok, user_id = list_scope(request)
         limit = min(50, max(1, int(request.args.get('limit', 10))))
         try:
             from backend.services.generator_db_service import (
                 generator_tables_exist, list_jobs, get_job_count,
             )
-            if generator_tables_exist():
+            if scope_ok and generator_tables_exist():
                 jobs = list_jobs(user_id=user_id, limit=limit)
                 total_count = get_job_count(user_id=user_id)
                 if jobs is not None:
@@ -3006,11 +3021,18 @@ def generator_ai_ideas():
             return jsonify({'success': False, 'error': 'topic is required', 'ideas': []}), 400
         from backend.services.video_generator_service import _ai_generate_prompt_ideas
         ideas = _ai_generate_prompt_ideas(topic, count=count)
+        source = 'ai'
+        if not ideas:
+            # No LLM available: hand back template ideas so the UI is never empty.
+            from backend.services.generator_v2_service import template_ideas
+            ideas = template_ideas(topic, count)
+            source = 'template'
         return jsonify({
             'success': True,
             'topic': topic,
             'ideas': ideas or [],
             'count': len(ideas) if ideas else 0,
+            'source': source,
         }), 200
     except Exception as e:
         return jsonify({'success': False, 'error': str(e), 'ideas': []}), 200
@@ -3019,7 +3041,9 @@ def generator_ai_ideas():
 def generator_quick_actions():
     """Quick actions and recent videos for generator UI. Frontend expects data.actions.recent_videos."""
     try:
-        user_id = request.args.get('user_id', '')
+        from backend.routes.generator_shared import list_scope
+        scope_ok, user_id = list_scope(request)
+        user_id = user_id or ''
         quick_actions = [
             {'id': 'documentary', 'label': 'Create documentary', 'endpoint': '/api/unified/generate-video', 'method': 'POST'},
             {'id': 'ai_clips', 'label': 'Generate AI clips', 'endpoint': '/api/ai-clips/generate', 'method': 'POST'},
@@ -3028,8 +3052,8 @@ def generator_quick_actions():
         recent_videos = []
         try:
             from backend.services.generator_db_service import generator_tables_exist, list_jobs
-            if generator_tables_exist():
-                jobs = list_jobs(user_id=user_id or None, limit=6)
+            if scope_ok and user_id and generator_tables_exist():
+                jobs = list_jobs(user_id=user_id, limit=6)
                 if jobs:
                     completed = [j for j in jobs if j.get('status') == 'completed']
                     for j in completed[:6]:
@@ -3153,14 +3177,22 @@ def generator_magic_generate():
     try:
         data = request.get_json() or {}
         prompt = data.get('prompt', 'Magic documentary – created with one click')
-        user_id = data.get('user_id', 'default_user')
+        from backend.routes.generator_shared import generation_user
+        user_id, _auth_err = generation_user(request, data)
+        if _auth_err:
+            return jsonify(_auth_err[0]), _auth_err[1]
+        data['user_id'] = user_id
         doc_id = str(uuid.uuid4())
+        try:
+            _magic_duration = int(data.get('duration', 60))
+        except (TypeError, ValueError):
+            _magic_duration = 60
         config = {
             'prompt': prompt,
             'title': data.get('title', 'Magic Video'),
             'description': prompt,
             'user_id': user_id,
-            'duration': min(120, max(30, int(data.get('duration', 60)))),
+            'duration': min(120, max(30, _magic_duration)),
             'resolution': data.get('resolution', '1280x768'),
             'magic': True,
             'content_category': (data.get('content_category') or 'general').strip().lower(),
@@ -3211,20 +3243,32 @@ def generator_create():
         except Exception:
             pass
         user_id = data.get('user_id', 'default_user')
+        key_authed = False
         try:
             from backend.services.generator_api_key_service import resolve_api_key
             raw_key = (request.headers.get('X-Generator-Api-Key') or '').strip()
             if raw_key:
                 key_row = resolve_api_key(raw_key)
                 if key_row:
+                    key_authed = True
                     user_id = key_row.get('user_id') or user_id
                     if key_row.get('org_label'):
                         data['scr_org_label'] = key_row.get('org_label')
         except Exception:
             pass
+        session_authed = False
+        if not key_authed:
+            from backend.routes.generator_shared import generation_user
+            user_id, _auth_err = generation_user(request, data)
+            if _auth_err:
+                return jsonify(_auth_err[0]), _auth_err[1]
+            from backend.services.points_api_auth import session_uid
+            session_authed = bool(session_uid())
+        data['user_id'] = user_id
         try:
             from backend.services.generator_entitlement_service import check_and_reserve
-            ent = check_and_reserve(user_id, duration, short_clip)
+            # Credits are only reserved against an authenticated account (session or API key).
+            ent = check_and_reserve(user_id if (key_authed or session_authed) else 'default_user', duration, short_clip)
             if not ent.get('success'):
                 return jsonify({'success': False, **ent}), 402
         except ImportError:
@@ -3236,7 +3280,7 @@ def generator_create():
             'prompt': prompt,
             'title': data.get('title', prompt[:100] if isinstance(prompt, str) else str(prompt)),
             'description': data.get('description', prompt),
-            'user_id': data.get('user_id', 'default_user'),
+            'user_id': user_id,
             'duration': duration,
             'resolution': data.get('resolution', '1280x768'),
             'short_clip': short_clip,
@@ -3280,6 +3324,12 @@ def generator_create():
             from backend.services.generator_mn2_service import charge_if_requested
             mn2_res = charge_if_requested(user_id, doc_id, config, data)
             if not mn2_res.get('success'):
+                if ent.get('reservation_id'):
+                    try:
+                        from backend.services.generator_entitlement_service import settle as _release
+                        _release(ent.get('reservation_id'), abort=True)
+                    except Exception:
+                        pass
                 return jsonify({'success': False, **mn2_res}), 402
         except ImportError:
             pass
@@ -3651,15 +3701,24 @@ def video_generation_calculate():
         data = request.get_json() or {}
         clip_count = len(data.get('clips', [])) or 5
         estimated_time = max(60, clip_count * 60)
+        problems = []
+        can_proceed = True
+        try:
+            from backend.services.generator_v2_service import readiness
+            ready = readiness()
+            can_proceed = bool(ready.get('can_generate'))
+            problems = list(ready.get('problems') or [])
+        except Exception:
+            pass
         return jsonify({
             'success': True,
             'validation_summary': {
-                'can_proceed': True,
+                'can_proceed': can_proceed,
                 'estimated_time': estimated_time,
                 'estimated_cost': 0,
                 'clip_count': clip_count
             },
-            'problems': [],
+            'problems': problems,
             'message': 'Calculation complete',
             'implementation_status': 'complete'
         }), 200
@@ -3700,7 +3759,7 @@ def video_generation_solve_problems():
                 task_type='speed',
                 max_tokens=600,
                 temperature=0.3,
-                timeout=1,
+                timeout=8,
             )
             if resp.success:
                 raw = resp.content.strip().lstrip('```json').lstrip('```').rstrip('```').strip()
