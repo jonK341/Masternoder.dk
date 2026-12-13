@@ -100,3 +100,10 @@ data/trophy_income/
 data/trophy_quests/
 data/paypal_shop_orders.json
 instance/*.lock
+
+# camgirls runtime files (locks, backups, quarantined stores)
+data/camgirls_locks/
+data/camgirls_*.json.bak
+data/camgirls_*.json.*.tmp
+data/camgirls_*.corrupt-*
+data/camgirls_*.lock

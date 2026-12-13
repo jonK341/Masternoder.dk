@@ -22,7 +22,7 @@ FILES=(
   data/camgirls_studio_catalog.json
   data/camgirls_next_todos.json
   camgirls/index.html
-  camgirls/performer.html
+  backend/templates/camgirls/performer.html
   static/js/camgirls.js
   static/js/camgirls-studio.js
   static/js/camgirls-stream-voice.js

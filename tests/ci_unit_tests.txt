@@ -20,6 +20,7 @@ tests/unit/test_arena_economy.py
 tests/unit/test_camgirls_service.py
 tests/unit/test_camgirls_social.py
 tests/unit/test_camgirls_studio.py
+tests/unit/test_camgirls_hardening.py
 tests/unit/test_casino_assetlinks.py
 tests/unit/test_casino_ideas_slice.py
 tests/unit/test_click_mn2_rewards.py

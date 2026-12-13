@@ -1,11 +1,11 @@
 """Camgirls Phase 1 — catalog, unlock, tip, age gate, chat."""
 from __future__ import annotations
 
-import json
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from backend.services import camgirls_store as store
 from backend.services.studio_floor_service import performer_link
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -21,25 +21,25 @@ def _iso() -> str:
 
 
 def _read_json(path: str, default: Any) -> Any:
-    if not os.path.isfile(path):
-        return default
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    return store.read_json(path, default)
 
 
 def _write_json(path: str, data: Any) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    store.write_json(path, data)
 
 
 def _append_jsonl(path: str, row: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
+    store.append_jsonl(path, row)
+
+
+def _lock_dir() -> str:
+    """Directory that holds the per-user money locks (follows the unlock file)."""
+    return os.path.dirname(_UNLOCKS_FILE) or "."
+
+
+def is_guest_user(user_id: str) -> bool:
+    uid = str(user_id or "").strip().lower()
+    return uid in ("", "default_user", "anonymous", "guest", "undefined", "null")
 
 
 def _points():
@@ -83,13 +83,29 @@ def get_performer_row(performer_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _is_age_verified(user_id: str) -> bool:
+    if is_guest_user(user_id):
+        return False
     data = _read_json(_AGE_FILE, {})
-    return bool(data.get(user_id))
+    return bool(isinstance(data, dict) and data.get(user_id))
 
 
 def _is_unlocked(user_id: str, performer_id: str) -> bool:
     data = _read_json(_UNLOCKS_FILE, {})
+    if not isinstance(data, dict):
+        return False
     return performer_id in (data.get(user_id) or [])
+
+
+def _grant_unlock(user_id: str, performer_id: str) -> None:
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {}
+        rows = data.setdefault(user_id, [])
+        if performer_id not in rows:
+            rows.append(performer_id)
+        return data
+
+    store.update_json(_UNLOCKS_FILE, {}, _mut)
 
 
 def _debit_mn2(user_id: str, amount: float, source: str, meta: Optional[dict] = None) -> Dict[str, Any]:
@@ -103,18 +119,70 @@ def _debit_mn2(user_id: str, amount: float, source: str, meta: Optional[dict] = 
     return db.add_points(user_id, "mn2_balance", -amount, source, meta or {})
 
 
-def list_performers_catalog(user_id: str = "default_user", lite: bool = False) -> Dict[str, Any]:
+def _matches_query(p: Dict[str, Any], q: str) -> bool:
+    hay = " ".join(
+        str(p.get(k) or "") for k in ("id", "display_name", "tagline", "bio")
+    ).lower()
+    return all(tok in hay for tok in q.split())
+
+
+def list_performers_catalog(
+    user_id: str = "default_user",
+    lite: bool = False,
+    *,
+    limit: Optional[int] = None,
+    offset: int = 0,
+    query: str = "",
+    ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Performer cards for the studio page.
+
+    `limit` / `offset` / `query` / `ids` let the page load a screenful at a time:
+    the full catalog is 250 rows and over 600 KB. Without them the whole catalog is
+    returned as before. `count` is always the size of the filtered set and `total`
+    the size of the whole roster.
+    """
     performers = []
     tech_ctx = None
     if not lite:
         try:
             from backend.services.camgirls_status_service import paypal_configured, studio_tech_for_performer
+
             from backend.services.camgirls_livekit_service import public_status as livekit_status
 
             tech_ctx = (livekit_status(), paypal_configured())
         except Exception:
             tech_ctx = None
-    for p in _load_performers_raw():
+
+    rows_raw = _load_performers_raw()
+    total = len(rows_raw)
+    if ids:
+        wanted = {str(i) for i in ids if i}
+        rows_raw = [p for p in rows_raw if str(p.get("id")) in wanted]
+    q = (query or "").strip().lower()
+    if q:
+        rows_raw = [p for p in rows_raw if _matches_query(p, q)]
+    matched = len(rows_raw)
+    start = max(0, int(offset or 0))
+    if limit is not None:
+        rows_raw = rows_raw[start : start + max(1, int(limit))]
+    elif start:
+        rows_raw = rows_raw[start:]
+
+    # One read per store instead of one per performer (250 file reads per call before).
+    unlocks = _read_json(_UNLOCKS_FILE, {})
+    unlocked_ids = set(unlocks.get(user_id) or []) if isinstance(unlocks, dict) else set()
+    age_ok = _is_age_verified(user_id)
+    try:
+        from backend.services.camgirls_social_service import fan_club_ids_for_user, goal_progress_map
+
+        fan_ids = fan_club_ids_for_user(user_id)
+        goals = goal_progress_map()
+    except Exception:
+        fan_ids, goals = set(), {}
+
+    for p in rows_raw:
+        pid = str(p.get("id"))
         row = {
             "id": p.get("id"),
             "display_name": p.get("display_name"),
@@ -123,18 +191,17 @@ def list_performers_catalog(user_id: str = "default_user", lite: bool = False) -
             "avatar_url": p.get("avatar_url"),
             "unlock_price_mn2": p.get("unlock_price_mn2", 10),
             "tip_min_mn2": p.get("tip_min_mn2", 5),
-            "unlocked": _is_unlocked(user_id, str(p.get("id"))),
-            "age_verified": _is_age_verified(user_id),
+            "unlocked": pid in unlocked_ids,
+            "age_verified": age_ok,
+            "fan_club": pid in fan_ids,
         }
-        try:
-            from backend.services.camgirls_social_service import is_fan_club_member
-
-            row["fan_club"] = is_fan_club_member(user_id, str(p.get("id")))
-        except Exception:
-            row["fan_club"] = False
+        goal_mn2 = float(p.get("goal_mn2") or 100)
+        raised = float(goals.get(pid, 0.0))
+        row["goal_mn2"] = goal_mn2
+        row["goal_raised_mn2"] = round(raised, 2)
+        row["goal_percent"] = min(100, int((raised / goal_mn2) * 100)) if goal_mn2 > 0 else 0
         if not lite:
             row["chat_price_mn2"] = p.get("chat_price_mn2", 2)
-            row["goal_mn2"] = p.get("goal_mn2", 100)
             row["ai_enabled"] = bool(p.get("ai_enabled", True))
             try:
                 from backend.services.camgirls_media_service import card_avatar_url
@@ -177,7 +244,15 @@ def list_performers_catalog(user_id: str = "default_user", lite: bool = False) -
             row["studio_upgrades"] = merged_upgrades
         row["floor"] = performer_link(str(p.get("id") or ""), picture_url=picture)
         performers.append(row)
-    return {"success": True, "performers": performers, "count": len(performers)}
+    return {
+        "success": True,
+        "performers": performers,
+        "count": matched,
+        "total": total,
+        "offset": start,
+        "returned": len(performers),
+        "has_more": (start + len(performers)) < matched,
+    }
 
 
 def list_active_performer_ids() -> List[str]:
@@ -188,24 +263,45 @@ def get_performer_detail(performer_id: str, user_id: str = "default_user") -> Di
     pid = (performer_id or "").strip()
     if not pid:
         return {"success": False, "error": "performer_id_required"}
-    catalog = list_performers_catalog(user_id=user_id, lite=False)
+    catalog = list_performers_catalog(user_id=user_id, lite=False, ids=[pid])
     for row in catalog.get("performers") or []:
         if str(row.get("id")) == pid:
             return {"success": True, "performer": row}
-    if not _get_performer(pid):
-        return {"success": False, "error": "performer_not_found"}
     return {"success": False, "error": "performer_not_found"}
 
 
-def record_age_verification(user_id: str, birth_year: int) -> Dict[str, Any]:
-    year = int(birth_year)
-    age = datetime.now(timezone.utc).year - year
-    if age < 18:
+def record_age_verification(user_id: str, birth_year: Any) -> Dict[str, Any]:
+    if is_guest_user(user_id):
+        return {"success": False, "error": "login_required", "code": "login_required"}
+    try:
+        year = int(birth_year)
+    except (TypeError, ValueError):
+        return {"success": False, "error": "invalid_birth_year", "code": "invalid_birth_year"}
+    this_year = datetime.now(timezone.utc).year
+    if year < 1900 or year > this_year:
+        return {"success": False, "error": "invalid_birth_year", "code": "invalid_birth_year"}
+    if this_year - year < 18:
         return {"success": False, "error": "under_18", "code": "under_18"}
-    data = _read_json(_AGE_FILE, {})
-    data[user_id] = {"birth_year": year, "verified_at": _iso()}
-    _write_json(_AGE_FILE, data)
+
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {}
+        data[user_id] = {"birth_year": year, "verified_at": _iso()}
+        return data
+
+    store.update_json(_AGE_FILE, {}, _mut)
     return {"success": True}
+
+
+def _refund_mn2(user_id: str, amount: float, source: str, meta: Optional[dict] = None) -> None:
+    """Best effort: put MN2 back when a paid action could not be completed."""
+    db = _points()
+    if not db or amount <= 0:
+        return
+    try:
+        db.add_points(user_id, "mn2_balance", amount, source, meta or {})
+    except Exception:
+        pass
 
 
 def unlock_performer(user_id: str, performer_id: str) -> Dict[str, Any]:
@@ -214,17 +310,20 @@ def unlock_performer(user_id: str, performer_id: str) -> Dict[str, Any]:
     p = _get_performer(performer_id)
     if not p:
         return {"success": False, "error": "performer_not_found"}
-    if _is_unlocked(user_id, performer_id):
-        return {"success": True, "already_unlocked": True, "amount_mn2": 0}
     price = float(p.get("unlock_price_mn2") or 10)
-    debit = _debit_mn2(user_id, price, "camgirls_unlock", {"performer_id": performer_id})
-    if not debit.get("success", True) and debit.get("error"):
-        return debit
-    data = _read_json(_UNLOCKS_FILE, {})
-    data.setdefault(user_id, [])
-    if performer_id not in data[user_id]:
-        data[user_id].append(performer_id)
-    _write_json(_UNLOCKS_FILE, data)
+    # Check -> debit -> grant is one unit per user: a double click (or two tabs) used
+    # to pass the "not unlocked yet" check twice and charge twice.
+    with store.money_lock(user_id, _lock_dir()):
+        if _is_unlocked(user_id, performer_id):
+            return {"success": True, "already_unlocked": True, "amount_mn2": 0}
+        debit = _debit_mn2(user_id, price, "camgirls_unlock", {"performer_id": performer_id})
+        if not debit.get("success", True) and debit.get("error"):
+            return debit
+        try:
+            _grant_unlock(user_id, performer_id)
+        except Exception:
+            _refund_mn2(user_id, price, "camgirls_unlock_refund", {"performer_id": performer_id})
+            return {"success": False, "error": "unlock_failed", "code": "unlock_failed"}
     return {"success": True, "amount_mn2": price, "performer_id": performer_id}
 
 
@@ -241,9 +340,15 @@ def tip_performer(
     p = _get_performer(performer_id)
     if not p:
         return {"success": False, "error": "performer_not_found"}
-    amt = float(amount)
-    if amt < float(p.get("tip_min_mn2") or 5):
-        return {"success": False, "error": "below_minimum"}
+    try:
+        amt = float(amount)
+    except (TypeError, ValueError):
+        return {"success": False, "error": "invalid_amount", "code": "invalid_amount"}
+    if amt != amt or amt in (float("inf"), float("-inf")) or amt <= 0:
+        return {"success": False, "error": "invalid_amount", "code": "invalid_amount"}
+    # Gifts and dances have their own catalog price; the minimum only guards plain tips.
+    if not gift_id and not dance_id and amt < float(p.get("tip_min_mn2") or 5):
+        return {"success": False, "error": "below_minimum", "code": "below_minimum"}
     meta = {"performer_id": performer_id}
     if gift_id:
         meta["gift_id"] = gift_id
@@ -279,6 +384,9 @@ def chat_with_performer(user_id: str, performer_id: str, message: str) -> Dict[s
     p = _get_performer(performer_id)
     if not p:
         return {"success": False, "error": "performer_not_found"}
+    message = (message or "").strip()[:2000]
+    if not message:
+        return {"success": False, "error": "message_required", "code": "message_required"}
     price = float(p.get("chat_price_mn2") or 2)
     debit = _debit_mn2(user_id, price, "camgirls_chat", {"performer_id": performer_id})
     if debit.get("error"):
@@ -328,20 +436,12 @@ def iter_chat_stream(user_id: str, performer_id: str, message: str):
 
 
 def get_chat_history(user_id: str, performer_id: str, limit: int = 30) -> Dict[str, Any]:
-    if not os.path.isfile(_CHAT_FILE):
-        return {"success": True, "messages": []}
-    rows = []
-    with open(_CHAT_FILE, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except Exception:
-                continue
-            if row.get("user_id") == user_id and row.get("performer_id") == performer_id:
-                rows.append(row)
+    limit = max(1, min(int(limit or 30), 200))
+    rows = [
+        row
+        for row in store.iter_jsonl(_CHAT_FILE)
+        if row.get("user_id") == user_id and row.get("performer_id") == performer_id
+    ]
     return {"success": True, "messages": rows[-limit:]}
 
 
@@ -352,25 +452,31 @@ def upsert_performer(row: Dict[str, Any]) -> Dict[str, Any]:
     pid = str(row.get("id") or "").strip()
     if not pid:
         return {"success": False, "error": "id_required"}
-    data = _read_json(_PERFORMERS_FILE, {"performers": []})
-    performers = data.get("performers") if isinstance(data, dict) else []
-    if not isinstance(performers, list):
-        performers = []
-    merged = None
-    out: List[Dict[str, Any]] = []
-    for p in performers:
-        if not isinstance(p, dict):
-            continue
-        if str(p.get("id")) == pid:
-            merged = {**p, **row, "id": pid}
-            out.append(merged)
-        else:
-            out.append(p)
-    if merged is None:
-        merged = dict(row)
-        merged["id"] = pid
-        out.append(merged)
-    _write_json(_PERFORMERS_FILE, {"performers": out})
+    holder: Dict[str, Any] = {}
+
+    def _mut(data: Any) -> Any:
+        performers = data.get("performers") if isinstance(data, dict) else []
+        if not isinstance(performers, list):
+            performers = []
+        merged_row = None
+        out: List[Dict[str, Any]] = []
+        for p in performers:
+            if not isinstance(p, dict):
+                continue
+            if str(p.get("id")) == pid:
+                merged_row = {**p, **row, "id": pid}
+                out.append(merged_row)
+            else:
+                out.append(p)
+        if merged_row is None:
+            merged_row = dict(row)
+            merged_row["id"] = pid
+            out.append(merged_row)
+        holder["merged"] = merged_row
+        return {"performers": out}
+
+    store.update_json(_PERFORMERS_FILE, {"performers": []}, _mut)
+    merged = holder.get("merged")
     db_synced = False
     try:
         from backend.services.camgirls_catalog_sync_service import upsert_performer_db
@@ -394,16 +500,20 @@ def upsert_performer(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def deactivate_demo_performers() -> Dict[str, Any]:
-    data = _read_json(_PERFORMERS_FILE, {"performers": []})
-    rows = data.get("performers") if isinstance(data, dict) else []
-    count = 0
-    for p in rows:
-        pid = str(p.get("id") or "")
-        if pid.startswith("performer_demo_") and p.get("active", True):
-            p["active"] = False
-            count += 1
-    _write_json(_PERFORMERS_FILE, data if isinstance(data, dict) else {"performers": rows})
-    return {"success": True, "count": count}
+    counter = {"n": 0}
+
+    def _mut(data: Any) -> Any:
+        if not isinstance(data, dict):
+            data = {"performers": data if isinstance(data, list) else []}
+        for p in data.get("performers") or []:
+            pid = str(p.get("id") or "")
+            if pid.startswith("performer_demo_") and p.get("active", True):
+                p["active"] = False
+                counter["n"] += 1
+        return data
+
+    store.update_json(_PERFORMERS_FILE, {"performers": []}, _mut)
+    return {"success": True, "count": counter["n"]}
 
 
 # Restored from pre-merge branch so both APIs stay callable.
@@ -428,11 +538,7 @@ def fulfill_external_payment(
     if action == "unlock":
         if _is_unlocked(user_id, performer_id):
             return {"success": True, "already_unlocked": True}
-        data = _read_json(_UNLOCKS_FILE, {})
-        data.setdefault(user_id, [])
-        if performer_id not in data[user_id]:
-            data[user_id].append(performer_id)
-        _write_json(_UNLOCKS_FILE, data)
+        _grant_unlock(user_id, performer_id)
         return {"success": True, "action": "unlock", "performer_id": performer_id}
     if action in ("tip", "gift"):
         amt = float(amount_mn2 or 0)
