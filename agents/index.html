@@ -134,6 +134,7 @@
             <button class="tab-btn" data-tab="roster">Roster</button>
             <button class="tab-btn" data-tab="mn2">MN2 &amp; Treasury</button>
             <button class="tab-btn" data-tab="report">Summary Report</button>
+            <button class="tab-btn" data-tab="control">Control</button>
         </div>
 
         <!-- My Agents Tab -->
@@ -182,8 +183,8 @@
                 <div class="mn2-links">
                     <a href="/profile#mn2-wallet">Open wallet</a>
                     <a href="/shop" class="secondary">Shop MN2</a>
-                    <a href="/staking-monitor" class="secondary">Staking monitor</a>
-                    <a href="/proof-of-reserves" class="secondary">Proof of reserves</a>
+                    <a href="/explorer?tab=staking" class="secondary">Staking monitor</a>
+                    <a href="/explorer?tab=reserves" class="secondary">Proof of reserves</a>
                 </div>
             </div>
             <div class="mn2-panel">
@@ -245,6 +246,42 @@
         </div>
 
         <!-- Summary Report Tab -->
+        <!-- Control Tab (folded in from the retired /dashboard/agents_control page; needs ?ops_secret=…) -->
+        <div class="tab-content" id="tab-control">
+<h2>Agents control board</h2>
+    <p>Treasury pool, trader wallets, kill switch, and live venue credential onboarding.</p>
+    <div>
+        <button type="button" id="ac-btn-fund">Fund agents</button>
+        <button type="button" id="ac-btn-trader">Run traders</button>
+        <button type="button" id="ac-btn-halt">Global halt</button>
+        <button type="button" id="ac-btn-resume">Resume</button>
+        <button type="button" id="ac-btn-refresh">Refresh status</button>
+        <button type="button" id="ac-btn-treasury-liq">Treasury liquidity tick</button>
+        <button type="button" id="ac-btn-arb-rebalance">Arb rebalance scan</button>
+    </div>
+    <section>
+        <h2>Live venue credentials</h2>
+        <p style="font-size:13px;color:#aaa;">Keys are stored in the encrypted vault. Requires <code>EXCHANGE_VAULT_KEY</code> on the server.</p>
+        <div id="ac-venue-list">Loading venues…</div>
+        <form id="ac-venue-form">
+            <label for="ac-venue-id">Venue</label>
+            <select id="ac-venue-id" required></select>
+            <label for="ac-api-key">API key</label>
+            <input id="ac-api-key" type="password" autocomplete="off" required>
+            <label for="ac-api-secret">API secret</label>
+            <input id="ac-api-secret" type="password" autocomplete="off" required>
+            <label for="ac-api-pass">Passphrase (OKX / KuCoin only)</label>
+            <input id="ac-api-pass" type="password" autocomplete="off">
+            <div style="margin-top:12px;">
+                <button type="submit">Save credentials</button>
+                <button type="button" id="ac-btn-probe-venues">Probe all venues</button>
+            </div>
+        </form>
+        <pre id="ac-venue-out"></pre>
+    </section>
+    <pre id="ac-out">Loading…</pre>
+        </div>
+
         <div class="tab-content" id="tab-report">
             <div id="report-content">
                 <div class="loading">Generating report...</div>
@@ -778,5 +815,83 @@
 
     <!-- Hypnotic Point Counters -->
     <script src="/static/js/hypnotic-point-counters.js"></script>
+<script>
+(function () {
+  // Folded in from /dashboard/agents_control. Admin calls still need the ops secret (?ops_secret=…).
+const acSecret = new URLSearchParams(location.search).get('ops_secret') || '';
+      const acHdr = {'Content-Type': 'application/json', ...(acSecret ? {'X-Ops-Secret': acSecret} : {})};
+      async function acLoad() {
+          const r = await fetch('/api/agents/control/status', {headers: acHdr});
+          document.getElementById('ac-out').textContent = JSON.stringify(await r.json(), null, 2);
+      }
+      async function acLoadVenues() {
+          const r = await fetch('/api/exchange/ai-trading/venues');
+          const data = await r.json();
+          const list = document.getElementById('ac-venue-list');
+          const sel = document.getElementById('ac-venue-id');
+          list.innerHTML = '';
+          sel.innerHTML = '';
+          for (const v of (data.venues || [])) {
+              const row = document.createElement('div');
+              row.className = 'venue-row';
+              const ok = v.credentials_configured;
+              row.innerHTML = `<strong>${v.venue_id}</strong> — live_supported=${v.live_supported} ` +
+                  `<span class="${ok ? 'ok' : 'bad'}">${ok ? 'credentials OK' : 'no credentials'}</span>`;
+              list.appendChild(row);
+              const opt = document.createElement('option');
+              opt.value = v.venue_id;
+              opt.textContent = v.venue_id;
+              sel.appendChild(opt);
+          }
+      }
+      document.getElementById('ac-btn-refresh').onclick = () => { acLoad(); acLoadVenues(); };
+      document.getElementById('ac-btn-fund').onclick = () => fetch('/api/agents/control/fund', {method:'POST', headers: acHdr}).then(acLoad);
+      document.getElementById('ac-btn-trader').onclick = () => fetch('/api/agents/control/trader/run', {method:'POST', headers: acHdr}).then(acLoad);
+      document.getElementById('ac-btn-halt').onclick = () => fetch('/api/agents/control/halt', {method:'POST', headers: acHdr, body:'{}'}).then(acLoad);
+      document.getElementById('ac-btn-resume').onclick = () => fetch('/api/agents/control/resume', {method:'POST', headers: acHdr, body:'{}'}).then(acLoad);
+      document.getElementById('ac-btn-treasury-liq').onclick = async () => {
+          const r = await fetch('/api/exchange/treasury/liquidity/run', {method:'POST', headers: acHdr});
+          document.getElementById('ac-out').textContent = JSON.stringify(await r.json(), null, 2);
+      };
+      document.getElementById('ac-btn-arb-rebalance').onclick = async () => {
+          const r = await fetch('/api/exchange/arbitrage/rebalance/run', {method:'POST', headers: acHdr});
+          document.getElementById('ac-out').textContent = JSON.stringify(await r.json(), null, 2);
+      };
+      document.getElementById('ac-btn-probe-venues').onclick = async () => {
+          const r = await fetch('/api/exchange/ai-trading/probe', {method:'POST', headers: acHdr});
+          document.getElementById('ac-venue-out').textContent = JSON.stringify(await r.json(), null, 2);
+          acLoadVenues();
+      };
+      document.getElementById('ac-venue-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const body = {
+              venue_id: document.getElementById('ac-venue-id').value,
+              api_key: document.getElementById('ac-api-key').value,
+              api_secret: document.getElementById('ac-api-secret').value,
+          };
+          const pass = document.getElementById('ac-api-pass').value;
+          if (pass) body.passphrase = pass;
+          const r = await fetch('/api/exchange/venues/credentials', {method:'POST', headers: acHdr, body: JSON.stringify(body)});
+          document.getElementById('ac-venue-out').textContent = JSON.stringify(await r.json(), null, 2);
+          document.getElementById('ac-api-key').value = '';
+          document.getElementById('ac-api-secret').value = '';
+          document.getElementById('ac-api-pass').value = '';
+          acLoadVenues();
+      };
+      acLoad();
+      acLoadVenues();
+      
+  var ctl = document.querySelector('.tab-btn[data-tab="control"]');
+  var loaded = false;
+  function start() { if (loaded) return; loaded = true; acLoad(); acLoadVenues(); }
+  if (ctl) ctl.addEventListener('click', start);
+  // ?tab=<name> or #<name> opens that tab
+  var want = new URLSearchParams(location.search).get('tab') || (location.hash || '').replace(/^#/, '');
+  if (want) {
+    var btn = document.querySelector('.tab-btn[data-tab="' + want.replace(/[^a-z0-9_-]/gi, '') + '"]');
+    if (btn) btn.click();
+  }
+})();
+</script>
 </body>
 </html>

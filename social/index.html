@@ -356,6 +356,7 @@
             <div class="social-tab-wrap"><button class="social-tab" data-tab="mn2-rewards">MN2 Rewards</button><button type="button" class="social-tab-copy" data-tab="mn2-rewards" title="Copy link to MN2 Rewards tab">Copy link</button></div>
             <div class="social-tab-wrap"><button class="social-tab" data-tab="chat">💬 Chat</button><button type="button" class="social-tab-copy" data-tab="chat" title="Copy link to Chat tab">Copy link</button></div>
             <div class="social-tab-wrap"><button class="social-tab" data-tab="intelligence">🧠 Intelligence</button><button type="button" class="social-tab-copy" data-tab="intelligence" title="Copy link to Intelligence tab">Copy link</button></div>
+            <div class="social-tab-wrap"><button class="social-tab" data-tab="network">📡 Network</button><button type="button" class="social-tab-copy" data-tab="network" title="Copy link to Network tab">Copy link</button></div>
             <div class="social-tab-wrap"><button class="social-tab" data-tab="resources">💎 Resources</button><button type="button" class="social-tab-copy" data-tab="resources" title="Copy link to Resources tab">Copy link</button></div>
         </div>
         
@@ -541,6 +542,115 @@
         </div>
         
         <!-- Resources Tab -->
+        <div class="social-tab-content" id="tab-network">
+            <style>
+#tab-network .monitor-shell h1{
+            margin: 0 0 8px;
+            color: #00d4ff;
+            letter-spacing: -0.03em;
+        }
+#tab-network .actions{
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+#tab-network .actions a, #tab-network .actions button{
+            border: 1px solid rgba(0, 212, 255, 0.35);
+            border-radius: 999px;
+            background: rgba(0, 212, 255, 0.1);
+            color: #00d4ff;
+            padding: 9px 14px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+#tab-network .stat-card, #tab-network .panel{
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            background: rgba(6, 12, 24, 0.76);
+            box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
+        }
+#tab-network .stat-card{
+            padding: 16px;
+        }
+#tab-network .stat-value{
+            font-size: 1.8rem;
+            font-weight: 800;
+            color: #00ff88;
+        }
+#tab-network .stat-label{
+            font-size: 0.82rem;
+            color: rgba(255, 255, 255, 0.62);
+        }
+#tab-network .panel{
+            padding: 16px;
+            min-height: 180px;
+        }
+#tab-network .panel h2{
+            margin: 0 0 12px;
+            font-size: 1rem;
+            color: #ffd700;
+        }
+#tab-network .row{
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            font-size: 0.9rem;
+        }
+#tab-network .row:last-child{
+            border-bottom: 0;
+        }
+#tab-network code{
+            color: #00d4ff;
+        }
+            </style>
+            <div class="monitor-shell">
+        <div class="monitor-top">
+            <div>
+                <h1>Social Network Monitor</h1>
+                <p class="muted">Live operator view for friends, crews, referrals, rewards, activity, and social chat.</p>
+                <p class="muted" id="sm-monitor-generated">Loading...</p>
+            </div>
+            <div class="actions">
+                <button type="button" id="sm-refresh-monitor">Refresh</button>
+                <a href="/game#social">Game social</a>
+                
+            </div>
+        </div>
+
+        <section class="stat-grid" id="sm-monitor-stats"></section>
+
+        <section class="panel-grid">
+            <article class="panel">
+                <h2>Top Connectors</h2>
+                <div id="sm-top-connectors">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Crew Leaderboard</h2>
+                <div id="sm-crew-leaderboard">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Recent Activity</h2>
+                <div id="sm-recent-activity">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Social Chat</h2>
+                <div id="sm-recent-chat">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Referrals</h2>
+                <div id="sm-recent-referrals">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Crews</h2>
+                <div id="sm-crew-list">Loading...</div>
+            </article>
+            <article class="panel">
+                <h2>Crew Invites</h2>
+                <div id="sm-crew-invites">Loading...</div>
+            </article>
+        </section>
+    </div>
+        </div>
+
         <div class="social-tab-content" id="tab-resources">
             <div class="card">
                 <div class="card-header">
@@ -594,7 +704,7 @@
             return raw;
         }
         const userId = readSocialUserId();
-        const SOCIAL_TABS = ['friends', 'guilds', 'requests', 'mn2-rewards', 'chat', 'intelligence', 'resources'];
+        const SOCIAL_TABS = ['friends', 'guilds', 'requests', 'mn2-rewards', 'chat', 'intelligence', 'resources', 'network'];
 
         function activateSocialTab(tabName, updateUrl) {
             if (!SOCIAL_TABS.includes(tabName)) tabName = 'friends';
@@ -616,6 +726,7 @@
             else if (tabName === 'chat') loadSocialChatTab();
             else if (tabName === 'intelligence') loadIntelligence();
             else if (tabName === 'resources') loadResources();
+            else if (tabName === 'network') loadNetworkMonitor();
 
             if (updateUrl !== false) {
                 const url = new URL(window.location.href);
@@ -633,6 +744,55 @@
             });
         });
 
+        // Folded in from the retired /social-monitor page.
+const smEscape = (value) => String(value || '').replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[ch]);
+
+        function smRenderRows(id, rows, renderer, emptyText) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.innerHTML = rows && rows.length ? rows.map(renderer).join('') : '<p class="muted">' + smEscape(emptyText) + '</p>';
+        }
+
+        async function loadNetworkMonitor() {
+            const statsEl = document.getElementById('sm-monitor-stats');
+            const generatedEl = document.getElementById('sm-monitor-generated');
+            if (statsEl) statsEl.innerHTML = '<div class="stat-card"><div class="stat-label">Loading monitor data...</div></div>';
+            try {
+                const res = await fetch('/api/social/monitor');
+                const data = await res.json();
+                if (!data.success) throw new Error(data.error || 'Monitor failed');
+                const totals = data.totals || {};
+                if (generatedEl) generatedEl.textContent = 'Generated: ' + new Date(data.generated_at).toLocaleString();
+                const stats = [
+                    ['Users', totals.users],
+                    ['Friend edges', totals.friend_edges],
+                    ['Crews', totals.crews],
+                    ['Activity', totals.activity_items],
+                    ['Pending challenges', totals.pending_challenges],
+                    ['Completed challenges', totals.completed_challenges],
+                    ['Pending invites', totals.pending_crew_invites],
+                    ['Chat messages', totals.chat_messages],
+                    ['Referral signups', totals.referral_signups],
+                    ['Reward claims', totals.reward_claims],
+                    ['MN2 claimed', totals.reward_mn2_claimed]
+                ];
+                statsEl.innerHTML = stats.map(([label, value]) => '<div class="stat-card"><div class="stat-value">' + smEscape(value == null ? 0 : value) + '</div><div class="stat-label">' + smEscape(label) + '</div></div>').join('');
+                smRenderRows('sm-top-connectors', data.top_connectors || [], (row) => '<div class="row"><strong>' + smEscape(row.display_name) + '</strong><br><code>' + smEscape(row.user_id) + '</code><div class="muted">' + smEscape(row.friends) + ' friends</div></div>', 'No connectors yet.');
+                smRenderRows('sm-crew-leaderboard', data.crew_leaderboard || [], (row) => '<div class="row"><strong>#' + smEscape(row.rank) + ' ' + smEscape(row.name || row.id) + '</strong><br><span class="muted">' + smEscape(row.member_count) + ' members · ' + smEscape(row.social_score) + ' score · ' + smEscape(row.completed_challenges) + ' challenges</span></div>', 'No leaderboard yet.');
+                smRenderRows('sm-recent-activity', data.recent_activity || [], (row) => '<div class="row"><strong>' + smEscape(row.action_type) + '</strong><br>' + smEscape(row.label) + '<div class="muted">' + smEscape(row.user_id) + '</div></div>', 'No activity yet.');
+                smRenderRows('sm-recent-chat', data.recent_chat || [], (row) => '<div class="row"><strong>' + smEscape(row.display_name || row.user_id) + '</strong><br>' + smEscape(row.message) + '<div class="muted">' + smEscape(row.created_at) + '</div></div>', 'No chat yet.');
+                smRenderRows('sm-recent-referrals', data.recent_referrals || [], (row) => '<div class="row"><strong>' + smEscape(row.referral_code) + '</strong><br><code>' + smEscape(row.referrer_user_id) + '</code> referred <code>' + smEscape(row.referred_user_id) + '</code></div>', 'No referrals yet.');
+                smRenderRows('sm-crew-list', data.crews || [], (row) => '<div class="row"><strong>' + smEscape(row.name || row.id) + '</strong><br><span class="muted">' + smEscape((row.member_ids || []).length) + ' members</span></div>', 'No crews yet.');
+                smRenderRows('sm-crew-invites', data.recent_crew_invites || [], (row) => '<div class="row"><strong>' + smEscape(row.status) + '</strong> invite to ' + smEscape(row.crew_name || row.crew_id) + '<br><code>' + smEscape(row.from_user_id) + '</code> → <code>' + smEscape(row.to_user_id) + '</code></div>', 'No crew invites yet.');
+            } catch (err) {
+                if (statsEl) statsEl.innerHTML = '<div class="stat-card"><div class="stat-value">!</div><div class="stat-label">' + smEscape(err.message || err) + '</div></div>';
+            }
+        }
+
+        document.getElementById('sm-refresh-monitor')?.addEventListener('click', loadNetworkMonitor);
+    
         function loadSocialMn2Rewards() {
             if (!window.SocialMn2Rewards) return;
             SocialMn2Rewards.loadPanel({

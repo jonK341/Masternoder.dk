@@ -25,7 +25,7 @@ class ComprehensivePageIntegration {
             {name: 'rights-law', url: '/rights-law/', title: 'Rights Law'},
             {name: 'quests', url: '/quests/', title: 'Quests'},
             {name: 'battlegrounds', url: '/battlegrounds/', title: 'Battlegrounds'},
-            {name: 'champions-league', url: '/champions-league/', title: 'Champions League'},
+            {name: 'champions-league', url: '/battle', title: 'Champions League'},
             {name: 'theme_premium', url: '/theme_premium/', title: 'Theme Premium'},
             {name: 'leaderboards', url: '/leaderboards/', title: 'Leaderboards'},
         ];
