@@ -86,7 +86,7 @@
       .then(function (r) { return r.json(); })
       .then(function (d) {
         var el = $('ops-agg-mn2');
-        if (el && d && d.success) el.textContent = String(d.mn2_balance != null ? d.mn2_balance : '—');
+        if (el && d && d.success) el.textContent = d.mn2_balance != null ? (window.MnWallet ? window.MnWallet.fmt.mn2(d.mn2_balance) : String(d.mn2_balance)) : '—';
       })
       .catch(function () { /* ignore */ });
 

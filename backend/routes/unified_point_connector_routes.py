@@ -5,16 +5,19 @@ from flask import Blueprint, request, jsonify
 from backend.services.unified_point_connector import unified_point_connector
 from src.utils.rate_limiter import rate_limit
 import sys
+from flask import g
+from backend.services.points_api_auth import require_points_caller
 
 unified_connector_bp = Blueprint('unified_connector', __name__)
 
 @unified_connector_bp.route('/api/points/connect-all', methods=['POST'])
 @rate_limit()
+@require_points_caller
 def connect_all_points():
     """Connect all point systems"""
     try:
         data = request.get_json() or {}
-        user_id = data.get('user_id', 'default_user')
+        user_id = g.points_user  # always the authenticated caller
         
         result = unified_point_connector.connect_all_systems(user_id)
         return jsonify(result), 200

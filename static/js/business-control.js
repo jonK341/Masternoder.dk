@@ -74,24 +74,6 @@
     });
   }
 
-  function loadProfitBroadcasts() {
-    var el = $("profitBroadcastFeed");
-    if (!el) return;
-    api("/api/profit-daemon/news?limit=12").then(function (res) {
-      var items = (res.data && res.data.news) || [];
-      if (!items.length) {
-        el.innerHTML = "<p class='muted'>No broadcasts yet — grid gains and arb fills publish here for YouTube / home news.</p>";
-        return;
-      }
-      el.innerHTML = "<ul class='bc-news-list'>" + items.map(function (n) {
-        return "<li><strong>" + (n.title || "") + "</strong><br><span class='muted'>" +
-          (n.summary || "") + " · " + (n.date || "") + "</span></li>";
-      }).join("") + "</ul>";
-    }).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'business-control.js', context: 'catch' }); }
-      el.textContent = "Could not load profit news.";
-    });
-  }
-
   function onLocalClick(e) {
     var jobBtn = e.target.closest("[data-local-job]");
     if (jobBtn) {
@@ -988,7 +970,6 @@
       clearInterval(localPollTimer);
       localPollTimer = null;
     }
-    if (name === "monitors") loadProfitBroadcasts();
   }
 
   function init() {

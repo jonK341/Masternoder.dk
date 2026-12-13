@@ -72,7 +72,12 @@ def claim_subscribe_reward(user_id: str) -> Dict[str, Any]:
     try:
         from backend.services.unified_points_database import unified_points_db
 
-        unified_points_db.add_points(uid, "mn2_balance", amount, source="youtube_subscribe", metadata={"platform": "youtube"})
+        # The claims file is a read-modify-write with no lock, so two parallel requests both passed the
+        # "already claimed" check and both paid. The durable reference makes the second one a no-op.
+        unified_points_db.add_points(
+            uid, "mn2_balance", amount, source="youtube_subscribe",
+            metadata={"platform": "youtube", "reference": f"youtube_subscribe:{uid}"},
+        )
     except Exception as exc:
         return {"success": False, "error": str(exc)}
     users[uid] = {"claimed_at": datetime.now(timezone.utc).isoformat(), "mn2": amount}

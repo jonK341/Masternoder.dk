@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
     <link rel="stylesheet" href="/static/css/theme-timeline.css?v=20260614a">
+    <link rel="stylesheet" href="/static/css/generator-v2.css?v=20261213a">
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; background: #0d1117; color: #fff; }
@@ -295,6 +296,29 @@
         <p class="gen-pay-jump">Paying with MN2? Set balance, tier, and Pay-with-MN2 on the
             <button type="button" data-gen-hub-go="pay">MN2 pay</button> tab (settings stay applied when you generate).
         </p>
+        <section class="gv2" id="genV2" aria-label="Generator v2">
+            <h2><i class="fas fa-film"></i> Generator v2 <small style="font-size:.6em;opacity:.7"><a href="?v=1" style="color:#00d4ff">classic</a></small></h2>
+            <div id="gv2Banner" class="gv2-banner info" hidden></div>
+            <p id="gv2Signin" hidden>Sign in to generate and see your jobs. You can still estimate costs.</p>
+            <div class="gv2-grid">
+                <label>Mode<select id="gv2Mode"><option value="documentary">Documentary</option><option value="clip">AI clips</option><option value="magic">Magic (1-click)</option></select></label>
+                <label>Title<input id="gv2Title" type="text" maxlength="200" placeholder="My documentary"></label>
+                <label>Duration (sec)<input id="gv2Duration" type="number" min="10" max="300" value="60"></label>
+                <label>Quality<select id="gv2Quality"><option>auto</option><option>fast</option><option>high</option><option>premium</option><option>ultra</option></select></label>
+                <label>Style<select id="gv2Style"><option value="">auto</option></select></label>
+                <label>Tone<select id="gv2Tone"><option value="">auto</option></select></label>
+            </div>
+            <label>Description<textarea id="gv2Prompt" rows="3" maxlength="5000" placeholder="Describe the video"></textarea></label>
+            <label>Creative twist<input id="gv2Twist" type="text" maxlength="200"></label>
+            <label><input id="gv2Mn2" type="checkbox" style="width:auto"> Pay with MN2 (express tier)</label>
+            <p id="gv2Estimate" aria-live="polite"></p>
+            <button type="button" id="gv2Estimate_btn">Estimate</button>
+            <button type="button" id="gv2Create">Generate</button>
+            <div id="gv2Progress" hidden style="margin-top:12px"><div class="gv2-barwrap"><div id="gv2Bar"></div></div><div id="gv2Stage"></div><div id="gv2Result"></div></div>
+            <h3 style="margin-top:16px">My jobs <button type="button" id="gv2Refresh">Refresh</button></h3>
+            <div id="gv2Jobs">Loading...</div><pre id="gv2Diag"></pre>
+        </section>
+        <script>if(/[?&]v=1\b/.test(location.search))document.body.classList.add('gen-classic');</script>
         <div class="gen-card" id="genMainCard">
             <div class="gen-card-header">
                 <h2><i class="fas fa-play-circle"></i> Mission control</h2>
@@ -463,12 +487,13 @@
         </p>
     </div>
 
-    <script src="/static/js/user-id.js?v=20261010b"></script>
+    <script src="/static/js/user-id.js?v=20261213a"></script>
 <script src="/static/js/load-time-measurement.js?v=20260304" defer></script>
     <script src="/static/js/error-manager.js?v=20260304" defer></script>
     <script src="/static/js/unified-generator-battle.js?v=20260304" defer></script>
     <script src="/static/js/service-worker-gatherer.js?v=20260304" defer></script>
     <script src="/static/js/theme-timeline.js?v=20260614a" defer></script>
+    <script src="/static/js/generator-v2.js?v=20261213a" defer></script>
     <script>
         const API_BASE = (window.location.origin || '');
         window.API_BASE = API_BASE;

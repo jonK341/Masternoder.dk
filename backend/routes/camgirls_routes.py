@@ -12,31 +12,95 @@ from backend.services.studio_floor_service import snapshot
 camgirls_bp = Blueprint("camgirls", __name__)
 
 
-def _resolve_user_id(*, from_body: bool = False, anonymous_ok: bool = False) -> str:
-    """Fast path for catalog polling — avoid user_identification timeouts."""
-    uid = (request.args.get("user_id") or request.headers.get("X-User-Id") or "").strip()
-    if uid:
-        return uid
-    if from_body:
-        body = request.get_json(silent=True) or {}
-        uid = (body.get("user_id") or "").strip()
-        if uid:
-            return uid
-    if anonymous_ok and request.method == "GET":
-        su = session.get("user_id")
-        if su and str(su).strip():
-            return str(su).strip()
-        return "default_user"
+def _session_uid() -> str:
+    """Signed-in user from the Flask session only (no body/query/fingerprint fallback)."""
     try:
-        from backend.services.account_resolution_service import resolve_user_id
-        return resolve_user_id(
-            from_body=from_body,
-            from_query=False,
-            use_session=True,
-            use_identification=False,
+        from backend.services.account_resolution_service import resolve_user_id_with_source
+
+        uid, source = resolve_user_id_with_source(
+            from_body=False, from_query=False, use_identification=False
         )
     except Exception:
-        return "default_user"
+        return ""
+    uid = (uid or "").strip()
+    if source != "session" or not uid or uid.lower() == "default_user":
+        return ""
+    return uid
+
+
+def _claimed_uid(*, from_body: bool = False) -> str:
+    uid = (request.args.get("user_id") or request.headers.get("X-User-Id") or "").strip()
+    if not uid and from_body:
+        body = request.get_json(silent=True) or {}
+        uid = str(body.get("user_id") or "").strip()
+    return uid
+
+
+def _resolve_user_id(*, from_body: bool = False, anonymous_ok: bool = False) -> str:
+    """Identity for READ endpoints: signed-in session first, then an explicit id.
+
+    The session wins so the list, the unlock state and later charges all describe the same
+    account. Spending endpoints use `_require_user` instead and never trust a bare id.
+    """
+    su = _session_uid()
+    if su:
+        return su
+    uid = _claimed_uid(from_body=from_body)
+    if uid and uid.lower() != "default_user":
+        return uid
+    return "default_user"
+
+
+def _require_user(*, from_body: bool = True):
+    """Signed-in user for endpoints that spend MN2 or record consent.
+
+    Returns (uid, None), or (None, (response, status)):
+    * no session            -> 401 SESSION_REQUIRED (before: every visitor shared `default_user`)
+    * id differs from session -> 403 USER_MISMATCH
+    """
+    uid = _session_uid()
+    if not uid:
+        return None, (
+            jsonify({
+                "success": False,
+                "error": "Sign in first.",
+                "code": "SESSION_REQUIRED",
+                "login_required": True,
+            }),
+            401,
+        )
+    claimed = _claimed_uid(from_body=from_body)
+    if claimed and claimed.lower() != "default_user" and claimed != uid:
+        return None, (
+            jsonify({
+                "success": False,
+                "error": "user_id does not match the signed-in account.",
+                "code": "USER_MISMATCH",
+            }),
+            403,
+        )
+    return uid, None
+
+
+def _num(value, default=0.0) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return out if out == out and abs(out) != float("inf") else float(default)
+
+
+def _int_arg(name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        v = int(request.args.get(name, default))
+    except (TypeError, ValueError):
+        v = default
+    return max(lo, min(hi, v))
+
+
+def _viewer_payload(uid: str) -> dict:
+    signed_in = bool(_session_uid())
+    return {"signed_in": signed_in, "user_id": uid if signed_in else ""}
 
 
 def _ops_ok() -> bool:
@@ -62,11 +126,24 @@ def studio_floor():
 
 @camgirls_bp.route("/api/camgirls/performers", methods=["GET"])
 def performers_list():
+    """Catalog. `limit`/`offset`/`q`/`ids` page it (the full roster is 250 rows, 600 KB)."""
     try:
         from backend.services.camgirls_service import list_performers_catalog
         lite = request.args.get("lite") in ("1", "true", "yes")
         uid = _resolve_user_id(anonymous_ok=True)
-        result = list_performers_catalog(user_id=uid, lite=lite)
+        limit = _int_arg("limit", 0, 0, 100) or None
+        offset = _int_arg("offset", 0, 0, 100000)
+        ids_raw = (request.args.get("ids") or "").strip()
+        ids = [i.strip() for i in ids_raw.split(",") if i.strip()][:100] or None
+        result = list_performers_catalog(
+            user_id=uid,
+            lite=lite,
+            limit=limit,
+            offset=offset,
+            query=(request.args.get("q") or "")[:80],
+            ids=ids,
+        )
+        result["viewer"] = _viewer_payload(uid)
         return jsonify(result), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -77,6 +154,7 @@ def performer_detail(performer_id: str):
     from backend.services.camgirls_service import get_performer_detail
     uid = _resolve_user_id()
     result = get_performer_detail(performer_id, user_id=uid)
+    result["viewer"] = _viewer_payload(uid)
     code = 200 if result.get("success") else 404
     return jsonify(result), code
 
@@ -110,7 +188,9 @@ def performer_media(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/unlock", methods=["POST"])
 def performer_unlock(performer_id: str):
     from backend.services.camgirls_service import unlock_performer
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     result = unlock_performer(uid, performer_id)
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
@@ -123,10 +203,14 @@ def performer_unlock(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/tip", methods=["POST"])
 def performer_tip(performer_id: str):
     from backend.services.camgirls_service import tip_performer
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     amount = body.get("amount_mn2") or body.get("amount")
-    result = tip_performer(uid, performer_id, float(amount or 0))
+    result = tip_performer(uid, performer_id, _num(amount, 0))
+    if result.get("code") in ("invalid_amount", "below_minimum"):
+        return jsonify(result), 400
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
     if result.get("error") == "insufficient_mn2":
@@ -138,12 +222,13 @@ def performer_tip(performer_id: str):
 @camgirls_bp.route("/api/camgirls/age-verify", methods=["POST"])
 def age_verify():
     from backend.services.camgirls_service import record_age_verification
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     if not body.get("confirm"):
         return jsonify({"success": False, "error": "confirm_required"}), 400
-    birth_year = body.get("birth_year")
-    result = record_age_verification(uid, birth_year=int(birth_year) if birth_year is not None else None)
+    result = record_age_verification(uid, birth_year=body.get("birth_year"))
     code = 200 if result.get("success") else 400
     return jsonify(result), code
 
@@ -199,7 +284,9 @@ def camgirls_studio_catalog():
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/gift", methods=["POST"])
 def performer_gift(performer_id: str):
     from backend.services.camgirls_studio_service import tip_with_gift
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     gift_id = body.get("gift_id") or body.get("gift")
     amount = body.get("amount_mn2") or body.get("amount")
@@ -207,7 +294,7 @@ def performer_gift(performer_id: str):
         uid,
         performer_id,
         gift_id=str(gift_id) if gift_id else None,
-        amount_mn2=float(amount) if amount is not None else None,
+        amount_mn2=_num(amount, 0) if amount is not None else None,
     )
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
@@ -220,7 +307,9 @@ def performer_gift(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/dance", methods=["POST"])
 def performer_dance(performer_id: str):
     from backend.services.camgirls_studio_service import request_dance
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     dance_id = body.get("dance_id") or body.get("dance") or ""
     result = request_dance(uid, performer_id, str(dance_id))
@@ -242,14 +331,18 @@ def camgirls_favorites_list():
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/favorite", methods=["POST"])
 def performer_favorite_toggle(performer_id: str):
     from backend.services.camgirls_social_service import toggle_favorite
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     return jsonify(toggle_favorite(uid, performer_id)), 200
 
 
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/fan-club", methods=["POST"])
 def performer_fan_club(performer_id: str):
     from backend.services.camgirls_social_service import join_fan_club
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     result = join_fan_club(uid, performer_id)
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
@@ -264,7 +357,9 @@ def performer_fan_club(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/offline", methods=["POST"])
 def performer_offline_message(performer_id: str):
     from backend.services.camgirls_social_service import send_offline_message
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     message = body.get("message") or body.get("text") or ""
     result = send_offline_message(uid, performer_id, str(message))
@@ -279,11 +374,13 @@ def performer_offline_message(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/private-show", methods=["POST", "GET"])
 def performer_private_show(performer_id: str):
     from backend.services.camgirls_social_service import get_private_show_status, start_private_show
-    uid = _resolve_user_id()
     if request.method == "GET":
-        return jsonify(get_private_show_status(uid, performer_id)), 200
+        return jsonify(get_private_show_status(_resolve_user_id(), performer_id)), 200
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
-    minutes = int(body.get("minutes") or 5)
+    minutes = int(_num(body.get("minutes"), 5)) or 5
     result = start_private_show(uid, performer_id, minutes)
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
@@ -298,16 +395,14 @@ def performer_private_show(performer_id: str):
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/leaderboard", methods=["GET"])
 def performer_leaderboard(performer_id: str):
     from backend.services.camgirls_social_service import get_leaderboard
-    limit = request.args.get("limit", 10)
-    return jsonify(get_leaderboard(performer_id, limit=int(limit or 10))), 200
+    return jsonify(get_leaderboard(performer_id, limit=_int_arg("limit", 10, 1, 50))), 200
 
 
 @camgirls_bp.route("/api/camgirls/performers/<performer_id>/chat/history", methods=["GET"])
 def performer_chat_history(performer_id: str):
     from backend.services.camgirls_service import get_chat_history
     uid = _resolve_user_id()
-    limit = request.args.get("limit", 30)
-    result = get_chat_history(uid, performer_id, limit=int(limit or 30))
+    result = get_chat_history(uid, performer_id, limit=_int_arg("limit", 30, 1, 200))
     if result.get("code") == "unlock_required":
         return jsonify(result), 403
     code = 200 if result.get("success") else 400
@@ -318,7 +413,9 @@ def performer_chat_history(performer_id: str):
 def performer_mood(performer_id: str):
     from backend.services.camgirls_service import get_performer, user_has_unlock
     from backend.services.camgirls_social_service import pick_mood_lingo
-    uid = _resolve_user_id()
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     mood_id = str(body.get("mood_id") or body.get("mood") or "cozy")
     row = get_performer(performer_id)
@@ -336,7 +433,9 @@ def performer_chat_stream(performer_id: str):
 
     body = request.get_json(silent=True) or {}
     message = str(body.get("message") or body.get("text") or "")
-    uid = _resolve_user_id(from_body=True)
+    uid, err = _require_user()
+    if err:
+        return err
 
     def generate():
         for evt in iter_chat_stream(uid, performer_id, message):
@@ -352,7 +451,9 @@ def performer_chat_stream(performer_id: str):
 @camgirls_bp.route("/api/camgirls/chat", methods=["POST"])
 def camgirls_chat():
     from backend.services.camgirls_service import chat_with_performer
-    uid = _resolve_user_id(from_body=True)
+    uid, err = _require_user()
+    if err:
+        return err
     body = request.get_json(silent=True) or {}
     performer_id = body.get("performer_id") or body.get("performer")
     message = body.get("message") or body.get("text") or ""
@@ -374,12 +475,17 @@ def camgirls_agents_roster():
         agents = list_agent_models()
         if not isinstance(agents, list):
             agents = []
-        return jsonify({"success": True, "agents": agents, "count": len(agents)}), 200
+        total = len(agents)
+        limit = _int_arg("limit", 0, 0, 1000)
+        if limit:
+            agents = agents[:limit]
+        return jsonify({"success": True, "agents": agents, "count": total, "returned": len(agents)}), 200
     except Exception as exc:
         return jsonify({
             "success": True,
             "agents": [],
             "count": 0,
+            "returned": 0,
             "warning": str(exc),
         }), 200
 
@@ -409,6 +515,9 @@ def camgirls_agent_action():
             performer_id=str(body.get("performer_id") or body.get("performer") or ""),
             message=str(body.get("message") or body.get("text") or ""),
             amount_mn2=body.get("amount_mn2"),
+            gift_id=str(body.get("gift_id") or ""),
+            dance_id=str(body.get("dance_id") or ""),
+            minutes=body.get("minutes"),
         )
         if result.get("error") == "unknown_action":
             return jsonify(result), 400
@@ -430,7 +539,9 @@ def performer_chat(performer_id: str):
     from backend.services.camgirls_service import chat_with_performer
     data = request.get_json(silent=True) or {}
     message = (data.get("message") or "").strip()
-    uid = _resolve_user_id(from_body=True)
+    uid, err = _require_user()
+    if err:
+        return err
     result = chat_with_performer(uid, performer_id, message)
     if result.get("code") == "age_verification_required":
         return jsonify(result), 403
@@ -447,7 +558,10 @@ def performer_goal(performer_id: str):
 @camgirls_bp.route("/api/camgirls/status", methods=["GET"])
 def platform_status_route():
     from backend.services.camgirls_status_service import platform_status
-    return jsonify(platform_status()), 200
+    compact = request.args.get("compact") in ("1", "true", "yes")
+    out = platform_status(compact=compact)
+    out["viewer"] = _viewer_payload(_resolve_user_id())
+    return jsonify(out), 200
 
 
 @camgirls_bp.route("/api/camgirls/livekit/status", methods=["GET"])
@@ -462,7 +576,9 @@ def camgirls_livekit_token():
     """D2 — Issue LiveKit room token for unlocked fan voice session."""
     try:
         body = request.get_json(silent=True) or {}
-        uid = (body.get("user_id") or _resolve_user_id(from_body=True)).strip()
+        uid, err = _require_user()
+        if err:
+            return err
         pid = (body.get("performer_id") or "").strip()
         from backend.services.camgirls_livekit_service import issue_voice_token
         out = issue_voice_token(uid, pid)
@@ -499,8 +615,17 @@ def performer_landing_page(performer_id: str):
     row = get_performer((performer_id or "").strip())
     if not row:
         return redirect(pub + "/", code=302)
-    page_path = os.path.join(base, "camgirls", "performer.html")
-    if not os.path.isfile(page_path):
+    # The template lives outside camgirls/ because nginx serves that directory as static files,
+    # which exposed the raw {{BIO}} template at /camgirls/performer.html.
+    page_path = ""
+    for candidate in (
+        os.path.join(base, "backend", "templates", "camgirls", "performer.html"),
+        os.path.join(base, "camgirls", "performer.html"),
+    ):
+        if os.path.isfile(candidate):
+            page_path = candidate
+            break
+    if not page_path:
         return redirect(pub + "/?performer=" + html_module.escape(performer_id), code=302)
     with open(page_path, "r", encoding="utf-8") as f:
         content = f.read()

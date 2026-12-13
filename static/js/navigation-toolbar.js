@@ -80,7 +80,7 @@
             { name: 'Create App', icon: '📱', url: APP_BASE + '/create-app', id: 'create_app', title: 'Play Store + Podcast TWA · Super Encoder nr. 1 · 100 finish checks · MN2 rewards' },
             { name: 'News', icon: '📰', url: APP_BASE + '/news', id: 'news' },
             { name: 'Library', icon: '📖', url: APP_BASE + '/library/', id: 'library', title: 'Knowledge library — MN2, wallets, staking, crypto concepts and site guides' },
-            { name: 'Ops / Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
+            { name: 'Ops & Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
             { name: 'Agent Support', icon: '🛠️', url: APP_BASE + '/agent_support', id: 'agent_support', title: 'Tickets, AI API keys, tools' },
             { name: 'Aggregator', icon: '📡', url: APP_BASE + '/aggregator', id: 'aggregator', title: '75 AI aggregators — catalog, top 25, control panel' },
             { name: 'Battlegrounds', icon: '🗺️', url: APP_BASE + '/battlegrounds', id: 'battlegrounds' },
@@ -91,7 +91,6 @@
             { name: 'Exchange', icon: '💱', url: APP_BASE + '/exchange?utm_source=nav&utm_medium=toolbar&utm_campaign=casino_traffic', id: 'exchange', favorite: true, title: '25-crypto exchange — swap, limits, staking, tax records' },
             { name: 'Market', icon: '📈', url: APP_BASE + '/market', id: 'market', title: 'NFT editions + P2P MN2 marketplace' },
             { name: 'NFT Hub', icon: '💎', url: APP_BASE + '/nft', id: 'nft', title: 'Numbered NFT editions — primary, resale, profile avatar' },
-            { name: 'Profit Daemon', icon: '⚡', url: APP_BASE + '/profit/', id: 'profit', title: '24/7 live profit daemon monitor, news, rentals' },
             { name: 'Hosting', icon: '🖥️', url: APP_BASE + '/hosting', id: 'hosting', title: 'Masternode hosting' },
             { name: 'Camgirls', icon: '💃', url: APP_BASE + '/camgirls', id: 'camgirls' }
         ],
@@ -252,7 +251,8 @@
         return html;
     }
 
-    function _renderUserBlock() {
+    function _renderUserBlock(portalVoid) {
+        // Portal layout has ONE menu control (the Portals button); the extra hamburger only exists in the legacy dropdown layout.
         return (
             '<div class="nav-toolbar-user">' +
             '<div class="nav-toolbar-user-controls" id="navToolbarUserControls">' +
@@ -263,7 +263,7 @@
             '</div>' +
             '<div class="nav-toolbar-currency" id="navToolbarCurrency">' +
             '<span class="nav-toolbar-currency-icon">🪙</span><span id="navToolbarCurrencyAmount">0</span></div>' +
-            '<button class="nav-toolbar-toggle" id="navToolbarToggle" aria-label="Toggle menu">☰</button>' +
+            (portalVoid ? '' : '<button class="nav-toolbar-toggle" id="navToolbarToggle" aria-label="Toggle menu">☰</button>') +
             '</div>'
         );
     }
@@ -331,7 +331,7 @@
                         </button>
                     </div>
 
-                    ${_renderUserBlock()}
+                    ${_renderUserBlock(true)}
                 </div>
 
                 <div id="navPortalPanel" class="nav-toolbar-portal-panel" role="menu" aria-hidden="true" hidden>
@@ -422,10 +422,10 @@
             if (!NAV_CATEGORIES.length) {
                 NAV_CATEGORIES = [
                     { id: 'play', label: 'Play', menuTitle: 'Play portals', smiley: '🎮', gif: 'play.gif', ids: ['game', 'battle', 'trophies', 'quests', 'casino', 'battlegrounds', 'starmap25'] },
-                    { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile', 'nft', 'market'] },
-                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'wallets', 'explorer', 'profit', 'hosting'] },
+                    { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile'] },
+                    { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'wallets', 'nft', 'market', 'explorer', 'hosting'] },
                     { id: 'create', label: 'Create', menuTitle: 'Create & publish', smiley: '🎬', gif: 'create.gif', ids: ['generator', 'create_app', 'podcast', 'gallery'] },
-                    { id: 'intel', label: 'Ops / Lab', menuTitle: 'Ops / Lab & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'aggregator', 'agents', 'agent_support'] },
+                    { id: 'intel', label: 'Ops & agents', menuTitle: 'Ops & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'aggregator', 'agents', 'agent_support'] },
                     { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls'] },
                 ];
             }
@@ -502,37 +502,65 @@
         document.head.appendChild(s);
     }
 
+    function _normPath(p) {
+        p = String(p || '/').split('#')[0].split('?')[0].replace(/\/index\.html$/, '/');
+        if (p.length > 1) p = p.replace(/\/+$/, '');
+        return p || '/';
+    }
+
+    /** Pick the single best nav id for a path: exact match wins, otherwise the longest section prefix. */
+    function pickActiveId(pathname, items) {
+        var cur = _normPath(pathname), best = null, bestScore = -1;
+        (items || []).forEach(function (it) {
+            var lp = _normPath(it.path), score = -1;
+            if (lp === '/') { if (cur === '/') score = 1000; }
+            else if (lp === cur) score = 1000 + lp.length;
+            else if (cur.indexOf(lp + '/') === 0) score = lp.length;
+            if (score > bestScore) { bestScore = score; best = it.id; }
+        });
+        return best;
+    }
+
     /**
-     * Highlight active navigation link
+     * Highlight the active navigation link (one id, desktop + mobile + portal panel) and set aria-current.
      */
     function highlightActiveLink() {
-        const currentPath = window.location.pathname;
-        const currentUrl = window.location.href;
-
-        // Remove all active classes
-        document.querySelectorAll('.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link').forEach(link => {
+        var sel = '.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link';
+        var anchors = Array.prototype.slice.call(document.querySelectorAll(sel));
+        anchors.forEach(function (link) {
             link.classList.remove('active');
+            link.removeAttribute('aria-current');
         });
-        document.querySelectorAll('.nav-toolbar-cat-btn').forEach(function (btn) {
-            btn.classList.remove('active');
+        document.querySelectorAll('.nav-toolbar-cat-btn, .nav-toolbar-portal-section, .nav-toolbar-portal-trigger').forEach(function (el) {
+            el.classList.remove('active');
+            el.classList.remove('has-active');
         });
-
-        // Find and highlight active link
-        document.querySelectorAll('.nav-toolbar-link, .nav-toolbar-mobile-link, .nav-toolbar-portal-grid-link, .nav-toolbar-cat-link').forEach(link => {
-            const linkUrl = new URL(link.href, window.location.origin);
-            const linkPath = linkUrl.pathname;
-
-            // Exact match or starts with (for sub-pages)
-            if (linkPath === currentPath || 
-                (currentPath.startsWith(linkPath) && linkPath !== '/')) {
-                link.classList.add('active');
-                const catWrap = link.closest('.nav-toolbar-cat');
-                if (catWrap) {
-                    const btn = catWrap.querySelector('.nav-toolbar-cat-btn');
-                    if (btn) btn.classList.add('active');
-                }
+        var seen = {}, items = [];
+        anchors.forEach(function (link) {
+            var id = link.getAttribute('data-page-id');
+            if (!id || seen[id]) return;
+            seen[id] = true;
+            try { items.push({ id: id, path: new URL(link.href, window.location.origin).pathname }); } catch (e) { /* bad href */ }
+        });
+        var activeId = pickActiveId(window.location.pathname, items);
+        if (!activeId) return;
+        anchors.forEach(function (link) {
+            if (link.getAttribute('data-page-id') !== activeId) return;
+            link.classList.add('active');
+            var lp = '/';
+            try { lp = new URL(link.href, window.location.origin).pathname; } catch (e) { /* ignore */ }
+            var exact = _normPath(lp) === _normPath(window.location.pathname);
+            link.setAttribute('aria-current', exact ? 'page' : 'true');
+            var catWrap = link.closest('.nav-toolbar-cat');
+            if (catWrap) {
+                var btn = catWrap.querySelector('.nav-toolbar-cat-btn');
+                if (btn) btn.classList.add('active');
             }
+            var sec = link.closest('.nav-toolbar-portal-section');
+            if (sec) sec.classList.add('has-active');
         });
+        var trig = document.getElementById('navPortalTrigger');
+        if (trig && activeId !== 'home') trig.classList.add('has-active');
     }
 
     /**
@@ -654,7 +682,7 @@
             });
 
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') closePortal();
+                if (e.key === 'Escape' && portalPanel.classList.contains('open')) { closePortal(); portalTrigger.focus(); }
             });
             return;
         }
@@ -792,12 +820,16 @@
         }
     }
 
+    window.addEventListener('pageshow', function () { if (document.getElementById('navToolbar')) highlightActiveLink(); });
+    window.addEventListener('load', function () { if (document.getElementById('navToolbar')) highlightActiveLink(); });
+
     // Expose API
     window.NavigationToolbar = {
         init: initToolbar,
         reinit: reinitToolbar,
         hydrateStatic: hydrateStaticToolbar,
         refresh: refreshNavigation,
+        pickActiveId: pickActiveId,
         updateCurrency: updateCurrency,
         updateBadge: updateBadge,
         highlightActive: highlightActiveLink
@@ -1091,7 +1123,7 @@
 
     // Global MN2 bar + live activity stream on all toolbar pages
     (function loadMn2Global() {
-        ['mn2-site-bridge.js?v=20260614d', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
+        ['mn2-site-bridge.js?v=20261213a', 'mn2-global-bar.js?v=20260614d', 'mn2-activity-stream.js?v=20260614d'].forEach(function (src) {
             if (document.querySelector('script[src*="' + src.split('?')[0] + '"]')) return;
             var s = document.createElement('script');
             s.src = '/static/js/' + src;

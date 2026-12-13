@@ -292,6 +292,7 @@ FILES_TO_DEPLOY = [
     "backend/services/shop_checkout_promo_service.py",
     "backend/services/monetization_priority_service.py",
     "backend/services/camgirls_paypal_service.py",
+    "backend/services/camgirls_store.py",
     "backend/services/scr_checkout_service.py",
     "backend/services/generator_premium_checkout_service.py",
     "backend/services/battle_pass_service.py",

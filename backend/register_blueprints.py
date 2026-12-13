@@ -282,14 +282,6 @@ def register_lite_blueprints(app):
     except Exception as e:
         print(f"  [WARN] LITE_APP crypto_exchange: {e}")
     try:
-        from backend.routes.profit_daemon_routes import profit_daemon_bp
-        if "profit_daemon" not in app.blueprints:
-            app.register_blueprint(profit_daemon_bp)
-            n += 1
-            print("  [OK] Registered profit_daemon blueprint (LITE)")
-    except Exception as e:
-        print(f"  [WARN] LITE_APP profit_daemon: {e}")
-    try:
         from backend.routes.camgirls_routes import camgirls_bp
         if "camgirls" not in app.blueprints:
             app.register_blueprint(camgirls_bp)
@@ -1127,6 +1119,16 @@ def _register_all_blueprints_impl(app):
         print(f"  [WARN] Could not import ops_stream: {e}")
     except Exception as e:
         print(f"  [ERROR] Error registering ops_stream: {e}")
+    try:
+        from backend.routes.nft_routes import nft_bp
+        if "nft" not in app.blueprints:
+            app.register_blueprint(nft_bp)
+            registered_count += 1
+            print("  [OK] Registered nft blueprint")
+    except ImportError as e:
+        print(f"  [WARN] Could not import nft: {e}")
+    except Exception as e:
+        print(f"  [ERROR] Error registering nft: {e}")
     try:
         from backend.routes.mn2_staking_routes import mn2_staking_bp
         if 'mn2_staking' not in app.blueprints:

@@ -127,14 +127,20 @@ def settle(reservation_id: Optional[str], actual_credits: Optional[float] = None
     pt = str(row.get("point_type") or "generation_credits")
     try:
         from backend.services.unified_points_database import unified_points_db
-        res = unified_points_db.add_points(
+        # Atomic spend through the unified points API: never takes a balance below zero.
+        res = unified_points_db.spend_points(
             uid,
             pt,
-            -debit,
+            debit,
             source="generator_entitlement",
             metadata={"reservation_id": reservation_id, "phase": "settle"},
         )
         if not res.get("success"):
+            if res.get("error") == "insufficient_funds":
+                # The job already ran; waive the shortfall instead of leaving a negative balance.
+                _append_status(reservation_id, "waived", debit=0)
+                return {"success": True, "waived": True, "reason": "insufficient_funds",
+                        "user_id": uid, "point_type": pt}
             return {"success": False, "error": res.get("error") or "debit_failed"}
     except Exception as e:
         return {"success": False, "error": str(e)}

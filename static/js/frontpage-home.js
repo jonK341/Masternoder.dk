@@ -658,7 +658,6 @@
         { href: '/ops', label: 'Ops / Lab', icon: '🎛️', tags: ['agents', 'dev'] },
         { href: '/gallery', label: 'Gallery', icon: '🖼️', tags: ['create'] },
         { href: '/starmap25/', label: 'Star Map 25', icon: '🗺️', tags: ['explore'] },
-        { href: '/profit/', label: 'Profit Daemon', icon: '⚡', tags: ['economy', 'evening'] },
     ];
 
     function hourTag() {
@@ -772,12 +771,8 @@
         if (!ul) return;
         ul.innerHTML = '<li class="fp-muted">Henter nyheder…</li>';
         try {
-            const [platformRes, profitRes, feedRes] = await Promise.all([
+            const [platformRes, feedRes] = await Promise.all([
                 fetch(`${BASE}/api/news/platform?limit=5`).then((r) => r.json()).catch((err) => {
-                    if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
-                    return { news: [] };
-                }),
-                fetch(`${BASE}/api/profit-daemon/news?limit=4`).then((r) => r.json()).catch((err) => {
                     if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(err instanceof Error ? err : new Error(String(err)), { source: 'frontpage-home.js', context: 'catch' }); }
                     return { news: [] };
                 }),
@@ -786,11 +781,8 @@
                     return { news: [] };
                 }),
             ]);
-            const profit = (profitRes && profitRes.news) || [];
             const platform = (platformRes && platformRes.news) || [];
-            const profitIds = new Set(profit.map((n) => n.id));
-            const platformFiltered = platform.filter((n) => !profitIds.has(n.id));
-            const mergedPlatform = [...profit, ...platformFiltered].slice(0, 6);
+            const mergedPlatform = platform.filter((n) => (n.channel || n.category) !== 'profit').slice(0, 6);
             const external = (feedRes && feedRes.news) || [];
             if (!mergedPlatform.length && !external.length) {
                 ul.innerHTML = '<li class="fp-muted">Ingen nyheder lige nu.</li>';
@@ -799,13 +791,13 @@
             ul.textContent = '';
             mergedPlatform.forEach((n) => {
                 const li = document.createElement('li');
-                li.className = 'fp-news-platform' + ((n.channel || n.category) === 'profit' ? ' fp-news-profit' : '');
+                li.className = 'fp-news-platform';
                 const a = document.createElement('a');
                 a.href = n.href || '/news/';
                 a.textContent = (n.title || 'Platform update');
                 const meta = document.createElement('span');
                 meta.className = 'fp-news-meta';
-                meta.textContent = ((n.channel || n.category) === 'profit' ? 'Profit · ' : 'MasterNoder · ') + (n.date || '').slice(0, 10);
+                meta.textContent = 'MasterNoder · ' + (n.date || '').slice(0, 10);
                 li.appendChild(a);
                 li.appendChild(meta);
                 if (n.summary) {
