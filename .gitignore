@@ -107,3 +107,21 @@ data/camgirls_*.json.bak
 data/camgirls_*.json.*.tmp
 data/camgirls_*.corrupt-*
 data/camgirls_*.lock
+
+# --- Wallet / key material: must never be committed (see docs/SECURITY_WALLET.md) ---
+wallet.dat
+wallet*.dat
+wallet*.dat.*
+*.wallet
+**/backups/wallet*
+*dumpwallet*
+*privkey*.txt
+*.wif
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+masternoder2.conf
+masternode.conf
+.env.*
+!.env.example

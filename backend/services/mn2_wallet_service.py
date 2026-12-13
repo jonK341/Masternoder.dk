@@ -520,35 +520,31 @@ def frame_user_mn2_wallet(user_id: str) -> Dict[str, Any]:
 
 
 def get_balance_fast(user_id: str) -> Dict[str, Any]:
-    """File-only MN2 balance for first paint — skips DB merge / heavy unified reads."""
+    """File-first MN2 balance for first paint. Same number as get_balance (one resolution rule)."""
     if not (user_id or "").strip():
         return {"success": False, "error": "user_id required", "mn2_balance": 0}
     uid = str(user_id).strip()
     try:
         from backend.services.unified_points_database import unified_points_db
 
-        store = unified_points_db._load_file_store(uid) or {}
-        systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
-        balance = float(systems.get("mn2_balance", store.get("mn2_balance", 0)) or 0)
+        balance = unified_points_db.get_money_balance(uid, "mn2_balance")
         return {"success": True, "mn2_balance": balance, "user_id": uid, "fast": True}
     except Exception as e:
         return {"success": False, "error": str(e), "mn2_balance": 0}
 
 
 def get_balance(user_id: str) -> Dict[str, Any]:
-    """Return the user's in-app MN2 balance from unified points (not chain balance)."""
+    """Return the user's in-app MN2 balance from unified points (not chain balance).
+
+    Resolved by UnifiedPointsDatabase.get_money_balance, the same rule get_all_points, the
+    exchange wallet and every debit use: file key, legacy top-level key, SQL snapshot, 0.
+    """
     if not (user_id or "").strip():
         return {"success": False, "error": "user_id required", "mn2_balance": 0}
-
+    uid = str(user_id).strip()
     try:
         from backend.services.unified_points_database import unified_points_db
-        result = unified_points_db.get_all_points(str(user_id).strip())
-        if not result.get("success"):
-            return {"success": True, "mn2_balance": 0.0, "user_id": user_id}
-        points = result.get("points") or {}
-        balance = float(points.get("mn2_balance", 0) or 0)
-        if balance == 0 and isinstance(points.get("systems"), dict):
-            balance = float(points["systems"].get("mn2_balance", 0) or 0)
-        return {"success": True, "mn2_balance": balance, "user_id": user_id}
+
+        return {"success": True, "mn2_balance": unified_points_db.get_money_balance(uid, "mn2_balance"), "user_id": uid}
     except Exception as e:
         return {"success": False, "error": str(e), "mn2_balance": 0}

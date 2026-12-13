@@ -161,7 +161,8 @@ def _grant_battle_pass_premium(user_id: str, *, source: str, price_paid: int = 0
                 "coins",
                 float(coins),
                 source="battle_pass",
-                metadata={"season": cfg.get("season_id"), "grant": "premium_instant"},
+                metadata={"season": cfg.get("season_id"), "grant": "premium_instant",
+                          "reference": f"battle_pass:{cfg.get('season_id')}:premium_instant:{uid}:coins"},
             )
             granted_coins = coins
         try:

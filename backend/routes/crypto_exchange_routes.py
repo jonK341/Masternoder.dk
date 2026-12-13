@@ -1,4 +1,6 @@
 """MasterNoder crypto exchange API — 25 assets, swap, limit orders, tax, bonuses."""
+import hmac
+import math
 import os
 import urllib.parse
 
@@ -10,12 +12,98 @@ from backend.services import crypto_exchange_service as ex
 crypto_exchange_bp = Blueprint("crypto_exchange", __name__)
 
 
+@crypto_exchange_bp.errorhandler(ValueError)
+def _bad_number_handler(exc):
+    """A malformed number in a request (float('abc')) is a 400, not a 500 stack trace."""
+    return jsonify({"success": False, "error": "invalid_input"}), 400
+
+
 def _uid(from_body: bool = False) -> str:
-    if from_body:
-        data = request.get_json(silent=True) or {}
-        if data.get("user_id"):
-            return str(data["user_id"]).strip()
+    # resolve_user_id prefers the signed-in session over any body/query user_id.
     return resolve_user_id(from_body=from_body, from_query=True)
+
+
+
+def _owner_read():
+    """Identity for per-user balance/history reads: the signed-in user only.
+
+    The ops secret may read any user_id (admin tooling). Otherwise no session -> 401 and a
+    query/body user_id naming someone else -> 403. Returns (user_id, None) or (None, (response, status)).
+    """
+    from backend.services.points_api_auth import claimed_user, ops_authorized, session_uid
+
+    claimed = claimed_user(request.get_json(silent=True), request)
+    if claimed and (ops_authorized(request) or _admin_authorized()):
+        return claimed, None
+    uid = session_uid()
+    if not uid:
+        return None, (jsonify({"success": False, "error": "Sign in to see your wallet.", "code": "SESSION_REQUIRED"}), 401)
+    if claimed and claimed != uid:
+        return None, (jsonify({"success": False, "error": "user_id does not match the signed-in account.", "code": "USER_MISMATCH"}), 403)
+    return uid, None
+
+def _num(value, default=None):
+    """Finite float or default (NaN/inf/garbage/bool never reach money code)."""
+    if isinstance(value, bool):
+        return default
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return default
+    return x if math.isfinite(x) else default
+
+
+def _bad_request(error: str, **extra):
+    out = {"success": False, "error": error}
+    out.update(extra)
+    return jsonify(out), 400
+
+
+def _trade_caller():
+    """Signed-in session user for endpoints that move balances (same pattern as the points routes, #208/#209).
+
+    No session -> 401. A body/query user_id that differs from the session -> 403. The id is never taken
+    from the client. Returns (user_id, None) or (None, (response, status)).
+    """
+    from backend.services.points_api_auth import claimed_user, session_uid
+
+    uid = session_uid()
+    if not uid:
+        return None, (jsonify({
+            "success": False,
+            "error": "Sign in to trade.",
+            "code": "SESSION_REQUIRED",
+        }), 401)
+    claimed = claimed_user(request.get_json(silent=True), request)
+    if claimed and claimed != uid:
+        return None, (jsonify({
+            "success": False,
+            "error": "user_id does not match the signed-in account.",
+            "code": "USER_MISMATCH",
+        }), 403)
+    return uid, None
+
+
+def _uid_pay() -> str:
+    """PayPal create/capture identity: session first, then the posted user_id.
+
+    These routes only credit the buyer recorded on the pending order (order_user_mismatch otherwise), so a
+    posted id cannot redirect a payment; a capture with no usable id falls back to the stored buyer.
+    """
+    sid = _soft_session_uid()
+    if sid:
+        return sid
+    data = request.get_json(silent=True) or {}
+    if data.get("user_id"):
+        return str(data["user_id"]).strip()
+    return resolve_user_id(from_body=False, from_query=True)
+
+
+def _soft_session_uid() -> str:
+    """Viewer id for read endpoints (empty when anonymous). Never used to authorise a change."""
+    from backend.services.points_api_auth import session_uid
+
+    return session_uid()
 
 
 def _money_out_guard():
@@ -57,6 +145,13 @@ def _money_out_guard():
             "requires_verification": True,
         }), 403)
     return uid, None
+
+
+def _clamp(value, lo: float, hi: float, default: float) -> float:
+    x = _num(value)
+    if x is None:
+        return float(default)
+    return max(lo, min(hi, x))
 
 
 def _ops_ok() -> bool:
@@ -124,7 +219,10 @@ def exchange_ticker(symbol):
 
 @crypto_exchange_bp.route("/api/exchange/wallet", methods=["GET"])
 def exchange_wallet():
-    return jsonify(ex.get_wallet(_uid()))
+    uid, err = _owner_read()
+    if err:
+        return err
+    return jsonify(ex.get_wallet(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/wallets/ensure", methods=["POST"])
@@ -148,6 +246,8 @@ def exchange_stable_markets():
 @crypto_exchange_bp.route("/api/exchange/stable-markets/sync", methods=["POST"])
 def exchange_stable_markets_sync():
     from backend.services.exchange_stable_markets_service import sync_sales_pool_stables_from_venue
+    if not (_admin_authorized() or _ops_ok()):
+        return jsonify({"success": False, "error": "ops_secret_required"}), 403
     data = request.get_json(silent=True) or {}
     return jsonify(sync_sales_pool_stables_from_venue(dry_run=bool(data.get("dry_run"))))
 
@@ -159,10 +259,13 @@ def exchange_withdraw_stable():
     if err:
         return err
     data = request.get_json(silent=True) or {}
+    amount = _num(data.get("amount"))
+    if amount is None or amount <= 0:
+        return _bad_request("invalid_amount")
     result = withdraw_user_stable(
         uid,
         data.get("asset") or data.get("symbol") or "",
-        float(data.get("amount") or 0),
+        amount,
         (data.get("address") or "").strip(),
         data.get("network"),
     )
@@ -172,18 +275,26 @@ def exchange_withdraw_stable():
 
 @crypto_exchange_bp.route("/api/exchange/multi-wallet", methods=["GET"])
 def exchange_multi_wallet():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.exchange_multi_wallet_service import multi_wallet_overview
-    return jsonify(multi_wallet_overview(_uid()))
+    return jsonify(multi_wallet_overview(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/deposit", methods=["GET"])
 def exchange_deposit_info():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.exchange_multi_wallet_service import get_deposit_instructions
     amount = request.args.get("amount")
+    if amount not in (None, "") and _num(amount) is None:
+        return _bad_request("invalid_amount")
     return jsonify(get_deposit_instructions(
-        _uid(),
+        uid,
         (request.args.get("asset") or request.args.get("symbol") or "").strip(),
-        amount=float(amount) if amount not in (None, "") else None,
+        amount=_num(amount) if amount not in (None, "") else None,
         network=request.args.get("network"),
     ))
 
@@ -191,11 +302,17 @@ def exchange_deposit_info():
 @crypto_exchange_bp.route("/api/exchange/deposit/intent", methods=["POST"])
 def exchange_deposit_intent():
     from backend.services.exchange_multi_wallet_service import create_deposit_intent
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
+    amount = _num(data.get("amount"))
+    if amount is None or amount <= 0:
+        return _bad_request("invalid_amount")
     result = create_deposit_intent(
-        _uid(from_body=True),
+        uid,
         data.get("asset") or data.get("symbol") or "",
-        float(data.get("amount") or 0),
+        amount,
         network=data.get("network"),
     )
     return jsonify(result), (200 if result.get("success") else 400)
@@ -204,13 +321,18 @@ def exchange_deposit_intent():
 @crypto_exchange_bp.route("/api/exchange/deposit/confirm", methods=["POST"])
 def exchange_deposit_confirm():
     from backend.services.exchange_multi_wallet_service import confirm_deposit_txid
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     amount = data.get("amount")
+    if amount not in (None, "") and _num(amount) is None:
+        return _bad_request("invalid_amount")
     result = confirm_deposit_txid(
-        _uid(from_body=True),
+        uid,
         data.get("asset") or data.get("symbol") or "",
-        (data.get("txid") or "").strip(),
-        amount=float(amount) if amount not in (None, "") else None,
+        str(data.get("txid") or "").strip(),
+        amount=_num(amount) if amount not in (None, "") else None,
         intent_id=data.get("intent_id"),
     )
     return jsonify(result), (200 if result.get("success") else 400)
@@ -223,10 +345,13 @@ def exchange_withdraw_any():
     if err:
         return err
     data = request.get_json(silent=True) or {}
+    amount = _num(data.get("amount"))
+    if amount is None or amount <= 0:
+        return _bad_request("invalid_amount")
     result = withdraw_user_asset(
         uid,
         data.get("asset") or data.get("symbol") or "",
-        float(data.get("amount") or 0),
+        amount,
         (data.get("address") or "").strip(),
         data.get("network"),
     )
@@ -251,24 +376,31 @@ def exchange_multi_wallet_tick():
 @crypto_exchange_bp.route("/api/exchange/quote", methods=["POST"])
 def exchange_quote():
     data = request.get_json(silent=True) or {}
+    # A quote moves no money, so it keeps the legacy identity resolution (session first).
     return jsonify(ex.quote_swap(
         _uid(from_body=True),
         data.get("symbol"),
         data.get("side"),
-        float(data.get("amount") or 0),
+        _num(data.get("amount"), 0.0),
         data.get("quote") or "MN2",
     ))
 
 
 @crypto_exchange_bp.route("/api/exchange/swap", methods=["POST"])
 def exchange_swap():
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
+    amount = _num(data.get("amount"))
+    if amount is None or amount <= 0:
+        return _bad_request("invalid_amount")
     return jsonify(ex.execute_swap(
-        _uid(from_body=True),
-        data.get("quote_id") or "",
+        uid,
+        str(data.get("quote_id") or ""),
         data.get("symbol"),
         data.get("side"),
-        float(data.get("amount") or 0),
+        amount,
         data.get("quote") or "MN2",
     ))
 
@@ -277,40 +409,57 @@ def exchange_swap():
 def exchange_orders_list():
     symbol = request.args.get("symbol")
     side = request.args.get("side")
-    limit = int(request.args.get("limit") or 50)
-    return jsonify(ex.list_orders(symbol=symbol, side=side, limit=limit))
+    limit = _num(request.args.get("limit"), 50)
+    mine = str(request.args.get("mine") or "").strip().lower() in ("1", "true", "yes")
+    return jsonify(ex.list_orders(
+        symbol=symbol, side=side, limit=int(limit),
+        public=True, viewer=_soft_session_uid(), mine_only=mine,
+    ))
 
 
 @crypto_exchange_bp.route("/api/exchange/orders", methods=["POST"])
 def exchange_orders_create():
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
+    amount = _num(data.get("amount"))
+    price = _num(data.get("limit_price"))
+    if amount is None or amount <= 0 or price is None or price <= 0:
+        return _bad_request("invalid_order")
     return jsonify(ex.create_limit_order(
-        _uid(from_body=True),
+        uid,
         data.get("symbol"),
         data.get("side"),
-        float(data.get("amount") or 0),
-        float(data.get("limit_price") or 0),
+        amount,
+        price,
         data.get("quote") or "MN2",
     ))
 
 
 @crypto_exchange_bp.route("/api/exchange/orders/cancel", methods=["POST"])
 def exchange_orders_cancel():
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
-    return jsonify(ex.cancel_order(_uid(from_body=True), data.get("order_id")))
+    return jsonify(ex.cancel_order(uid, str(data.get("order_id") or "")))
 
 
 @crypto_exchange_bp.route("/api/exchange/trades", methods=["GET"])
 def exchange_trades():
-    limit = int(request.args.get("limit") or 30)
-    return jsonify(ex.list_trades(limit=limit))
+    limit = _num(request.args.get("limit"), 30)
+    return jsonify(ex.list_trades(limit=int(limit), public=True, viewer=_soft_session_uid()))
 
 
 @crypto_exchange_bp.route("/api/exchange/bonus/claim", methods=["POST"])
 def exchange_bonus_claim():
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     return jsonify(ex.claim_welcome_bonus(
-        _uid(from_body=True),
+        uid,
         data.get("terms_version") or "",
         bool(data.get("accepted")),
     ))
@@ -318,19 +467,28 @@ def exchange_bonus_claim():
 
 @crypto_exchange_bp.route("/api/exchange/staking/claim", methods=["POST"])
 def exchange_staking_claim():
+    uid, err = _trade_caller()
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
-    return jsonify(ex.claim_staking_rewards(_uid(from_body=True), data.get("symbol")))
+    return jsonify(ex.claim_staking_rewards(uid, data.get("symbol")))
 
 
 @crypto_exchange_bp.route("/api/exchange/tax-report", methods=["GET"])
 def exchange_tax_report():
-    year = request.args.get("year")
-    return jsonify(ex.get_tax_report(_uid(), int(year) if year else None))
+    uid, err = _owner_read()
+    if err:
+        return err
+    year = _num(request.args.get("year"))
+    return jsonify(ex.get_tax_report(uid, int(year) if year else None))
 
 
 @crypto_exchange_bp.route("/api/exchange/rewards", methods=["GET"])
 def exchange_rewards():
-    return jsonify(ex.get_rewards_status(_uid()))
+    uid, err = _owner_read()
+    if err:
+        return err
+    return jsonify(ex.get_rewards_status(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/user-progress", methods=["GET"])
@@ -366,7 +524,7 @@ def _admin_authorized() -> bool:
         or request.args.get("admin_key")
         or ""
     ).strip()
-    return bool(got) and got == secret
+    return bool(got) and hmac.compare_digest(got.encode(), secret.encode())
 
 
 @crypto_exchange_bp.route("/api/exchange/admin/board", methods=["GET"])
@@ -690,11 +848,11 @@ def exchange_calculator_cross_trade():
     if isinstance(skill_ids, str):
         skill_ids = [s.strip() for s in skill_ids.split(",") if s.strip()]
     return jsonify(cross_trade_projection(
-        float(data.get("capital_usd") or 0),
-        skill_ids,
-        volatility=float(data.get("volatility") or 0.35),
-        cycles_per_day=float(data.get("cycles_per_day") or 24),
-        risk_level=str(data.get("risk_level") or "medium"),
+        _clamp(data.get("capital_usd"), 0, 1e9, 0),
+        skill_ids[:50],
+        volatility=_clamp(data.get("volatility"), 0, 5, 0.35),
+        cycles_per_day=_clamp(data.get("cycles_per_day"), 0, 1440, 24),
+        risk_level=str(data.get("risk_level") or "medium")[:20],
     ))
 
 
@@ -715,10 +873,13 @@ def exchange_marketplace_catalog():
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/purchase", methods=["POST"])
 def exchange_marketplace_purchase():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.agent_marketplace_service import purchase_agent
 
     data = request.get_json(silent=True) or {}
-    return jsonify(purchase_agent(_uid(from_body=True), data.get("template_id")))
+    return jsonify(purchase_agent(uid, data.get("template_id")))
 
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/my-agents", methods=["GET"])
@@ -786,9 +947,12 @@ def exchange_daemon_run():
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/portfolio", methods=["GET"])
 def exchange_marketplace_portfolio():
+    uid, err = _owner_read()
+    if err:
+        return err
     from backend.services.agent_marketplace_service import user_portfolio
 
-    return jsonify(user_portfolio(_uid()))
+    return jsonify(user_portfolio(uid))
 
 
 @crypto_exchange_bp.route("/api/exchange/marketplace/claim-profit", methods=["POST"])
@@ -834,10 +998,10 @@ def exchange_profit_tools_compounding():
 
     data = request.get_json(silent=True) or {}
     return jsonify(compounding_plan(
-        float(data.get("capital_usd") or 0),
-        float(data.get("daily_profit_usd") or 0),
-        float(data.get("target_usd") or 0),
-        reinvest_pct=float(data.get("reinvest_pct") or 100),
+        _clamp(data.get("capital_usd"), 0, 1e9, 0),
+        _clamp(data.get("daily_profit_usd"), 0, 1e9, 0),
+        _clamp(data.get("target_usd"), 0, 1e12, 0),
+        reinvest_pct=_clamp(data.get("reinvest_pct"), 0, 100, 100),
     ))
 
 
@@ -847,12 +1011,12 @@ def exchange_profit_tools_simulate():
 
     data = request.get_json(silent=True) or {}
     return jsonify(simulate_strategy(
-        float(data.get("capital_usd") or 0),
-        float(data.get("edge_bps") or 0),
-        cycles=int(data.get("cycles") or 100),
-        volatility=float(data.get("volatility") or 0.35),
-        risk_level=str(data.get("risk_level") or "medium"),
-        runs=int(data.get("runs") or 500),
+        _clamp(data.get("capital_usd"), 0, 1e9, 0),
+        _clamp(data.get("edge_bps"), -10000, 10000, 0),
+        cycles=int(_clamp(data.get("cycles"), 1, 2000, 100)),
+        volatility=_clamp(data.get("volatility"), 0, 5, 0.35),
+        risk_level=str(data.get("risk_level") or "medium")[:20],
+        runs=int(_clamp(data.get("runs"), 1, 1000, 500)),
     ))
 
 
@@ -1001,6 +1165,8 @@ def exchange_profit_path_hit_rate():
 
 @crypto_exchange_bp.route("/api/exchange/profit-path/critical-top25/check", methods=["POST"])
 def exchange_profit_path_critical_check():
+    if not _admin_authorized():
+        return jsonify({"success": False, "error": "admin_key_required"}), 403
     data = request.get_json(silent=True) or {}
     problem_id = str(data.get("id") or data.get("problem_id") or "").strip()
     if not problem_id:
@@ -1026,9 +1192,9 @@ def exchange_profit_tools_boost():
     if isinstance(skill_ids, str):
         skill_ids = [s.strip() for s in skill_ids.split(",") if s.strip()]
     return jsonify(boost_scenarios(
-        float(data.get("capital_usd") or 0),
-        skill_ids,
-        base_cycles=float(data.get("base_cycles") or 24),
+        _clamp(data.get("capital_usd"), 0, 1e9, 0),
+        skill_ids[:50],
+        base_cycles=_clamp(data.get("base_cycles"), 0, 1440, 24),
     ))
 
 
@@ -1100,11 +1266,14 @@ def exchange_rental_mine():
 
 @crypto_exchange_bp.route("/api/exchange/rental/rent", methods=["POST"])
 def exchange_rental_rent():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.exchange_rental_service import rent_agent
 
     data = request.get_json(silent=True) or {}
     return jsonify(rent_agent(
-        _uid(from_body=True),
+        uid,
         (data.get("rental_id") or "").strip(),
         auto_renew=bool(data.get("auto_renew")),
     ))
@@ -1144,11 +1313,14 @@ def exchange_rental_auto_renew():
 
 @crypto_exchange_bp.route("/api/exchange/rental/convert-to-purchase", methods=["POST"])
 def exchange_rental_convert_to_purchase():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.exchange_rental_service import convert_rental_to_purchase
 
     data = request.get_json(silent=True) or {}
     return jsonify(convert_rental_to_purchase(
-        _uid(from_body=True),
+        uid,
         (data.get("agent_id") or "").strip(),
     ))
 
@@ -1198,11 +1370,14 @@ def exchange_controller_quote():
 
 @crypto_exchange_bp.route("/api/exchange/controller/checkout", methods=["POST"])
 def exchange_controller_checkout():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.exchange_user_controller_service import checkout
 
     data = request.get_json(silent=True) or {}
     return jsonify(checkout(
-        _uid(from_body=True),
+        uid,
         (data.get("action") or "").strip(),
         (data.get("target_id") or "").strip(),
         payment_method=(data.get("payment_method") or "mn2").strip(),
@@ -1213,11 +1388,14 @@ def exchange_controller_checkout():
 
 @crypto_exchange_bp.route("/api/exchange/controller/cash-out", methods=["POST"])
 def exchange_controller_cash_out():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.exchange_user_controller_service import cash_out_profit
 
     data = request.get_json(silent=True) or {}
     return jsonify(cash_out_profit(
-        _uid(from_body=True),
+        uid,
         float(data.get("amount_usd") or 0),
         destination=(data.get("destination") or "mn2").strip(),
     ))
@@ -1230,7 +1408,7 @@ def exchange_controller_paypal_create():
     )
 
     data = request.get_json(silent=True) or {}
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not user_id or str(user_id).strip().lower() == "default_user":
         return jsonify({"success": False, "error": "Create an account first", "code": "ACCOUNT_REQUIRED"}), 400
 
@@ -1299,7 +1477,7 @@ def exchange_controller_paypal_capture():
 
     data = request.get_json(silent=True) or {}
     order_id = (data.get("order_id") or request.args.get("token") or "").strip()
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not order_id:
         return jsonify({"success": False, "error": "order_id required"}), 400
     try:
@@ -1328,11 +1506,14 @@ def exchange_shop_state():
 
 @crypto_exchange_bp.route("/api/exchange/shop/purchase", methods=["POST"])
 def exchange_shop_purchase():
+    uid, err = _trade_caller()
+    if err:
+        return err
     from backend.services.exchange_shop_service import purchase_item
 
     data = request.get_json(silent=True) or {}
     return jsonify(purchase_item(
-        _uid(from_body=True),
+        uid,
         (data.get("item_id") or "").strip(),
         agent_id=(data.get("agent_id") or "").strip() or None,
     ))
@@ -1684,15 +1865,15 @@ def exchange_paypal_crypto_quote():
     data = request.get_json(silent=True) or {}
     return jsonify(ex.quote_paypal_crypto(
         data.get("symbol"),
-        float(data.get("usd_amount") or 0),
-        user_id=_uid(from_body=True),
+        _num(data.get("usd_amount"), 0.0),
+        user_id=_uid_pay(),
     ))
 
 
 @crypto_exchange_bp.route("/api/exchange/paypal/create-crypto-order", methods=["POST"])
 def exchange_paypal_create_crypto_order():
     data = request.get_json(silent=True) or {}
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not user_id or str(user_id).strip().lower() == "default_user":
         return jsonify({
             "success": False,
@@ -1702,7 +1883,7 @@ def exchange_paypal_create_crypto_order():
 
     quote = ex.quote_paypal_crypto(
         data.get("symbol"),
-        float(data.get("usd_amount") or 0),
+        _num(data.get("usd_amount"), 0.0),
         user_id=user_id,
     )
     if not quote.get("success"):
@@ -1749,7 +1930,7 @@ def exchange_paypal_create_crypto_order():
 def exchange_paypal_capture_crypto_order():
     data = request.get_json(silent=True) or {}
     order_id = (data.get("order_id") or request.args.get("token") or "").strip()
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not order_id:
         return jsonify({"success": False, "error": "order_id required"}), 400
     try:
@@ -1814,7 +1995,7 @@ def exchange_paypal_mn2_packs():
 @crypto_exchange_bp.route("/api/exchange/paypal/create-mn2-order", methods=["POST"])
 def exchange_paypal_create_mn2_order():
     data = request.get_json(silent=True) or {}
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not user_id or str(user_id).strip().lower() == "default_user":
         return jsonify({
             "success": False,
@@ -1883,7 +2064,7 @@ def exchange_paypal_create_mn2_order():
 def exchange_paypal_capture_mn2_order():
     data = request.get_json(silent=True) or {}
     order_id = (data.get("order_id") or request.args.get("token") or "").strip()
-    user_id = _uid(from_body=True)
+    user_id = _uid_pay()
     if not order_id:
         return jsonify({"success": False, "error": "order_id required"}), 400
 

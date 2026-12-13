@@ -225,6 +225,32 @@ def get_deposit_instructions(user_id: str, asset: str, *,
     }
 
 
+_MAX_OPEN_INTENTS_PER_USER = 5
+
+_DEPOSIT_CLOCK_SKEW_SEC = 120
+
+def _paper_deposits_allowed() -> bool:
+    """Paper/dev mode may credit a txid with no venue evidence. Never on a box that has not opted in."""
+    return os.environ.get("EXCHANGE_DEV_PAPER", "").strip().lower() in ("1", "true", "yes")
+
+def _amount_matches(got: float, want: float) -> bool:
+    return abs(got - want) <= max(_AMOUNT_MATCH_TOL, want * 1e-6)
+
+def _intent_created_ts(intent: Dict[str, Any]) -> Optional[float]:
+    dt = ex._parse_iso(intent.get("created_at"))
+    return dt.timestamp() if dt else None
+
+def _deposit_insert_ts(dep: Dict[str, Any]) -> Optional[float]:
+    for key in ("insertTime", "completeTime"):
+        try:
+            v = float(dep.get(key))
+            if v > 0:
+                return v / 1000.0 if v > 1e11 else v
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def create_deposit_intent(user_id: str, asset: str, amount: float,
                           network: Optional[str] = None) -> Dict[str, Any]:
     from backend.services.mn2_earn_auth import require_earn_user
@@ -238,7 +264,8 @@ def create_deposit_intent(user_id: str, asset: str, amount: float,
         return {"success": False, "error": "mn2_uses_onchain_scanner"}
     if sym not in ex._asset_map():
         return {"success": False, "error": "unknown_asset"}
-    amt = round(max(0.0, float(amount or 0)), 8)
+    num = ex._as_number(amount)
+    amt = round(num, 8) if num is not None else 0.0
     if amt <= 0:
         return {"success": False, "error": "invalid_amount"}
 
@@ -257,11 +284,25 @@ def create_deposit_intent(user_id: str, asset: str, amount: float,
         "txid": None,
         "credited_at": None,
     }
-    store = _read_intents()
-    intents = [i for i in (store.get("intents") or []) if isinstance(i, dict)]
-    intents.append(row)
-    store["intents"] = intents[-500:]
-    _write_intents(store)
+    with ex._LOCK:
+        with ex._xlock("deposits"):
+            store = _read_intents()
+            intents = [i for i in (store.get("intents") or []) if isinstance(i, dict)]
+            now = datetime.now(timezone.utc)
+            for i in intents:
+                exp = ex._parse_iso(i.get("expires_at"))
+                if i.get("status") == "open" and exp and exp < now:
+                    i["status"] = "expired"
+            mine = sum(1 for i in intents if i.get("status") == "open" and i.get("user_id") == uid)
+            if mine >= _MAX_OPEN_INTENTS_PER_USER:
+                return {"success": False, "error": "too_many_open_intents", "max_open_intents": _MAX_OPEN_INTENTS_PER_USER}
+            intents.append(row)
+            # Never evict somebody's open intent to make room: only closed ones are trimmed.
+            open_rows = [i for i in intents if i.get("status") == "open"]
+            closed_rows = [i for i in intents if i.get("status") != "open"][-500:]
+            keep_ids = {id(i) for i in open_rows} | {id(i) for i in closed_rows}
+            store["intents"] = [i for i in intents if id(i) in keep_ids]
+            _write_intents(store)
     ex._audit("multi_wallet_deposit_intent", user_id=uid, asset=sym, amount=amt, intent_id=intent_id)
     return {"success": True, "intent": row}
 
@@ -269,7 +310,15 @@ def create_deposit_intent(user_id: str, asset: str, amount: float,
 def confirm_deposit_txid(user_id: str, asset: str, txid: str,
                          amount: Optional[float] = None,
                          intent_id: Optional[str] = None) -> Dict[str, Any]:
-    """Match a Binance deposit by txid and credit the user custodial wallet."""
+    """Credit a Binance deposit to the caller, but only if it is provably theirs.
+
+    All users deposit to the platform's own Binance account, so a txid on its own proves nothing about who
+    sent it: anyone who knew a txid could claim another user's deposit. The deposit must now
+      * match one of the caller's OPEN deposit intents (same asset, amount within tolerance),
+      * have arrived after that intent was created,
+      * not also match another user's open intent (ambiguous attribution goes to manual review),
+    and without venue evidence (paper/simulated history) nothing is credited unless EXCHANGE_DEV_PAPER is set.
+    """
     from backend.services.mn2_earn_auth import require_earn_user
 
     ok, uid = require_earn_user(user_id)
@@ -278,74 +327,124 @@ def confirm_deposit_txid(user_id: str, asset: str, txid: str,
 
     sym = (asset or "").strip().upper()
     tx = (txid or "").strip()
-    if not sym or not tx:
+    if not sym or not tx or len(tx) > 200:
         return {"success": False, "error": "missing_asset_or_txid"}
     if sym == "MN2":
         return {"success": False, "error": "mn2_uses_onchain_scanner"}
+    if sym not in ex._asset_map():
+        return {"success": False, "error": "unknown_asset"}
 
-    credited = _read_credited()
-    if tx in (credited.get("txids") or {}):
-        return {"success": False, "error": "already_credited", "prior": credited["txids"][tx]}
+    if tx in (_read_credited().get("txids") or {}):
+        return {"success": False, "error": "already_credited"}
+
+    now_dt = datetime.now(timezone.utc)
+    my_intents = [
+        i for i in (_read_intents().get("intents") or [])
+        if isinstance(i, dict) and i.get("user_id") == uid and str(i.get("asset") or "").upper() == sym
+        and i.get("status") == "open" and (not intent_id or i.get("intent_id") == intent_id)
+        and not ((ex._parse_iso(i.get("expires_at")) or now_dt) < now_dt)
+    ]
+    if not my_intents:
+        return {"success": False, "error": "no_open_deposit_intent",
+                "message": "Create a deposit intent for this asset and amount first, then deposit and confirm."}
 
     hist = list_deposit_history(sym, skip_live_gate=True)
-    deposits = hist.get("deposits") or []
+    simulated = bool(hist.get("simulated"))
+    if simulated and not _paper_deposits_allowed():
+        return {"success": False, "error": "deposit_verification_unavailable",
+                "message": "The deposit venue is not reachable in live mode; nothing was credited."}
     match = None
-    for row in deposits:
+    for row in hist.get("deposits") or []:
         row_tx = str(row.get("txId") or row.get("txid") or row.get("id") or "").strip()
         if row_tx == tx:
             match = row
             break
 
-    if not match and hist.get("simulated"):
-        # Paper/dev: accept the txid and credit the requested amount.
-        amt = round(float(amount or 0), 8)
-        if amt <= 0:
+    if not match and simulated:
+        amt_in = ex._as_number(amount)
+        if amt_in is None or round(amt_in, 8) <= 0:
             return {"success": False, "error": "amount_required_in_paper"}
-        match = {"txId": tx, "amount": amt, "status": 1, "coin": sym, "simulated": True}
+        match = {"txId": tx, "amount": round(amt_in, 8), "status": 1, "coin": sym, "simulated": True}
     if not match:
         return {
             "success": False,
             "error": "txid_not_found",
             "message": "Deposit not yet visible on Binance. Wait for network confirmations, then retry.",
         }
+    if str(match.get("coin") or sym).upper() != sym:
+        return {"success": False, "error": "asset_mismatch"}
 
     status = match.get("status")
     # Binance: 1 = success
     if status not in (1, "1", None) and not match.get("simulated"):
         return {"success": False, "error": "deposit_not_confirmed", "status": status}
 
-    try:
-        amt = round(float(match.get("amount") or amount or 0), 8)
-    except (TypeError, ValueError):
-        amt = 0.0
-    if amt <= 0:
+    got = ex._as_number(match.get("amount"))
+    if got is None:
+        got = ex._as_number(amount) if simulated else None
+    got = round(got, 8) if got is not None else 0.0
+    if got <= 0:
         return {"success": False, "error": "invalid_deposit_amount"}
 
-    with ex._LOCK:
-        credited = _read_credited()
-        if tx in (credited.get("txids") or {}):
-            return {"success": False, "error": "already_credited", "prior": credited["txids"][tx]}
-        ex._adjust_balance(uid, sym, amt)
-        credited.setdefault("txids", {})[tx] = {
-            "user_id": uid, "asset": sym, "amount": amt, "credited_at": _iso(),
-        }
-        _write_credited(credited)
+    chosen = None
+    for intent in my_intents:
+        want = ex._as_number(intent.get("amount")) or 0.0
+        if want > 0 and _amount_matches(got, want):
+            chosen = intent
+            break
+    if not chosen:
+        return {"success": False, "error": "deposit_amount_mismatch",
+                "message": "The deposit amount does not match any of your open deposit intents."}
 
-    if intent_id:
-        store = _read_intents()
-        for row in store.get("intents") or []:
-            if row.get("intent_id") == intent_id and row.get("user_id") == uid:
-                row["status"] = "credited"
-                row["txid"] = tx
-                row["credited_at"] = _iso()
-        _write_intents(store)
+    if not match.get("simulated"):
+        dep_ts = _deposit_insert_ts(match)
+        created_ts = _intent_created_ts(chosen)
+        if dep_ts is None or created_ts is None:
+            return {"success": False, "error": "deposit_time_unknown"}
+        if dep_ts + _DEPOSIT_CLOCK_SKEW_SEC < created_ts:
+            return {"success": False, "error": "deposit_predates_intent",
+                    "message": "This deposit arrived before your deposit intent was created."}
+
+    with ex._LOCK:
+        with ex._xlock("deposits"):
+            credited = _read_credited()
+            if tx in (credited.get("txids") or {}):
+                return {"success": False, "error": "already_credited"}
+            store = _read_intents()
+            intents = [i for i in (store.get("intents") or []) if isinstance(i, dict)]
+            row = next((i for i in intents if i.get("intent_id") == chosen.get("intent_id")), None)
+            if not row or row.get("status") != "open" or row.get("user_id") != uid:
+                return {"success": False, "error": "intent_not_open"}
+            rivals = [
+                i for i in intents
+                if i is not row and i.get("status") == "open" and i.get("user_id") != uid
+                and str(i.get("asset") or "").upper() == sym
+                and _amount_matches(got, ex._as_number(i.get("amount")) or 0.0)
+                and (_intent_created_ts(i) or 0) <= (_deposit_insert_ts(match) or time.time()) + _DEPOSIT_CLOCK_SKEW_SEC
+            ]
+            if rivals:
+                ex._audit("multi_wallet_deposit_ambiguous", user_id=uid, asset=sym, amount=got, txid=tx)
+                return {"success": False, "error": "ambiguous_deposit",
+                        "message": "Another open deposit intent has the same amount; this deposit needs manual review."}
+            credited.setdefault("txids", {})[tx] = {
+                "user_id": uid, "asset": sym, "amount": got, "credited_at": _iso(),
+                "intent_id": row.get("intent_id"), "applied": False,
+            }
+            _write_credited(credited)
+            ex._adjust_balance(uid, sym, got)
+            credited["txids"][tx]["applied"] = True
+            _write_credited(credited)
+            row["status"] = "credited"
+            row["txid"] = tx
+            row["credited_at"] = _iso()
+            _write_intents({**store, "intents": intents})
 
     record = {
-        "ts": _iso(), "user_id": uid, "asset": sym, "amount": amt,
-        "txid": tx, "source": "binance_deposit", "intent_id": intent_id,
+        "ts": _iso(), "user_id": uid, "asset": sym, "amount": got,
+        "txid": tx, "source": "binance_deposit", "intent_id": chosen.get("intent_id"),
     }
     ex._append_jsonl(_DEPOSIT_LEDGER, record)
-    ex._audit("multi_wallet_deposit_credit", user_id=uid, asset=sym, amount=amt, txid=tx)
+    ex._audit("multi_wallet_deposit_credit", user_id=uid, asset=sym, amount=got, txid=tx)
     return {"success": True, "credited": record, "wallet": ex.get_wallet(uid)}
 
 
@@ -388,10 +487,13 @@ def withdraw_user_asset(
             pass
 
     addr = (address or "").strip()
-    if not addr or len(addr) < 8:
+    if not addr or len(addr) < 8 or len(addr) > 256:
         return {"success": False, "error": "invalid_address"}
 
-    amt = round(max(0.0, float(amount or 0)), 8)
+    num = ex._as_number(amount)
+    amt = round(num, 8) if num is not None else 0.0
+    if amt <= 0:
+        return {"success": False, "error": "invalid_amount"}
     floor = min_withdraw(sym)
     if floor > 0 and amt < floor:
         return {"success": False, "error": "below_min_withdraw", "min_withdraw": floor}
@@ -429,36 +531,48 @@ def withdraw_user_asset(
     if not pf.get("ready"):
         return {"success": False, "error": "preflight_failed", "preflight": pf}
 
-    order_id = f"mn2-mw-{uid[:20]}-{sym}-{int(time.time())}"
+    # Unique per attempt (Binance rejects a repeated withdrawOrderId, so a retry cannot pay twice).
+    order_id = f"mn2-mw-{uid[:20]}-{sym}-{int(time.time())}-{uuid.uuid4().hex[:6]}"
     fee_bps = int((ex.load_config().get("platform_fees") or {}).get("withdrawal_fee_bps") or 15)
     fee = round(amt * fee_bps / 10000.0, 8)
     send_amt = round(max(0.0, amt - fee), 8)
     if send_amt <= 0:
         return {"success": False, "error": "amount_too_small_after_fee", "fee": fee}
 
-    with ex._LOCK:
-        bal = float(ex._get_balance(uid, sym) or 0)
-        if amt > bal + 1e-12:
-            return {"success": False, "error": f"insufficient_{sym.lower()}", "balance": bal}
-        try:
-            ex._adjust_balance(uid, sym, -amt)
-        except Exception as exc:
-            return {"success": False, "error": "debit_failed", "detail": str(exc)}
+    # Atomic debit: the balance check and the subtraction happen under the wallet lock, so two parallel
+    # withdrawals cannot both be paid out of one balance. The network call runs outside every lock.
+    try:
+        ex._adjust_balance(uid, sym, -amt)
+    except ValueError as exc:
+        if str(exc).startswith("insufficient_"):
+            return {"success": False, "error": f"insufficient_{sym.lower()}",
+                    "balance": float(ex._get_balance(uid, sym) or 0)}
+        return {"success": False, "error": "debit_failed", "detail": str(exc)}
+    except Exception as exc:
+        return {"success": False, "error": "debit_failed", "detail": str(exc)}
 
+    try:
         wref = withdraw_asset(sym, send_amt, addr, net, dry_run=False, withdraw_order_id=order_id)
-        if not wref.get("success"):
-            try:
-                ex._adjust_balance(uid, sym, amt)
-            except Exception:
-                pass
-            return {
-                "success": False,
-                "error": wref.get("error", "binance_withdraw_failed"),
-                "binance": {
-                    k: v for k, v in wref.items()
-                    if k not in ("body",) and "secret" not in str(k).lower()
-                },
-            }
+    except Exception as exc:
+        # Unknown outcome: the venue may have accepted the withdrawal. Do NOT refund automatically
+        # (that could pay twice); leave the debit in place and flag it for manual reconciliation.
+        ex._audit("multi_wallet_withdraw_unknown_outcome", user_id=uid, asset=sym, amount=amt,
+                  withdraw_order_id=order_id, error=str(exc)[:200])
+        return {"success": False, "error": "withdraw_outcome_unknown", "withdraw_order_id": order_id}
+    if not wref.get("success"):
+        try:
+            ex._adjust_balance(uid, sym, amt)
+        except Exception as exc:
+            ex._audit("multi_wallet_withdraw_refund_failed", user_id=uid, asset=sym, amount=amt,
+                      withdraw_order_id=order_id, error=str(exc)[:200])
+        return {
+            "success": False,
+            "error": wref.get("error", "binance_withdraw_failed"),
+            "binance": {
+                k: v for k, v in wref.items()
+                if k not in ("body",) and "secret" not in str(k).lower()
+            },
+        }
 
     record = {
         "ts": _iso(),
@@ -503,83 +617,89 @@ def sync_platform_deposit_addresses(*, dry_run: bool = False) -> Dict[str, Any]:
 
 def scan_open_intents(*, force: bool = False) -> Dict[str, Any]:
     """Match open deposit intents against Binance deposit history by amount."""
-    store = _read_intents()
-    intents = [i for i in (store.get("intents") or []) if isinstance(i, dict)]
+    # Prefetch recent deposits once, outside the lock (network call).
+    hist = list_deposit_history(skip_live_gate=True)
+    deposits = hist.get("deposits") or []
+    simulated = bool(hist.get("simulated"))
     now = datetime.now(timezone.utc)
     credited_n = 0
     expired_n = 0
     checked = 0
-    credited = _read_credited()
 
-    # Prefetch recent deposits once.
-    hist = list_deposit_history(skip_live_gate=True)
-    deposits = hist.get("deposits") or []
-
-    for intent in intents:
-        if intent.get("status") != "open":
-            continue
-        checked += 1
-        exp = intent.get("expires_at")
-        try:
-            exp_dt = datetime.fromisoformat(str(exp).replace("Z", "+00:00"))
-            if exp_dt < now:
-                intent["status"] = "expired"
-                expired_n += 1
-                continue
-        except Exception:
-            pass
-
-        sym = str(intent.get("asset") or "").upper()
-        want = float(intent.get("amount") or 0)
-        uid = str(intent.get("user_id") or "")
-        if not sym or want <= 0 or not uid:
-            continue
-
-        for dep in deposits:
-            if str(dep.get("coin") or "").upper() != sym:
-                continue
-            status = dep.get("status")
-            if status not in (1, "1") and not hist.get("simulated"):
-                continue
-            tx = str(dep.get("txId") or dep.get("txid") or dep.get("id") or "").strip()
-            if not tx or tx in (credited.get("txids") or {}):
-                continue
-            try:
-                got = float(dep.get("amount") or 0)
-            except (TypeError, ValueError):
-                continue
-            if abs(got - want) > max(_AMOUNT_MATCH_TOL, want * 1e-6):
-                continue
-
-            with ex._LOCK:
-                credited = _read_credited()
-                if tx in (credited.get("txids") or {}):
+    with ex._LOCK:
+        with ex._xlock("deposits"):
+            store = _read_intents()
+            intents = [i for i in (store.get("intents") or []) if isinstance(i, dict)]
+            credited = _read_credited()
+            for intent in intents:
+                if intent.get("status") != "open":
                     continue
-                ex._adjust_balance(uid, sym, got)
-                credited.setdefault("txids", {})[tx] = {
-                    "user_id": uid, "asset": sym, "amount": got,
-                    "credited_at": _iso(), "intent_id": intent.get("intent_id"),
-                }
-                _write_credited(credited)
-            intent["status"] = "credited"
-            intent["txid"] = tx
-            intent["credited_at"] = _iso()
-            ex._append_jsonl(_DEPOSIT_LEDGER, {
-                "ts": _iso(), "user_id": uid, "asset": sym, "amount": got,
-                "txid": tx, "source": "intent_match", "intent_id": intent.get("intent_id"),
-            })
-            credited_n += 1
-            break
+                checked += 1
+                exp = ex._parse_iso(intent.get("expires_at"))
+                if exp and exp < now:
+                    intent["status"] = "expired"
+                    expired_n += 1
+                    continue
 
-    store["intents"] = intents
-    _write_intents(store)
+                sym = str(intent.get("asset") or "").upper()
+                want = ex._as_number(intent.get("amount")) or 0.0
+                uid = str(intent.get("user_id") or "")
+                if not sym or want <= 0 or not uid:
+                    continue
+                created_ts = _intent_created_ts(intent)
+
+                for dep in deposits:
+                    if str(dep.get("coin") or "").upper() != sym:
+                        continue
+                    status = dep.get("status")
+                    if status not in (1, "1") and not simulated:
+                        continue
+                    tx = str(dep.get("txId") or dep.get("txid") or dep.get("id") or "").strip()
+                    if not tx or tx in (credited.get("txids") or {}):
+                        continue
+                    got = ex._as_number(dep.get("amount"))
+                    if got is None or got <= 0 or not _amount_matches(got, want):
+                        continue
+                    dep_ts = _deposit_insert_ts(dep)
+                    if dep_ts is not None and created_ts is not None and dep_ts + _DEPOSIT_CLOCK_SKEW_SEC < created_ts:
+                        continue  # arrived before the intent existed: not this intent's deposit
+                    rivals = [
+                        i for i in intents
+                        if i is not intent and i.get("status") == "open" and i.get("user_id") != uid
+                        and str(i.get("asset") or "").upper() == sym
+                        and _amount_matches(got, ex._as_number(i.get("amount")) or 0.0)
+                    ]
+                    if rivals:
+                        ex._audit("multi_wallet_deposit_ambiguous", user_id=uid, asset=sym, amount=got, txid=tx)
+                        continue
+
+                    credited.setdefault("txids", {})[tx] = {
+                        "user_id": uid, "asset": sym, "amount": got, "credited_at": _iso(),
+                        "intent_id": intent.get("intent_id"), "applied": False,
+                    }
+                    _write_credited(credited)
+                    ex._adjust_balance(uid, sym, got)
+                    credited["txids"][tx]["applied"] = True
+                    _write_credited(credited)
+                    intent["status"] = "credited"
+                    intent["txid"] = tx
+                    intent["credited_at"] = _iso()
+                    ex._append_jsonl(_DEPOSIT_LEDGER, {
+                        "ts": _iso(), "user_id": uid, "asset": sym, "amount": got,
+                        "txid": tx, "source": "intent_match", "intent_id": intent.get("intent_id"),
+                    })
+                    credited_n += 1
+                    break
+
+            store["intents"] = intents
+            _write_intents(store)
     return {
         "success": True,
         "checked": checked,
         "credited": credited_n,
         "expired": expired_n,
         "deposits_seen": len(deposits),
-        "simulated": bool(hist.get("simulated")),
+        "simulated": simulated,
     }
 
 

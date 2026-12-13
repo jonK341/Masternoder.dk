@@ -300,9 +300,8 @@ def _load_json(path: str) -> Dict:
 
 
 def _save_json(path: str, data: Dict):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    from backend.services.user_identity_store import atomic_write_json
+    atomic_write_json(path, data)
 
 
 def _token_store_path() -> str:
@@ -389,11 +388,10 @@ def _user_id_from_email(email: str) -> str:
 
 
 def _upsert_social_mapping(provider: str, provider_user_id: str, user_id: str):
+    from backend.services.user_identity_store import locked_json_update
     path = os.path.join(_BASE, "logs", "user_identifiers", "social_mappings.json")
-    data = _load_json(path)
     key = f"{provider}:{provider_user_id}"
-    data[key] = user_id
-    _save_json(path, data)
+    locked_json_update(path, lambda d: d.__setitem__(key, user_id), {})
 
 
 def _find_user_by_social(provider: str, provider_user_id: str) -> Optional[str]:
@@ -403,10 +401,9 @@ def _find_user_by_social(provider: str, provider_user_id: str) -> Optional[str]:
 
 
 def _upsert_email_mapping(email: str, user_id: str):
+    from backend.services.user_identity_store import locked_json_update
     path = os.path.join(_BASE, "logs", "user_identifiers", "email_mappings.json")
-    data = _load_json(path)
-    data[email.lower()] = user_id
-    _save_json(path, data)
+    locked_json_update(path, lambda d: d.__setitem__(email.lower(), user_id), {})
 
 
 def _find_user_by_email(email: str) -> Optional[str]:

@@ -52,10 +52,18 @@ def _detect_and_classify_user():
     Resolve who the user is and classify their lifecycle stage.
     Stores result in flask.g for use in routes.
     """
-    from backend.services.account_resolution_service import resolve_user_id, set_session_user
+    from backend.services.account_resolution_service import resolve_user_id_with_source, set_session_user
 
-    user_id = resolve_user_id(from_body=True, from_query=True)
+    user_id, source = resolve_user_id_with_source(from_body=True, from_query=True)
     is_default = (user_id == "default_user")
+
+    # An id that only appears in the request body or query string is a claim, not an identity.
+    # Without this check any `?user_id=anything` created an account and a profile for that string.
+    if not is_default and source in ("body", "query") and not _is_registered(user_id):
+        g.user_id = user_id
+        g.user_is_default = False
+        g.user_lifecycle = "unregistered"
+        return
 
     # --- Anonymous / new visitor: auto-create an account ---
     if is_default:
@@ -82,6 +90,15 @@ def _detect_and_classify_user():
     elif lifecycle == "dormant":
         _handle_dormant_user(user_id)
     # "active" = already seen today, no special action
+
+
+def _is_registered(user_id: str) -> bool:
+    """True when the id already has an account or profile. Unknown stays False (never create)."""
+    try:
+        from backend.services.user_id_policy import user_exists
+        return user_exists(user_id) is True
+    except Exception:
+        return False
 
 
 def _auto_create_anonymous_user() -> str:
