@@ -328,3 +328,24 @@ def test_coin_routes_need_session_and_refuse_impersonation(client, points_db):
     with client.session_transaction() as s:
         s["user_id"] = "house:chain"
     assert client.post("/api/nft/list", json={"edition_id": "nft-chain-block#1200", "price_coins": 50}).status_code == 403
+
+def test_public_gallery_masks_owner_ids_and_ignores_arbitrary_owner_filter(client, points_db):
+    """User ids double as log-in handles: the public gallery must not print them or let anyone filter by one."""
+    points_db.add_points("victim-account-id", "coins", 5000, source="seed", metadata={"reference": "seed-m"})
+    client.get("/api/nft/chain/status")
+    with client.session_transaction() as s:
+        s["user_id"] = "victim-account-id"
+    assert client.post("/api/nft/chain/claim", json={"edition_id": "nft-chain-block#1200"}).status_code == 200
+    mine = client.get("/api/nft/chain/mints?owner=me").get_json()
+    assert mine["total"] == 1 and mine["mints"][0]["mine"] is True
+    assert mine["mints"][0]["owner_id"] == "victim-account-id"  # the owner sees their own id
+    with client.session_transaction() as s:
+        s.pop("user_id", None)
+    anon = client.get("/api/nft/chain/mints").get_json()
+    assert "victim-account-id" not in json.dumps(anon)
+    assert anon["mints"][0]["mine"] is False and anon["mints"][0]["owner_id"].startswith("vict")
+    assert "victim-account-id" not in json.dumps(client.get("/api/nft/chain/status").get_json())
+    assert "victim-account-id" not in json.dumps(client.get("/api/nft/chain/mint/1200").get_json())
+    # an arbitrary owner id is not a filter (no enumeration); "me" without a session matches nothing
+    assert client.get("/api/nft/chain/mints?owner=victim-account-id").get_json()["total"] == 1
+    assert client.get("/api/nft/chain/mints?owner=me").get_json()["total"] == 0

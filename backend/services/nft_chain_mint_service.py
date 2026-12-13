@@ -431,22 +431,37 @@ def _chain_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rows
 
 
-def _gallery_row(row: Dict[str, Any]) -> Dict[str, Any]:
+def mask_owner(owner: str) -> str:
+    """Public label for an owner id. User ids double as log-in handles, so a public page never shows one in full."""
+    owner = str(owner or "")
+    if not owner or owner == HOUSE_OWNER or owner.startswith(("house:", "agent:")):
+        return owner
+    return owner[:4] + "…" if len(owner) > 4 else "…"
+
+
+def _gallery_row(row: Dict[str, Any], viewer: str = "") -> Dict[str, Any]:
     pub = nft._public_edition(row)
-    pub["claimable"] = row.get("owner_id") == HOUSE_OWNER and row.get("status") == "held"
+    owner = str(row.get("owner_id") or "")
+    mine = bool(viewer) and owner == viewer
+    pub["mine"] = mine
+    if not mine:
+        pub["owner_id"] = mask_owner(owner)
+    pub["claimable"] = owner == HOUSE_OWNER and row.get("status") == "held"
     pub["art_url"] = row.get("avatar_url")
     return pub
 
 
-def mints(limit: int = 24, offset: int = 0, rarity: str = "", owner: str = "") -> Dict[str, Any]:
+def mints(limit: int = 24, offset: int = 0, rarity: str = "", owner: str = "", viewer: str = "") -> Dict[str, Any]:
+    """Gallery page. owner: "" (all), "unclaimed", or "me" (the signed-in viewer). Other owner ids are not
+    accepted: filtering by an arbitrary user id would let anyone enumerate who owns what."""
     state = nft._read_state()
     rows = _chain_rows(state)
     if rarity in RARITIES:
         rows = [r for r in rows if r.get("rarity") == rarity]
     if owner == "unclaimed":
         rows = [r for r in rows if r.get("owner_id") == HOUSE_OWNER]
-    elif owner:
-        rows = [r for r in rows if r.get("owner_id") == owner]
+    elif owner == "me":
+        rows = [r for r in rows if viewer and r.get("owner_id") == viewer]
     limit = max(1, min(int(limit or 24), 100))
     offset = max(0, int(offset or 0))
     return {
@@ -454,7 +469,7 @@ def mints(limit: int = 24, offset: int = 0, rarity: str = "", owner: str = "") -
         "total": len(rows),
         "limit": limit,
         "offset": offset,
-        "mints": [_gallery_row(r) for r in rows[offset: offset + limit]],
+        "mints": [_gallery_row(r, viewer) for r in rows[offset: offset + limit]],
     }
 
 
@@ -466,7 +481,7 @@ def get_edition_by_height(height: int) -> Optional[Dict[str, Any]]:
     return None
 
 
-def status(*, run_sync: bool = True, latest: int = 6) -> Dict[str, Any]:
+def status(*, run_sync: bool = True, latest: int = 6, viewer: str = "") -> Dict[str, Any]:
     cfg = config()
     sync_result: Dict[str, Any] = {}
     if run_sync and cfg["enabled"]:
@@ -494,7 +509,7 @@ def status(*, run_sync: bool = True, latest: int = 6) -> Dict[str, Any]:
         "last_sync_at": chain.get("last_sync_at"),
         "last_error": chain.get("last_error") or None,
         "rarity_counts": {k: sum(1 for r in rows if r.get("rarity") == k) for k in RARITIES},
-        "latest": [_gallery_row(r) for r in rows[: max(1, min(int(latest or 6), 24))]],
+        "latest": [_gallery_row(r, viewer) for r in rows[: max(1, min(int(latest or 6), 24))]],
         "sync": {k: sync_result.get(k) for k in ("minted_count", "pending", "skipped", "error") if k in sync_result},
     }
     if tip is not None:

@@ -228,11 +228,20 @@ def _chain():
     return nft_chain_mint_service
 
 
+def _viewer() -> str:
+    from backend.services.points_api_auth import session_uid
+
+    try:
+        return session_uid()
+    except Exception:
+        return ""
+
+
 @nft_bp.route("/api/nft/chain/status", methods=["GET"])
 def nft_chain_status():
     """Countdown, latest mints and totals. Also pulls: mints any newly eligible block (throttled)."""
     try:
-        body = _chain().status(run_sync=True, latest=_int_arg("latest", 6, 1, 24))
+        body = _chain().status(run_sync=True, latest=_int_arg("latest", 6, 1, 24), viewer=_viewer())
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)[:200]}), 500
     resp = jsonify(body)
@@ -247,6 +256,7 @@ def nft_chain_mints():
         offset=_int_arg("offset", 0, 0, 1_000_000),
         rarity=(request.args.get("rarity") or "").strip().lower(),
         owner=(request.args.get("owner") or "").strip(),
+        viewer=_viewer(),
     ))
 
 
@@ -264,7 +274,7 @@ def nft_chain_mint_one(height: int):
     row = _chain().get_edition_by_height(height)
     if not row:
         return jsonify({"success": False, "error": "not_minted"}), 404
-    return jsonify({"success": True, "mint": _chain()._gallery_row(row), "seed": row.get("seed"), "traits": row.get("traits")})
+    return jsonify({"success": True, "mint": _chain()._gallery_row(row, _viewer()), "seed": row.get("seed"), "traits": row.get("traits")})
 
 
 @nft_bp.route("/api/nft/chain/art/<int:height>.svg", methods=["GET"])

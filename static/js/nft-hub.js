@@ -402,7 +402,7 @@
   function chainCard(m, compact) {
     var art = safeUrl(m.art_url || m.avatar_url);
     var price = m.claim_price_coins || 0;
-    var mine = uid() && m.owner_id === uid();
+    var mine = !!m.mine || !!(uid() && m.owner_id === uid());
     var action = m.claimable
       ? '<button type="button" class="nft-btn nft-btn--coins" data-nft-claim="' + esc(m.edition_id) + '">Claim · ' + esc(price) + ' coins</button>'
       : '<span class="nft-muted">' + (mine ? 'Yours' : 'Owner ' + esc(m.owner_id || '')) + '</span>';
