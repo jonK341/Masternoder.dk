@@ -44,12 +44,12 @@ def casino_rules() -> set:
 
 def test_user_id_is_not_frozen_at_module_load(casino_js):
     assert not re.search(r"^\s*const userId\b", casino_js, re.M)
-    assert re.search(r"^\s*let userId = readUserId\(\)", casino_js, re.M)
+    assert re.search(r"^\s*let userId = getUserId\(\)", casino_js, re.M)
     # Refreshed on login/logout/storage events and before every API call.
-    assert "function syncUserId()" in casino_js
+    assert "function refreshUserId()" in casino_js
     assert "bindUserIdRefresh" in casino_js
     assert "'mn:logout'" in casino_js and "'storage'" in casino_js
-    assert re.search(r"async function api\([^)]*\) \{\s*syncUserId\(\);", casino_js)
+    assert re.search(r"async function api\([^)]*\) \{\s*refreshUserId\(\);", casino_js)
 
 
 def test_api_sends_session_cookies(casino_js):
@@ -86,13 +86,20 @@ def test_daily_wheel_ui_is_not_toast_only(casino_js, casino_html, casino_rules):
     for element_id in (
         "casino-daily-wheel",
         "casino-daily-wheel-status",
-        "casino-daily-wheel-canvas",
+        "daily-wheel-canvas",
         "casino-daily-wheel-result",
-        "casino-daily-wheel-fairness",
+        "daily-wheel-fairness",
     ):
         assert f'id="{element_id}"' in casino_html
-    assert "renderFairnessProof(fairEl, data.fairness" in casino_js
+    assert "renderFairnessProof(fairEl, data.fairness)" in casino_js
     assert "animateDailyWheel" in casino_js
+    for code in ("DAILY_WHEEL_LOCKED", "DAILY_WHEEL_USED", "DAILY_WHEEL_CREDIT_FAILED"):
+        assert code in casino_js
+
+
+def test_trophies_panel_is_wired(casino_js):
+    assert "/api/casino/trophies" in casino_js
+    assert "refreshCasinoTrophies" in casino_js
 
 
 def test_no_casino_lootbox_references(casino_js, casino_html):

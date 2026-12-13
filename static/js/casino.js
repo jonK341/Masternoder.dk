@@ -2650,6 +2650,7 @@
     async function refreshCompeteTab() {
         safeRefresh('casinoShop', refreshCasinoShop);
         safeRefresh('rtpAudit', refreshRtpAudit);
+        safeRefresh('casinoTrophies', refreshCasinoTrophies);
         var crewEl = $('casino-crew-board');
         if (crewEl) {
             var crew = await api('/api/casino/crew/leaderboard?user_id=' + encodeURIComponent(userId) +
@@ -5912,24 +5913,43 @@
     // -- Daily lucky wheel: status, canvas, result and fairness proof -------------
     var dailyWheel = { slices: [], rotation: 0, spinning: false };
 
-    function renderFairnessProof(el, fairness, title) {
-        if (!el) return;
-        el.textContent = '';
-        if (!fairness) return;
-        var head = document.createElement('strong');
-        head.textContent = title || 'Provably fair proof';
-        el.appendChild(head);
+    // `box` is the <details> wrapper; the proof renders into its `-body` child (or the box itself).
+    function renderFairnessProof(box, fairness) {
+        if (!box) return;
+        var body = document.getElementById(box.id + '-body') || box;
+        body.textContent = '';
+        if (!fairness) {
+            box.hidden = true;
+            return;
+        }
         [
-            ['Server seed hash', String(fairness.server_seed_hash || '').slice(0, 24) + '…'],
+            ['Server seed hash', String(fairness.server_seed_hash || '')],
             ['Client seed', String(fairness.client_seed || '')],
             ['Nonce', String(fairness.nonce == null ? '' : fairness.nonce)],
         ].forEach(function (row) {
-            el.appendChild(document.createElement('br'));
-            el.appendChild(document.createTextNode(row[0] + ': '));
+            var line = document.createElement('div');
+            line.appendChild(document.createTextNode(row[0] + ': '));
             var code = document.createElement('code');
             code.textContent = row[1];
-            el.appendChild(code);
+            line.appendChild(code);
+            body.appendChild(line);
         });
+        box.hidden = false;
+    }
+
+    // Player-facing text for the wheel's error codes; falls back to the server message.
+    function dailyWheelErrorMessage(data) {
+        switch (data && data.code) {
+            case 'DAILY_WHEEL_LOCKED':
+                return 'Daily wheel is locked — reach ' + Math.round(data.min_xp || 0) + ' XP to unlock it' +
+                    (data.xp_to_unlock != null ? ' (' + Math.round(data.xp_to_unlock) + ' XP to go).' : '.');
+            case 'DAILY_WHEEL_USED':
+                return 'You already spun the daily wheel today — come back tomorrow.';
+            case 'DAILY_WHEEL_CREDIT_FAILED':
+                return 'Your prize could not be credited, so this spin was not used. Please try again.';
+            default:
+                return (data && data.error) || 'Wheel unavailable';
+        }
     }
 
     function drawDailyWheel(highlightIndex) {
@@ -6035,7 +6055,7 @@
         dailyWheel.spinning = true;
         if (btn) btn.disabled = true;
         if (resultEl) { resultEl.classList.remove('win', 'loss'); resultEl.textContent = 'Spinning…'; }
-        if (fairEl) fairEl.textContent = '';
+        renderFairnessProof(fairEl, null);
         try {
             var data = await api('/api/casino/daily-wheel/spin', {
                 method: 'POST',
@@ -6043,15 +6063,16 @@
                 body: JSON.stringify({ user_id: userId }),
             });
             if (!data.success) {
-                if (resultEl) { resultEl.textContent = data.error || 'Wheel unavailable'; resultEl.classList.add('loss'); }
-                showToast(data.error || 'Wheel unavailable');
+                var failure = dailyWheelErrorMessage(data);
+                if (resultEl) { resultEl.textContent = failure; resultEl.classList.add('loss'); }
+                showToast(failure);
                 return;
             }
             await animateDailyWheel(Number(data.slice_index));
             drawDailyWheel(Number(data.slice_index));
             var won = (data.label || (data.coins_awarded + ' coins')) + ' (+' + data.coins_awarded + ' coins)';
             if (resultEl) { resultEl.classList.add('win'); resultEl.textContent = '🎉 ' + won; }
-            renderFairnessProof(fairEl, data.fairness, 'Daily wheel proof');
+            renderFairnessProof(fairEl, data.fairness);
             showToast('Daily wheel: ' + won);
             safeRefresh('progression', refreshProgression);
             safeRefresh('afterPlay', afterPlay);
@@ -6085,13 +6106,18 @@
             var name = document.createElement('span');
             name.textContent = item.name || item.id;
             if (item.description) name.title = item.description;
+            var base = item.price_coins;
+            var shown = item.discounted_price != null ? item.discounted_price : base;
             var price = document.createElement('span');
-            price.textContent = (item.price_coins != null ? item.price_coins + ' coins' : '');
+            price.textContent = shown == null ? '' :
+                (shown + ' coins' + (base != null && shown < base ? ' (was ' + base + ')' : ''));
+            var locked = item.purchasable === false && !item.owned;
             var buy = document.createElement('button');
             buy.type = 'button';
             buy.className = 'casino-shop-buy';
-            buy.textContent = item.owned ? 'Owned' : 'Buy';
-            buy.disabled = !!item.owned || item.price_coins == null;
+            buy.textContent = item.owned ? 'Owned' : (locked ? 'Locked' : 'Buy');
+            if (locked && item.min_level) buy.title = 'Requires casino level ' + item.min_level;
+            buy.disabled = !!item.owned || locked || shown == null;
             buy.addEventListener('click', function () { purchaseShopItem(item, buy); });
             [icon, name, price, buy].forEach(function (cell) { row.appendChild(cell); });
             host.appendChild(row);
@@ -6103,7 +6129,7 @@
         var data = await api('/api/casino/shop/purchase', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: userId, item_id: item.id, currency: 'coins' }),
+            body: JSON.stringify({ item_id: item.id, currency: 'coins' }),
         });
         showToast(data.success ? ('Purchased ' + (item.name || item.id)) : (data.error || 'Purchase failed'));
         if (data.success) safeRefresh('balance', refreshBalance);
@@ -6125,6 +6151,29 @@
             (data.ok ? 'all cosmetic-only.' : count + ' violation(s): ' +
                 data.violations.map(function (v) { return v.id; }).join(', ') + '.') +
             ' ' + (data.policy || '');
+    }
+
+    async function refreshCasinoTrophies() {
+        var el = $('casino-trophies');
+        if (!el) return;
+        var data = await api('/api/casino/trophies');
+        if (!data.success) {
+            el.textContent = data.error || 'Trophies unavailable.';
+            return;
+        }
+        var rows = data.trophies || [];
+        if (!rows.length) {
+            el.textContent = 'No trophies defined yet.';
+            return;
+        }
+        el.textContent = '';
+        rows.forEach(function (t) {
+            var card = document.createElement('div');
+            card.className = 'casino-trophy-item ' + (t.unlocked ? 'unlocked' : 'locked');
+            card.textContent = (t.icon || '🏆') + ' ' + (t.name || t.id) + (t.unlocked ? ' ✓' : '');
+            if (t.description) card.title = t.description;
+            el.appendChild(card);
+        });
     }
 
     // -- Tournaments --------------------------------------------------------
@@ -6373,6 +6422,8 @@
         safeRefresh('seasonalBadge', refreshSeasonalBadge);
         safeRefresh('vipLounge', refreshVipLounge);
         safeRefresh('dailyWheel', refreshDailyWheelStatus);
+        safeRefresh('casinoShop', refreshCasinoShop);
+        safeRefresh('rtpAudit', refreshRtpAudit);
         safeRefresh('homeAchievements', refreshHomeAchievements);
         safeRefresh('agentSpectator', refreshAgentSpectator);
         safeRefresh('newsTicker', refreshNewsTicker);

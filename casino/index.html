@@ -905,9 +905,12 @@
                         <div id="casino-progression" class="casino-progression">Loading…</div>
                         <button type="button" id="casino-daily-wheel" class="casino-daily-wheel-btn" disabled>Daily lucky wheel</button>
                         <p id="casino-daily-wheel-status" class="casino-daily-wheel-status" aria-live="polite">Checking daily wheel…</p>
-                        <canvas id="daily-wheel-canvas" class="daily-wheel-canvas" width="220" height="220" aria-label="Daily lucky wheel"></canvas>
+                        <canvas id="daily-wheel-canvas" class="casino-daily-wheel-canvas" width="280" height="280" aria-label="Daily lucky wheel"></canvas>
                         <div id="casino-daily-wheel-result" class="casino-result" aria-live="polite"></div>
-                        <div id="daily-wheel-fairness" class="casino-fairness-state" aria-live="polite"></div>
+                        <details id="daily-wheel-fairness" class="casino-fairness-state" hidden>
+                            <summary>Daily wheel fairness proof</summary>
+                            <div id="daily-wheel-fairness-body" aria-live="polite"></div>
+                        </details>
                         <div id="casino-vip-lounge" class="casino-vip-lounge hidden">
                             <h3 class="casino-subheading">VIP Lounge</h3>
                             <div id="casino-vip-lounge-body">Loading…</div>
@@ -1013,7 +1016,7 @@
 <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
     <script src="/static/js/casino-mobile.js?v=20260625b" defer></script>
     <script src="/static/js/casino-twa-shell.js?v=20260625b" defer></script>
-    <script src="/static/js/casino.js?v=20261213a" defer></script>
+    <script src="/static/js/casino.js?v=20261213b" defer></script>
     <script src="/static/js/casino-cockpit.js?v=20261122mon" defer></script>
     <script>
     (function () {
