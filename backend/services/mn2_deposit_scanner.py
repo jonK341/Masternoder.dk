@@ -310,7 +310,10 @@ def run_scanner() -> Dict[str, Any]:
                 "mn2_balance",
                 amount,
                 source="mn2_deposit",
-                metadata={"txid": txid, "address": address, "confirmations": confirmations},
+                metadata={
+                    "txid": txid, "address": address, "confirmations": confirmations,
+                    "reference": f"deposit:{txid}:{address}",
+                },
             )
             append_entry(
                 user_id=user_id,

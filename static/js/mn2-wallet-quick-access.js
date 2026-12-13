@@ -281,7 +281,21 @@
         global.document.head.appendChild(link);
     }
 
+    // Follow the shared wallet: every refresh, spend, credit or other tab updates the chip, FAB and bar together.
+    function hookWallet(n) {
+        if (global.MnWallet) {
+            global.MnWallet.subscribe(function (s) {
+                if (!s || !s.success || isAnonymous()) return;
+                _balance = s.mn2_balance;
+                setBalanceText(fmt(s.mn2_balance));
+            });
+        } else if ((n || 0) < 10) {
+            setTimeout(function () { hookWallet((n || 0) + 1); }, 500);
+        }
+    }
+
     function init() {
+        hookWallet(0);
         loadCss();
         bindChip();
         injectFab();

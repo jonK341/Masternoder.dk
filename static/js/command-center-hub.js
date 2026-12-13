@@ -142,7 +142,7 @@
         if (fill) fill.style.width = score + '%';
         if (label) {
           label.textContent =
-            'Battles: ' + wins + ' wins · Generator jobs: ' + genJobs + ' · MN2: ' + mn2.toFixed(4);
+            'Battles: ' + wins + ' wins · Generator jobs: ' + genJobs + ' · MN2: ' + (window.MnWallet ? window.MnWallet.fmt.mn2 : function (n) { return Number(n || 0).toFixed(4); })(mn2);
         }
       })
       .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'command-center-hub.js', context: 'catch' }); }

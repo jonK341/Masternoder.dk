@@ -71,22 +71,28 @@ def execute(user_id: str, quote_id: str, side: str, mn2_amount: float) -> Dict[s
     try:
         from backend.services.unified_points_database import unified_points_db
         from backend.services.mn2_ledger import append_entry
+        # One reference per quote and leg: a retried or double-clicked execute cannot swap twice, and a
+        # debit that the guarded add_points refuses (insufficient funds) stops the swap before any credit.
         if (side or "").lower() == "sell":
-            bal = unified_points_db.get_all_points(uid)
-            mn2 = float((bal.get("points") or {}).get("mn2_balance") or 0)
-            if mn2 < amt:
+            deb = unified_points_db.add_points(uid, "mn2_balance", -amt, source="mn2_swap_sell",
+                                               metadata={"quote_id": quote_id, "reference": f"swap_sell_mn2:{quote_id}:{uid}"})
+            if not deb.get("success", True):
                 return {"success": False, "error": "Insufficient MN2"}
-            unified_points_db.add_points(uid, "mn2_balance", -amt, source="mn2_swap_sell", metadata={"quote_id": quote_id})
-            unified_points_db.add_points(uid, "casino_fiat_balance", q["usd_total"], source="mn2_swap_sell", metadata={"quote_id": quote_id})
+            if deb.get("duplicate"):
+                return {"success": True, "duplicate": True, "quote_id": quote_id, **q}
+            unified_points_db.add_points(uid, "casino_fiat_balance", q["usd_total"], source="mn2_swap_sell",
+                                         metadata={"quote_id": quote_id, "reference": f"swap_sell_usd:{quote_id}:{uid}"})
             append_entry(uid, "swap_sell", amt, metadata={"quote_id": quote_id, "usd": q["usd_total"]})
         else:
             usd = q["usd_total"]
-            bal = unified_points_db.get_all_points(uid)
-            fiat = float((bal.get("points") or {}).get("casino_fiat_balance") or 0)
-            if fiat < usd:
+            deb = unified_points_db.add_points(uid, "casino_fiat_balance", -usd, source="mn2_swap_buy",
+                                               metadata={"quote_id": quote_id, "reference": f"swap_buy_usd:{quote_id}:{uid}"})
+            if not deb.get("success", True):
                 return {"success": False, "error": "Insufficient USD balance"}
-            unified_points_db.add_points(uid, "casino_fiat_balance", -usd, source="mn2_swap_buy", metadata={"quote_id": quote_id})
-            unified_points_db.add_points(uid, "mn2_balance", amt, source="mn2_swap_buy", metadata={"quote_id": quote_id})
+            if deb.get("duplicate"):
+                return {"success": True, "duplicate": True, "quote_id": quote_id, **q}
+            unified_points_db.add_points(uid, "mn2_balance", amt, source="mn2_swap_buy",
+                                         metadata={"quote_id": quote_id, "reference": f"swap_buy_mn2:{quote_id}:{uid}"})
             append_entry(uid, "swap_buy", amt, metadata={"quote_id": quote_id, "usd": usd})
     except Exception as e:
         return {"success": False, "error": str(e)}

@@ -71,7 +71,7 @@
       (wallet.wallet_count || rows.length) + ' coin wallets · ~$' + fmt(wallet.total_usd, 2) +
       '</p>' + rows.map(function (row) {
       return '<div class="wallet-balance-row"><span>' + (row.symbol || row.sym) +
-        '</span><strong>' + fmt(row.balance != null ? row.balance : row.val, 6) + '</strong></div>';
+        '</span><strong>' + ((row.symbol || row.sym) === 'MN2' && window.MnWallet ? window.MnWallet.fmt.mn2(row.balance != null ? row.balance : row.val) : fmt(row.balance != null ? row.balance : row.val, 6)) + '</strong></div>';
     }).join('');
   }
 

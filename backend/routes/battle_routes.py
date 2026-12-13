@@ -535,7 +535,10 @@ def _claim_battle_crypto(user_id: str, option_id: str):
         unified_points_db.add_points(
             user_id, "mn2_balance", amount,
             source="battle_crypto_claim",
-            metadata={"option_id": option_id, "option_name": option.get("name"), "progress": progress},
+            # one claim per option per cooldown window, so a double click or a retry pays once
+            metadata={"option_id": option_id, "option_name": option.get("name"), "progress": progress,
+                      **({"reference": "battle_crypto_claim:%s:%s:%d" % (user_id, option_id, int(now.timestamp() // int(option.get("cooldown_sec", 0) or 0)))}
+                         if int(option.get("cooldown_sec", 0) or 0) > 0 else {})},
         )
     except Exception as e:
         return {"success": False, "error": "MN2 award failed: " + str(e)}, 500
