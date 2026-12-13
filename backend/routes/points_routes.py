@@ -45,6 +45,15 @@ def _default_points_payload():
 def points_all():
     """Return all points used by the frontend counters. Returns 200 with empty points on failure so pages still load."""
     raw_user_id = request.args.get("user_id")
+    # Owner only: a query user_id must be the signed-in user (ops secret may read any id).
+    from backend.services.points_api_auth import ops_authorized, session_uid
+    _sid = session_uid()
+    if raw_user_id is not None and raw_user_id.strip() and raw_user_id.strip().lower() != "default_user" \
+            and not ops_authorized(request):
+        if not _sid:
+            return jsonify({"success": False, "error": "Sign in to see your points.", "code": "SESSION_REQUIRED"}), 401
+        if raw_user_id.strip() != _sid:
+            return jsonify({"success": False, "error": "user_id does not match the signed-in account.", "code": "USER_MISMATCH"}), 403
     if raw_user_id is not None:
         rejected = rejection_for(raw_user_id)
         if rejected:
@@ -54,7 +63,13 @@ def points_all():
         if found is False:
             body, status = missing_user_response(raw_user_id)
             return jsonify(body), status
-    user_id = resolve_user_id(from_body=False, from_query=True)
+    if raw_user_id is not None and raw_user_id.strip() and ops_authorized(request):
+        user_id = raw_user_id.strip()
+    elif _sid:
+        user_id = _sid
+    else:
+        # Anonymous visitors get the empty default payload (pages still render; nobody else's data).
+        return jsonify({"success": True, "user_id": None, "points": _default_points_payload(), "anonymous": True})
     points = _default_points_payload()
     try:
         result = {"success": False}
