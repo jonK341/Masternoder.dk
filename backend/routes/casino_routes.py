@@ -41,10 +41,16 @@ _SESSION_BOUND_PATHS = frozenset({
 })
 
 
+# Own-state reads that must agree with the session instead of trusting a query user_id.
+_SESSION_BOUND_READ_PATHS = frozenset({"/api/casino/daily-wheel"})
+
+
 def _is_session_bound_request() -> bool:
+    path = request.path
+    if request.method == "GET":
+        return path in _SESSION_BOUND_READ_PATHS
     if request.method != "POST":
         return False
-    path = request.path
     return path in _SESSION_BOUND_PATHS or path.startswith(_SESSION_BOUND_PREFIXES)
 
 
@@ -995,13 +1001,30 @@ def casino_achievements():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+@casino_bp.route("/api/casino/daily-wheel", methods=["GET"])
+def casino_daily_wheel_status():
+    """Wheel status for the signed-in player: available / already spun / locked."""
+    try:
+        user_id = _resolve_casino_user_id(from_body=False, from_query=True)
+        return jsonify(casino_service.get_daily_wheel_status(user_id)), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+_DAILY_WHEEL_ERROR_STATUS = {
+    "DAILY_WHEEL_LOCKED": 403,
+    "DAILY_WHEEL_CREDIT_FAILED": 500,
+}
+
+
 @casino_bp.route("/api/casino/daily-wheel/spin", methods=["POST"])
 def casino_daily_wheel_spin():
     try:
-        data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
         result = casino_service.spin_daily_wheel(user_id)
-        return jsonify(result), 200 if result.get("success") else 400
+        if result.get("success"):
+            return jsonify(result), 200
+        return jsonify(result), _DAILY_WHEEL_ERROR_STATUS.get(result.get("code"), 400)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 

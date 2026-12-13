@@ -500,26 +500,109 @@ def on_event(user_id: str, event_type: str, payload: Optional[Dict[str, Any]] = 
     return {"events": events} if events else None
 
 
+_DEFAULT_DAILY_WHEEL_SLICES: List[Dict[str, Any]] = [
+    {"multiplier": 0, "weight": 30, "label": "10 coins", "coins": 10},
+    {"multiplier": 0, "weight": 25, "label": "25 coins", "coins": 25},
+    {"multiplier": 0, "weight": 20, "label": "50 coins", "coins": 50},
+    {"multiplier": 0, "weight": 15, "label": "100 coins", "coins": 100},
+    {"multiplier": 0, "weight": 8, "label": "250 coins", "coins": 250},
+    {"multiplier": 0, "weight": 2, "label": "1000 coins", "coins": 1000},
+]
+
+
+def _daily_wheel_slices() -> List[Dict[str, Any]]:
+    return _load_config().get("daily_wheel_slices") or _DEFAULT_DAILY_WHEEL_SLICES
+
+
+def _vip_lounge_gate() -> Dict[str, Any]:
+    """Lounge unlock rule shared by `get_vip_lounge` and the wheel: enabled flag plus min_xp."""
+    try:
+        from backend.services.casino_service import _load_config as load_casino_config
+        lounge = (load_casino_config() or {}).get("vip_lounge")
+    except Exception:
+        lounge = None
+    lounge = lounge if isinstance(lounge, dict) else {}
+    return {
+        "enabled": lounge.get("enabled") is not False,
+        "min_xp": float(lounge.get("min_xp") or 5000),
+    }
+
+
+def daily_wheel_eligibility(user_id: str) -> Dict[str, Any]:
+    """Single source of truth for 'can this user spin now' (GET status, lounge, and POST spin)."""
+    gate = _vip_lounge_gate()
+    profile = get_profile(user_id)
+    xp_block = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
+    user_xp = float(xp_block.get("xp") or 0)
+    gate_enabled = bool(gate["enabled"])
+    min_xp = float(gate["min_xp"])
+    unlocked = (user_xp >= min_xp) if gate_enabled else True
+    spun_today = bool(profile.get("daily_wheel_spun_today"))
+    return {
+        "gate_enabled": gate_enabled,
+        "unlocked": unlocked,
+        "min_xp": min_xp,
+        "user_xp": round(user_xp, 2),
+        "xp_to_unlock": max(0, round(min_xp - user_xp, 2)) if gate_enabled else 0,
+        "spun_today": spun_today,
+        "available": unlocked and not spun_today,
+    }
+
+
+def get_daily_wheel_status(user_id: str) -> Dict[str, Any]:
+    """Status for the wheel UI: eligibility plus public slice labels (weights stay server-side)."""
+    status = daily_wheel_eligibility(user_id)
+    slices = [
+        {"index": i, "label": s.get("label") or f"{int(s.get('coins') or 0)} coins", "coins": int(s.get("coins") or 0)}
+        for i, s in enumerate(_daily_wheel_slices())
+    ]
+    return {"success": True, "user_id": user_id, **status, "slices": slices}
+
+
+def _release_daily_wheel_day(user_id: str, previous_date: Optional[str]) -> None:
+    """Undo the day reservation after a failed credit so the spin stays retryable."""
+    today = _today_key()
+    with _LOCK:
+        state = _load_state()
+        user = state.get(user_id)
+        if isinstance(user, dict) and user.get("daily_wheel_date") == today:
+            user["daily_wheel_date"] = previous_date
+            _save_state(state)
+
+
+def _credit_daily_wheel_prize(user_id: str, prize: int, idx: int, label: str) -> bool:
+    """Credit coins; True only when the ledger confirms the write."""
+    try:
+        from backend.services.casino_service import _apply_coin_delta
+        result = _apply_coin_delta(user_id, prize, "daily_wheel", {"slice": idx, "label": label})
+    except Exception:
+        return False
+    return not (isinstance(result, dict) and result.get("success") is False)
+
+
 def spin_daily_wheel(user_id: str) -> Dict[str, Any]:
-    """One free lucky-wheel spin per day — coin prizes only."""
+    """One free lucky-wheel spin per day — coin prizes only. Fail-closed: no credit, no consumed day."""
     from backend.services import casino_rng
     from backend.services.engines import wheel as wheel_engine
 
-    cfg = _load_config()
-    slices = cfg.get("daily_wheel_slices") or [
-        {"multiplier": 0, "weight": 30, "label": "10 coins", "coins": 10},
-        {"multiplier": 0, "weight": 25, "label": "25 coins", "coins": 25},
-        {"multiplier": 0, "weight": 20, "label": "50 coins", "coins": 50},
-        {"multiplier": 0, "weight": 15, "label": "100 coins", "coins": 100},
-        {"multiplier": 0, "weight": 8, "label": "250 coins", "coins": 250},
-        {"multiplier": 0, "weight": 2, "label": "1000 coins", "coins": 1000},
-    ]
+    slices = _daily_wheel_slices()
     today = _today_key()
+    eligibility = daily_wheel_eligibility(user_id)
+    if not eligibility["unlocked"]:
+        return {
+            "success": False,
+            "error": f"Daily wheel unlocks in the VIP lounge at {int(eligibility['min_xp'])} XP",
+            "code": "DAILY_WHEEL_LOCKED",
+            "min_xp": eligibility["min_xp"],
+            "user_xp": eligibility["user_xp"],
+            "xp_to_unlock": eligibility["xp_to_unlock"],
+        }
     with _LOCK:
         state = _load_state()
         user = state.setdefault(user_id, {})
         if user.get("daily_wheel_date") == today:
             return {"success": False, "error": "Daily wheel already spun today", "code": "DAILY_WHEEL_USED"}
+        previous_date = user.get("daily_wheel_date")
         user["daily_wheel_date"] = today
         _save_state(state)
 
@@ -529,12 +612,13 @@ def spin_daily_wheel(user_id: str) -> Dict[str, Any]:
     idx = int(spin_result["index"])
     prize = int(slices[idx].get("coins") or 0)
     label = slices[idx].get("label") or f"{prize} coins"
-    if prize > 0:
-        try:
-            from backend.services.casino_service import _apply_coin_delta
-            _apply_coin_delta(user_id, prize, "daily_wheel", {"slice": idx, "label": label})
-        except Exception:
-            pass
+    if prize > 0 and not _credit_daily_wheel_prize(user_id, prize, idx, label):
+        _release_daily_wheel_day(user_id, previous_date)
+        return {
+            "success": False,
+            "error": "Could not credit your coins. Your spin was not used — try again.",
+            "code": "DAILY_WHEEL_CREDIT_FAILED",
+        }
     return {
         "success": True,
         "slice_index": idx,

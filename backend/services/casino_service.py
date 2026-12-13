@@ -659,11 +659,12 @@ def _apply_balance_delta(
     currency: str,
     game: str,
     meta: Dict[str, Any],
-) -> None:
+) -> Optional[Dict[str, Any]]:
+    """Apply a balance change; returns the ledger result so reward paths can fail closed."""
     from backend.services.unified_points_database import unified_points_db
 
     if delta == 0:
-        return
+        return None
     if currency == "mn2":
         point_type = "mn2_balance"
         source = "casino_mn2"
@@ -683,8 +684,8 @@ def _apply_balance_delta(
             source="casino_exchange",
             meta={"game": game, "currency": currency, **meta},
         )
-        return
-    unified_points_db.add_points(
+        return None
+    return unified_points_db.add_points(
         user_id=user_id,
         point_type=point_type,
         amount=float(delta),
@@ -693,8 +694,8 @@ def _apply_balance_delta(
     )
 
 
-def _apply_coin_delta(user_id: str, delta: int, game: str, meta: Dict[str, Any]) -> None:
-    _apply_balance_delta(user_id, float(delta), "coins", game, meta)
+def _apply_coin_delta(user_id: str, delta: int, game: str, meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return _apply_balance_delta(user_id, float(delta), "coins", game, meta)
 
 
 def _finalize_bet(
@@ -2664,7 +2665,8 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
     user_xp = float(xp_block.get("xp") or 0)
     unlocked = user_xp >= min_xp
     frames = lounge.get("frame_previews") if isinstance(lounge.get("frame_previews"), list) else []
-    wheel_spun = bool(profile.get("daily_wheel_spun_today"))
+    wheel = casino_progression.daily_wheel_eligibility(user_id)
+    wheel_spun = bool(wheel["spun_today"])
 
     return {
         "success": True,
@@ -2683,7 +2685,7 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
         "frame_previews_locked": [] if unlocked else frames[:2],
         "daily_wheel": {
             "href": lounge.get("daily_wheel_href") or "/casino/?tab=home",
-            "available": unlocked and not wheel_spun,
+            "available": bool(wheel["available"]),
             "spun_today": wheel_spun,
             "note": "Same wheel odds for all players — VIP unlocks lounge access only.",
         },
@@ -6773,6 +6775,11 @@ def get_achievements(user_id: str) -> Dict[str, Any]:
 def spin_daily_wheel(user_id: str) -> Dict[str, Any]:
     from backend.services import casino_progression
     return casino_progression.spin_daily_wheel(user_id)
+
+
+def get_daily_wheel_status(user_id: str) -> Dict[str, Any]:
+    from backend.services import casino_progression
+    return casino_progression.get_daily_wheel_status(user_id)
 
 
 def get_shop_catalog(user_id: Optional[str] = None) -> Dict[str, Any]:
