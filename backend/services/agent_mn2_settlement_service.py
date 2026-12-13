@@ -361,11 +361,16 @@ def _settle_battle_crypto(*, dry_run: bool = False, max_claims: int = 50) -> Dic
     return out
 
 
-def _settle_shop_agents(*, dry_run: bool = False, max_purchases: int = 6) -> Dict[str, Any]:
+def _settle_shop_agents(*, dry_run: bool = False, max_purchases: int = 24) -> Dict[str, Any]:
     out: Dict[str, Any] = {"purchases": 0, "errors": []}
     try:
         from backend.services.agent_shop_tick_service import run_agent_shop_tick
-        res = run_agent_shop_tick(max_purchases=max_purchases, dry_run=dry_run)
+        res = run_agent_shop_tick(
+            max_purchases=max_purchases,
+            max_coins=80,
+            purchases_per_user=3,
+            dry_run=dry_run,
+        )
         out.update(res)
         if res.get("purchases"):
             _record_agent_activity(

@@ -19,9 +19,10 @@
   <main class="shop2-page">
     <header class="shop2-hero">
       <p class="shop2-brand">MasterNoder Shop</p>
-      <p class="shop2-lead">One clear path to buy: create an account, pick coins or catalog, confirm the rail, then pay. PayPal and MN2 only run on your signed-in profile.</p>
+      <p class="shop2-lead">One clear path to buy: create an account, pick coins or catalog, confirm the rail, then pay. Agents and integrations buy faster through API sells — ranked offers, batch purchase, and MN2 ticks.</p>
       <div class="shop2-cta-row">
         <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-cta-catalog">Browse catalog</button>
+        <button type="button" class="shop2-btn" id="shop2-cta-api">API sells</button>
         <button type="button" class="shop2-btn shop2-btn-paypal" id="shop2-cta-buy">Buy coins</button>
       </div>
     </header>
@@ -52,6 +53,7 @@
     <nav class="shop2-tabs" role="tablist" aria-label="Shop sections">
       <button type="button" class="shop2-tab" data-tab="buy" role="tab" aria-selected="false">Buy</button>
       <button type="button" class="shop2-tab" data-tab="catalog" role="tab" aria-selected="true">Catalog</button>
+      <button type="button" class="shop2-tab" data-tab="api" role="tab" aria-selected="false">API sells</button>
       <button type="button" class="shop2-tab" data-tab="wallet" role="tab" aria-selected="false">Wallet</button>
       <button type="button" class="shop2-tab" data-tab="stall" role="tab" aria-selected="false">Stall</button>
     </nav>
@@ -74,6 +76,17 @@
       </div>
       <div class="shop2-chips" id="shop2-chips"></div>
       <div class="shop2-grid" id="shop2-catalog-grid">Loading catalog…</div>
+    </section>
+
+    <section class="shop2-panel" data-panel="api" id="shop2-panel-api">
+      <h3>API sells</h3>
+      <p class="shop2-hint">Headless buyers and agents purchase through ranked API offers, single purchase, and batch endpoints. Copy a curl snippet and post from your integration.</p>
+      <div class="shop2-cta-row">
+        <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-api-refresh">Refresh offers</button>
+        <button type="button" class="shop2-btn" id="shop2-api-quickbuy" disabled>Quick buy top offer</button>
+      </div>
+      <pre class="shop2-api-manifest" id="shop2-api-manifest">Loading API commerce…</pre>
+      <div class="shop2-grid" id="shop2-api-offers">Loading ranked API offers…</div>
     </section>
 
     <section class="shop2-panel" data-panel="wallet" id="shop2-panel-wallet">

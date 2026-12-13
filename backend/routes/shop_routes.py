@@ -16,7 +16,7 @@ USE_SHOP_V3 = os.environ.get("USE_SHOP_V3", "true").strip().lower() in ("1", "tr
 
 # Shop front-end generation (bump when navigation/layout changes; exposed in /api/shop/config)
 # Product line: Shop V.9 tabbed UI + unified purchase/inventory APIs — keep in sync with shop/index.html.
-SHOP_UI_VERSION = "9.2.0"
+SHOP_UI_VERSION = "9.3.0"
 
 
 def _resolve_user_id():
@@ -692,6 +692,12 @@ def get_shop_config():
         }
     except Exception:
         pass
+    try:
+        from backend.services.shop_api_commerce_service import api_commerce_manifest
+
+        api_commerce = api_commerce_manifest()
+    except Exception:
+        api_commerce = {}
     return jsonify({
         "success": True,
         "use_shop_v3": USE_SHOP_V3,
@@ -701,6 +707,8 @@ def get_shop_config():
         "api_line_checks": api_line_checks,
         "serial_classes": serial_classes,
         "monetization_shop": monetization_shop,
+        "api_commerce": api_commerce,
+        "api_sells_enabled": True,
         "shop_media": {
             "manifest": "data/shop_item_media.json",
             "items_static_base": "/static/shop/items/",
@@ -709,6 +717,95 @@ def get_shop_config():
             "integration_health": "/api/shop/integration-health",
         },
     }), 200
+
+
+@shop_bp.route("/api/shop/api-offers", methods=["GET"])
+@shop_bp.route("/api/shop/api-commerce/offers", methods=["GET"])
+def shop_api_offers():
+    """Machine-buyer offer feed — ranked SKUs with ready-to-POST buy paths."""
+    try:
+        limit = int(request.args.get("limit") or 48)
+    except (TypeError, ValueError):
+        limit = 48
+    category = (request.args.get("category") or "").strip() or None
+    from backend.services.shop_api_commerce_service import api_commerce_manifest, rank_api_sell_offers
+
+    offers = rank_api_sell_offers(_get_shop_items() or [], limit=limit, category=category)
+    return jsonify({
+        "success": True,
+        "count": len(offers),
+        "offers": offers,
+        "manifest": api_commerce_manifest(),
+    }), 200
+
+
+@shop_bp.route("/api/shop/api-commerce", methods=["GET"])
+def shop_api_commerce_info():
+    """Discoverable API sell rails for agents and integrators."""
+    from backend.services.shop_api_commerce_service import api_commerce_manifest
+
+    return jsonify({
+        "success": True,
+        "api_sells_enabled": True,
+        "shop_ui_version": SHOP_UI_VERSION,
+        "manifest": api_commerce_manifest(),
+    }), 200
+
+
+@shop_bp.route("/api/shop/api-purchase", methods=["POST"])
+def shop_api_purchase():
+    """Single-line API purchase (coins or mn2). Session-bound money user required."""
+    data = request.get_json() or {}
+    claimed = data.get("user_id") or request.args.get("user_id")
+    user_id, denied = _resolve_money_user_id(claimed)
+    if denied:
+        return denied
+    item_id = (data.get("item_id") or "").strip()
+    try:
+        quantity = max(1, int(data.get("quantity") or 1))
+    except (TypeError, ValueError):
+        quantity = 1
+    payment_method = (data.get("payment_method") or "coins").strip().lower()
+    if payment_method in ("agent_mn2",):
+        return jsonify({
+            "success": False,
+            "error": "Use /api/agent/shop/execute-mn2-purchase with X-Agent-Shop-Key for agent_mn2",
+        }), 400
+    from backend.services.shop_api_commerce_service import execute_api_purchase_line
+
+    body, status = execute_api_purchase_line(
+        user_id=user_id,
+        item_id=item_id,
+        quantity=quantity,
+        payment_method=payment_method,
+        agent_id=data.get("agent_id"),
+    )
+    return jsonify(body), status
+
+
+@shop_bp.route("/api/shop/api-purchase/batch", methods=["POST"])
+def shop_api_purchase_batch():
+    """Batch API purchases — up to 25 lines for high-volume API sells."""
+    data = request.get_json() or {}
+    claimed = data.get("user_id") or request.args.get("user_id")
+    user_id, denied = _resolve_money_user_id(claimed)
+    if denied:
+        return denied
+    lines = data.get("lines") or data.get("items") or []
+    if not isinstance(lines, list) or not lines:
+        return jsonify({"success": False, "error": "lines array required"}), 400
+    payment_method = (data.get("payment_method") or "coins").strip().lower()
+    from backend.services.shop_api_commerce_service import execute_api_purchase_batch
+
+    payload = execute_api_purchase_batch(
+        user_id=user_id,
+        lines=lines,
+        payment_method=payment_method,
+        agent_id=data.get("agent_id"),
+        max_lines=25,
+    )
+    status = 200 if payload.get("purchased") else 400
+    return jsonify(payload), status
 
 
 @shop_bp.route('/api/shop/payment-health', methods=['GET'])
