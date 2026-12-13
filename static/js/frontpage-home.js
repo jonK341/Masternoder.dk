@@ -654,7 +654,7 @@
         { href: '/agents', label: 'AI Agents', icon: '🤖', tags: ['agents'] },
         { href: '/podcast', label: 'Podcast', icon: '🎙️', tags: ['read'] },
         { href: '/news', label: 'News', icon: '📰', tags: ['read'] },
-        { href: '/compendium/?calm=1', label: 'Library', icon: '📖', tags: ['read'] },
+        { href: '/library/', label: 'Library', icon: '📖', tags: ['read'] },
         { href: '/ops', label: 'Ops / Lab', icon: '🎛️', tags: ['agents', 'dev'] },
         { href: '/gallery', label: 'Gallery', icon: '🖼️', tags: ['create'] },
         { href: '/starmap25/', label: 'Star Map 25', icon: '🗺️', tags: ['explore'] },

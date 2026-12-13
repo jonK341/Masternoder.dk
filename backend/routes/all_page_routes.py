@@ -692,6 +692,7 @@ _SITEMAP_PATHS = (
     '/battle/',
     '/explorer/',
     '/compendium/',
+    '/library/',
     '/profile/',
 )
 
@@ -847,3 +848,7 @@ def vidgenerator_redirect_path(subpath):
     # 308 preserves request method (POST stays POST); 301 can turn POST into GET in some clients
     code = 308 if subpath.startswith('api/') else 301
     return redirect(target, code=code)
+
+
+# Knowledge Library (/library) — registers its routes on all_page_bp (full + LITE_APP mode).
+from backend.routes import library_routes  # noqa: E402,F401

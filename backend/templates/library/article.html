@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ a.title }} — Library | MasterNoder</title>
+    <meta name="description" content="{{ a.summary }}">
+    <link rel="canonical" href="{{ a.url }}">
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="stylesheet" href="/static/css/library.css?v=20261213a">
+</head>
+<body class="lib-body lib-body--article">
+    <div id="navigation-toolbar"></div>
+    <main class="lib-wrap lib-article-layout">
+        <article class="lib-article">
+            <nav class="lib-breadcrumb" aria-label="Breadcrumb"><a href="/library/">📖 Library</a> <span>›</span> <a href="/library/?category={{ a.category }}">{{ a.category_icon }} {{ a.category_name }}</a></nav>
+            <h1>{{ a.title }}</h1>
+            <p class="lib-article-summary">{{ a.summary }}</p>
+            <p class="lib-article-meta">
+                {% if a.new %}<span class="lib-badge lib-badge--new">New</span>{% endif %}
+                {% if a.featured %}<span class="lib-badge lib-badge--featured">Featured</span>{% endif %}
+                <span>{{ a.reading_minutes }} min read</span>
+                <span>Updated {{ a.updated }}</span>
+            </p>
+            {% if toc|length > 1 %}
+            <nav class="lib-toc" aria-label="On this page">
+                <strong>On this page</strong>
+                <ol>{% for t in toc %}<li class="lib-toc-l{{ t.level }}"><a href="#{{ t.id }}">{{ t.text }}</a></li>{% endfor %}</ol>
+            </nav>
+            {% endif %}
+            <div class="lib-content">
+                {{ body_html|safe }}
+            </div>
+            {% if a.tags %}
+            <p class="lib-tags">Tags: {% for t in a.tags %}<a href="/library/?tag={{ t|urlencode }}">{{ t }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+            {% endif %}
+            {% if a.sources %}
+            <section class="lib-sources">
+                <h2>Sources</h2>
+                <ul>{% for s in a.sources %}<li>{{ s }}</li>{% endfor %}</ul>
+            </section>
+            {% endif %}
+            <nav class="lib-prevnext" aria-label="More in this category">
+                {% if prev_article %}<a class="lib-prev" href="{{ prev_article.url }}">← {{ prev_article.title }}</a>{% else %}<span></span>{% endif %}
+                {% if next_article %}<a class="lib-next" href="{{ next_article.url }}">{{ next_article.title }} →</a>{% endif %}
+            </nav>
+        </article>
+        <aside class="lib-side">
+            {% if a.related_links %}
+            <section class="lib-side-box">
+                <h2>Try it on the site</h2>
+                <ul class="lib-side-links">{% for l in a.related_links %}<li><a href="{{ l.href }}">{{ l.label }} →</a></li>{% endfor %}</ul>
+            </section>
+            {% endif %}
+            {% if related %}
+            <section class="lib-side-box">
+                <h2>Related reading</h2>
+                <ul class="lib-side-links">{% for r in related %}<li><a href="{{ r.url }}">{{ r.title }}</a><br><small class="lib-muted">{{ r.category_icon }} {{ r.category_name }}</small></li>{% endfor %}</ul>
+            </section>
+            {% endif %}
+            <section class="lib-side-box">
+                <h2>Search the library</h2>
+                <form class="lib-search lib-search--side" role="search" method="get" action="/library/">
+                    <label class="lib-sr" for="lib-q-side">Search</label>
+                    <input id="lib-q-side" name="q" type="search" placeholder="Search…">
+                    <button type="submit">Go</button>
+                </form>
+                <p><a href="/library/">← All articles</a></p>
+            </section>
+        </aside>
+    </main>
+    <script src="/static/js/user-id.js?v=20261010b"></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+</body>
+</html>
