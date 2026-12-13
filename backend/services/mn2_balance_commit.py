@@ -183,7 +183,8 @@ def abort(commit_id: str, reason: str = "") -> Dict[str, Any]:
             "mn2_balance",
             amt,
             source="mn2_withdrawal_abort",
-            metadata={"commit_id": cid, "reason": reason},
+            # one refund per withdrawal commit, however many times abort is called
+            metadata={"commit_id": cid, "reason": reason, "reference": f"withdraw_abort:{cid}"},
         )
     except Exception:
         pass

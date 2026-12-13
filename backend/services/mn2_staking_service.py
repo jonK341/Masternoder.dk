@@ -919,15 +919,19 @@ def accrue_rewards(force: bool = False) -> Dict[str, Any]:
             if reward <= 0:
                 continue
 
+            # one reward per user per interval: a re-run of the same interval cannot pay twice
             _points().add_points(uid, "mn2_balance", reward, source="mn2_staking_reward",
-                                 metadata={"interval_id": interval_id})
+                                 metadata={"interval_id": interval_id,
+                                           "reference": f"stake_reward:{interval_id}:{uid}"})
             _ledger_append(uid, "staking_reward", reward, metadata={"interval_id": interval_id})
 
             compounded = 0.0
             if rec.get("auto_compound") and reward >= float(ac_cfg.get("min_reward_to_compound", 0.01)):
                 # restake immediately (internal move, no consent re-check)
-                _points().add_points(uid, "mn2_balance", -reward, source="mn2_auto_compound")
-                _points().add_points(uid, "mn2_staked", reward, source="mn2_auto_compound")
+                _points().add_points(uid, "mn2_balance", -reward, source="mn2_auto_compound",
+                                     metadata={"reference": f"stake_compound:{interval_id}:{uid}"})
+                _points().add_points(uid, "mn2_staked", reward, source="mn2_auto_compound",
+                                     metadata={"reference": f"stake_compound:{interval_id}:{uid}"})
                 rec["staked"] = round(staked + reward, 8)
                 compounded = reward
                 _ledger_append(uid, "stake", reward, metadata={"auto_compound": True})

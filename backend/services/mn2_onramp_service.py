@@ -329,7 +329,8 @@ def _credit_order(order: Dict[str, Any], capture_id: str, source: str) -> Dict[s
     hold_until = _iso(_now() + timedelta(hours=float(cfg["hold_hours"])))
 
     _points().add_points(uid, "mn2_balance", mn2_amount, source="mn2_onramp",
-                         metadata={"order_id": order["order_id"], "paypal_capture_id": capture_id})
+                         metadata={"order_id": order["order_id"], "paypal_capture_id": capture_id,
+                                   "reference": f"onramp:{order['order_id']}"})
     _ledger(uid, "onramp_purchase", mn2_amount,
             metadata={"order_id": order["order_id"], "paypal_capture_id": capture_id,
                       "usd_amount": order["usd_amount"]})
@@ -455,7 +456,8 @@ def _clawback(order: Dict[str, Any], reason: str) -> Dict[str, Any]:
     clawed = round(min(mn2_amount, max(0.0, bal)), 8)
     if clawed > 0:
         _points().add_points(uid, "mn2_balance", -clawed, source="mn2_onramp_clawback",
-                             metadata={"order_id": order["order_id"], "reason": reason})
+                             metadata={"order_id": order["order_id"], "reason": reason,
+                                       "reference": f"onramp_clawback:{order['order_id']}"})
         _ledger(uid, "onramp_clawback", clawed,
                 metadata={"order_id": order["order_id"], "reason": reason})
     order["status"] = "charged_back"

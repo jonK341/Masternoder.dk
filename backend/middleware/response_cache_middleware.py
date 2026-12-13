@@ -25,6 +25,13 @@ def _get_cache_key(endpoint: str, params: dict) -> str:
     return hashlib.md5(key_data.encode()).hexdigest()
 
 
+_NEVER_CACHE = ('/api/points/all', '/api/points/comprehensive', '/api/mn2/balance', '/api/wallet/')
+
+
+def _is_balance_endpoint(endpoint: str) -> bool:
+    return any(p in endpoint for p in _NEVER_CACHE)
+
+
 def _is_cacheable(endpoint: str) -> bool:
     """Check if endpoint should be cached"""
     cacheable_patterns = [
@@ -32,8 +39,9 @@ def _is_cacheable(endpoint: str) -> bool:
         '/api/game/stats',
         '/api/battle/stats',
         '/api/monetization/top50',
-        '/api/points/comprehensive',
-        '/api/points/all',
+        # NOT cached on purpose: /api/points/all and /api/points/comprehensive carry the user's balances.
+        # A 60 s cache keyed only on the query string served one user's balance to another and hid a
+        # spend or a credit for a minute. They are read fresh on every request.
         '/api/frontpage/init',
         '/api/aggregator/',
         '/api/social/',
@@ -77,11 +85,16 @@ def cached_response(ttl: Optional[int] = None):
                 return func(*args, **kwargs)
             
             endpoint = request.path
-            if not _is_cacheable(endpoint):
+            if _is_balance_endpoint(endpoint) or not _is_cacheable(endpoint):
                 return func(*args, **kwargs)
             
             # Generate cache key
             params = dict(request.args)
+            # Scope the entry to the caller: the session cookie and any explicit user header, so a
+            # response built for one signed-in user is never replayed to another.
+            params["__who"] = hashlib.md5(
+                ((request.cookies.get("session") or "") + "|" + (request.headers.get("X-User-Id") or "")).encode()
+            ).hexdigest()
             cache_key = _get_cache_key(endpoint, params)
             
             # Check cache

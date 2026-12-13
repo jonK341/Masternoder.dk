@@ -192,7 +192,8 @@ def credit_api_job_reward(
             point_type="mn2_balance",
             amount=grant,
             source="generator_api_crypto",
-            metadata={"job_id": job_id, "integration_id": integration_id},
+            metadata={"job_id": job_id, "integration_id": integration_id,
+                      "reference": f"gen_api_crypto:{uid}:{integration_id}:{job_id}"},
         )
     except Exception as exc:
         return {"success": False, "error": str(exc)[:200]}

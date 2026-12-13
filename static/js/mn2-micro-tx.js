@@ -20,7 +20,8 @@
   }
 
   async function refreshBalance() {
-    const bal = await fetchJson('/api/mn2/balance');
+    // One shared read: MnWallet refreshes every widget; the old event is still dispatched for existing listeners.
+    const bal = global.MnWallet ? await global.MnWallet.refresh() : await fetchJson('/api/wallet/balance');
     if (bal && bal.success && global.dispatchEvent) {
       global.dispatchEvent(new CustomEvent('mn2-balance-updated', { detail: bal }));
     }

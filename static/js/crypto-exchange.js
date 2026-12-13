@@ -149,6 +149,8 @@
       if (el) el.textContent = fmt(n, n != null && Math.abs(n) < 1 ? 4 : 2);
     }
     setBal('cex-swap-bal-mn2', w.mn2_balance);
+    var mn2Bal = q('cex-swap-bal-mn2');
+    if (mn2Bal && window.MnWallet) mn2Bal.textContent = window.MnWallet.fmt.mn2(w.mn2_balance);
     setBal('cex-swap-bal-coins', w.coins_balance);
     setBal('cex-swap-bal-usdc', assets.USDC);
     setBal('cex-swap-bal-usdt', assets.USDT);

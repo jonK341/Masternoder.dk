@@ -133,7 +133,10 @@ class UserOnboarding:
                 # Initialize with welcome bonus
                 unified_points_db.add_points(user_id, 'xp_points', 100, source='onboarding_welcome')
                 # Start new accounts with 5.5 coins
-                unified_points_db.add_points(user_id, 'coins', 5.5, source='onboarding_welcome')
+                unified_points_db.add_points(
+                    user_id, 'coins', 5.5, source='onboarding_welcome',
+                    metadata={'reference': f'onboarding_welcome:{user_id}'},
+                )
                 points_initialized = True
         except:
             pass

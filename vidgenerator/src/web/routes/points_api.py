@@ -81,8 +81,15 @@ def get_chat_points():
 def award_chat_points():
     """Award chat points for sending a message"""
     try:
-        user_id = get_user_id_from_request(request)
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
+        # Awarding points needs a signed-in caller (or the ops secret); fail closed if the auth helper is missing.
+        try:
+            from backend.services.points_api_auth import authorize_points_request
+        except Exception:
+            return jsonify({'success': False, 'error': 'auth unavailable'}), 503
+        user_id, auth_err = authorize_points_request(request, data)
+        if auth_err:
+            return jsonify(auth_err[0]), auth_err[1]
         
         if not chat_points_system:
             return jsonify({
