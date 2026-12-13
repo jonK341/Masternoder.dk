@@ -537,7 +537,8 @@ def test_read_routes_keep_working_and_feeds_are_public_and_safe(ex, client):
         assert client.get(url).status_code == 200, url
     body = client.get("/api/exchange/orders").get_json()
     assert "seller" not in json.dumps(body)
-    assert client.get("/api/exchange/wallet?user_id=someone").get_json()["success"] is True
+    # Balance reads are owner-only now (anonymous -> 401, see test_balance_owner_only.py).
+    assert client.get("/api/exchange/wallet?user_id=someone").status_code == 401
     cat = client.get("/api/exchange/catalog").get_json()
     assert "price_feed" in cat
 
