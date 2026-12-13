@@ -248,10 +248,12 @@ def user_identity_full():
     from backend.services.account_resolution_service import is_signed_out
 
     user_id, resolution_source = resolve_user_id_with_source(from_body=True, from_query=True)
-    signed_out = is_signed_out() or resolution_source == "signed_out"
+    signed_out = is_signed_out() or resolution_source in ("signed_out", "idle_logoff")
     if signed_out:
         user_id = "default_user"
-        resolution_source = "signed_out"
+        # Preserve idle_logoff so clients can distinguish timeout vs explicit logout.
+        if resolution_source != "idle_logoff":
+            resolution_source = "signed_out"
     user_index = _user_index_from_id(user_id)
     session_bound = resolution_source == "session" and not signed_out
 

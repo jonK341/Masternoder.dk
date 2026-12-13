@@ -1819,7 +1819,8 @@
     </div>
 
         <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-        <script src="/static/js/user-id.js?v=20261213a"></script>
+        <script src="/static/js/user-id.js?v=20261213b"></script>
+        <script src="/static/js/user-auth-flow.js?v=20261213b"></script>
         <script src="/static/js/mn2-wallet.js?v=20261213a"></script>
         <script src="/static/js/profile-mn2-wallet.js?v=20261213a"></script>
         <script src="/static/js/mn2-withdrawal-security.js?v=20260618a"></script>
@@ -1827,8 +1828,8 @@
         <script src="/static/js/error-manager.js"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
-    <script src="/static/js/user-identification.js?v=20261213a"></script>
-    <script src="/static/js/backend-connector.js?v=20260122020000"></script>
+    <script src="/static/js/user-identification.js?v=20261213b"></script>
+    <script src="/static/js/backend-connector.js?v=20261213b"></script>
     <!-- Core Template System Scripts -->
     <!-- P4: defer non-critical scripts for faster parse -->
     <script src="/static/js/image-support.js?v=20260304" defer></script>
@@ -3187,23 +3188,28 @@
                 if (logoutBtn && !logoutBtn._bound) {
                     logoutBtn._bound = true;
                     logoutBtn.addEventListener('click', async () => {
-                        try {
-                            await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
-                        } catch (e) { /* ignore */ }
-                        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
-                            window.MnUserId.clear();
+                        let message = 'Signed out. Browsing as guest — Login or Create to continue.';
+                        if (window.MnUserAuth) {
+                            const out = await window.MnUserAuth.logout();
+                            message = out.message || message;
                         } else {
-                            localStorage.removeItem('game_user_id');
-                            localStorage.removeItem('user_id');
-                            localStorage.removeItem('mn_user_id');
-                            localStorage.removeItem('user_token');
+                            try {
+                                await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
+                            } catch (e) { /* ignore */ }
+                            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                                window.MnUserId.clear();
+                            } else {
+                                localStorage.removeItem('game_user_id');
+                                localStorage.removeItem('user_id');
+                                localStorage.removeItem('mn_user_id');
+                                localStorage.removeItem('user_token');
+                            }
                         }
                         this.userId = null;
                         this.currentProfile = null;
                         if (input) input.value = '';
-                        if (status) {
-                            status.textContent = 'Logged out. Browsing as guest — Use ID or create an account to sign in again.';
-                        }
+                        if (displayNameInput) displayNameInput.value = '';
+                        if (status) status.textContent = message;
                         // Stay on guest shell; do not re-resolve fingerprint identity into the form.
                         try {
                             await this.loadUserIdentity();
@@ -3218,59 +3224,33 @@
                     createBtn._bound = true;
                     createBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        if (!uid) {
-                            if (status) status.textContent = 'Enter a user ID first.';
+                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
+                        if (!window.MnUserAuth) {
+                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
                             return;
                         }
-                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
                         try {
-                            if (status) status.textContent = 'Creating account...';
-                            const payload = {
-                                user_id: uid,
-                                preferences: displayName ? { display_name: displayName } : {}
-                            };
-                            const res = await fetch('/api/user/create', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(payload)
+                            if (status) status.textContent = 'Creating account…';
+                            const result = await window.MnUserAuth.create(uid, {
+                                displayName: displayName,
+                                referralSource: 'profile',
+                                landingPage: '/profile'
                             });
-                            const data = await res.json();
-                            if (!data.success) {
-                                if (res.status === 409 || data.existing || data.code === 'user_exists') {
-                                    if (status) {
-                                        status.textContent = data.error
-                                            || 'That ID already exists — click Use this ID or Login instead of Create.';
-                                    }
-                                    return;
-                                }
-                                if (status) status.textContent = data.error || 'Create failed';
+                            if (!result.ok) {
+                                if (status) status.textContent = result.message || 'Could not create the account.';
                                 return;
                             }
-                            if (data.existing && !data.created) {
-                                if (status) {
-                                    status.textContent = 'You already have this account. Binding session…';
-                                }
+                            if (input) input.value = result.user_id || uid;
+                            if (displayNameInput && result.display_name) {
+                                displayNameInput.value = result.display_name;
                             }
-                            if (window.MnUserId && typeof window.MnUserId.set === 'function') {
-                                window.MnUserId.set(data.user_id || uid);
-                            } else {
-                                localStorage.setItem('game_user_id', uid);
-                                localStorage.setItem('user_id', uid);
-                                localStorage.setItem('mn_user_id', uid);
-                            }
-                            await fetch('/api/user/bind-session', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ user_id: data.user_id || uid })
-                            }).catch(() => {});
+                            this.userId = result.user_id || uid;
                             if (status) {
-                                status.textContent = data.created === false
-                                    ? 'Already yours — session synced. Reloading…'
-                                    : 'Account created. Session synced. Reloading…';
+                                status.textContent = (result.message || 'Account ready.') + ' Reloading…';
                             }
-                            setTimeout(() => location.reload(), 500);
+                            setTimeout(() => location.reload(), 450);
                         } catch (e) {
-                            if (status) status.textContent = 'Create error: ' + (e.message || e);
+                            if (status) status.textContent = 'Could not create the account right now. Please try again.';
                         }
                     });
                 }
@@ -3279,49 +3259,26 @@
                     loginBtn._bound = true;
                     loginBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        if (!uid) {
-                            if (status) status.textContent = 'Enter a user ID first.';
+                        if (!window.MnUserAuth) {
+                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
                             return;
                         }
                         try {
-                            if (status) status.textContent = 'Logging in...';
-                            var loginBody = { user_id: uid, auto_create: false };
-                            var res = await fetch('/api/user/login', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(loginBody)
-                            });
-                            var data = await res.json();
-                            if (!data.success && data.requires_password) {
-                                var pwd = window.prompt('This account requires a password to log in:');
-                                if (!pwd) {
-                                    if (status) status.textContent = 'Password required to log in.';
-                                    return;
-                                }
-                                loginBody.password = pwd;
-                                res = await fetch('/api/user/login', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(loginBody)
-                                });
-                                data = await res.json();
-                            }
-                            if (!data.success) {
-                                if (status) status.textContent = data.error || 'Login failed';
+                            if (status) status.textContent = 'Signing in…';
+                            const result = await window.MnUserAuth.login(uid, {});
+                            if (!result.ok) {
+                                if (status) status.textContent = result.message || 'Could not sign in.';
                                 return;
                             }
-                            if (window.MnUserId && typeof window.MnUserId.set === 'function') {
-                                window.MnUserId.set(data.user_id || uid);
-                            } else {
-                                localStorage.setItem('game_user_id', uid);
-                                localStorage.setItem('user_id', uid);
-                                localStorage.setItem('mn_user_id', uid);
+                            if (input) input.value = result.user_id || uid;
+                            if (displayNameInput && result.display_name) {
+                                displayNameInput.value = result.display_name;
                             }
-                            await bindSession(data.user_id || uid, loginBody.password || undefined);
-                            if (status) status.textContent = 'Logged in. Session synced. Reloading…';
+                            this.userId = result.user_id || uid;
+                            if (status) status.textContent = (result.message || 'Signed in.') + ' Reloading…';
                             setTimeout(() => location.reload(), 400);
                         } catch (e) {
-                            if (status) status.textContent = 'Login error: ' + (e.message || e);
+                            if (status) status.textContent = 'Could not sign in right now. Please try again.';
                         }
                     });
                 }

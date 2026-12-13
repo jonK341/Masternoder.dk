@@ -1,13 +1,18 @@
 """
 API monitor: GET /api/ serves a table dashboard of all API endpoints (status, response times).
 Endpoints list from Flask url_map; probes run client-side in batches to avoid slow load.
+Rows are categorized the same way as API Lab (path prefix → category).
 """
+from collections import defaultdict
+
 from flask import Blueprint, request, render_template_string, jsonify, current_app
 import urllib.request
 import urllib.error
 import json
 import time
 from datetime import datetime
+
+from backend.routes.api_lab_routes import category_for, label_for, normalize_category
 
 api_monitor_bp = Blueprint("api_monitor", __name__)
 
@@ -112,6 +117,11 @@ MONITOR_HTML = """
     .code-ok { color: var(--ok); font-variant-numeric: tabular-nums; }
     .code-fail { color: var(--err); font-variant-numeric: tabular-nums; }
     .time { font-variant-numeric: tabular-nums; color: var(--muted); }
+    .cat { color: var(--muted); font-size: 0.8rem; text-transform: capitalize; white-space: nowrap; }
+    .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
+    .chip { padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; font-size: 0.75rem; font-weight: 600; }
+    .chip:hover { border-color: var(--accent); color: var(--text); }
+    .chip.active { background: rgba(59,130,246,0.18); border-color: var(--accent); color: var(--text); }
     #loading { color: var(--muted); font-size: 0.875rem; padding: 0.85rem 1rem; }
   </style>
 </head>
@@ -119,7 +129,7 @@ MONITOR_HTML = """
   <div class="header">
     <div>
       <h1>API Monitor</h1>
-      <p class="sub">masternoder.dk · <a href="{{ base }}/api/">refresh</a></p>
+      <p class="sub">masternoder.dk · categorized by API prefix · <a href="{{ base }}/api/">refresh</a></p>
     </div>
     <div class="actions">
       <button class="btn" id="btn-run" onclick="runProbes()">Probe all</button>
@@ -132,9 +142,10 @@ MONITOR_HTML = """
     <div class="card total"><div class="val" id="total-count">0</div><div class="lbl">Total</div></div>
     <div class="card ts"><div class="val" id="ts">—</div><div class="lbl">Last check</div></div>
   </div>
+  <div class="filters" id="cat-filters" aria-label="Filter by category"></div>
   <div class="wrap">
     <table>
-      <thead><tr><th>Endpoint</th><th>Status</th><th>Code</th><th>Time</th></tr></thead>
+      <thead><tr><th>Category</th><th>Endpoint</th><th>Status</th><th>Code</th><th>Time</th></tr></thead>
       <tbody id="tbody"></tbody>
     </table>
   </div>
@@ -142,9 +153,23 @@ MONITOR_HTML = """
   <script>
     var base = window.location.origin || '';
     var BATCH = 6;
+    var allEndpoints = [];
+    var categories = [];
+    var activeCategory = 'all';
     var rows = [];
     function el(id) { return document.getElementById(id); }
     var FALLBACK_ENDPOINTS = ['/api/health','/api/version','/api/points/all','/api/stats/summary','/api/trophies/list','/api/frontpage/init','/api/battle/stats','/api/mn2/balance','/api/mn2/deposit-address','/api/shop/currency','/api/game/hunters/battle-bridge-snapshot','/api/lab/chapter2-research','/api/lab/technologies','/api/lab/progression','/api/lab/v2/status','/api/lab/overview','/api/lab/research-log','/api/lab/share-card','/api/lab/projects','/api/lab/roundtable/messages','/api/lab/explore'];
+    function categoryFromPath(path) {
+      var raw = path || '/';
+      var prefixes = ['/vidgenerator/api/', '/api/'];
+      for (var i = 0; i < prefixes.length; i++) {
+        if (raw.indexOf(prefixes[i]) === 0) {
+          var rest = raw.slice(prefixes[i].length).replace(/^\/+|\/+$/g, '');
+          return (rest.split('/')[0] || 'root');
+        }
+      }
+      return 'root';
+    }
     function fetchEndpoints() {
       return fetch(base + '/api/monitor/endpoints', { headers: { 'Accept': 'application/json' } })
         .then(function(r) {
@@ -153,9 +178,48 @@ MONITOR_HTML = """
         })
         .then(function(data) {
           var eps = (data && data.endpoints) ? data.endpoints : [];
-          if (eps.length === 0) eps = FALLBACK_ENDPOINTS.map(function(p) { return { path: p, methods: ['GET'], probe: true }; });
+          if (eps.length === 0) {
+            eps = FALLBACK_ENDPOINTS.map(function(p) {
+              return { path: p, methods: ['GET'], probe: true, category: categoryFromPath(p), category_label: categoryFromPath(p) };
+            });
+          }
+          categories = (data && data.categories) ? data.categories : [];
+          if (!categories.length) {
+            var counts = {};
+            eps.forEach(function(ep) {
+              var c = ep.category || categoryFromPath(ep.path);
+              counts[c] = (counts[c] || 0) + 1;
+              ep.category = c;
+              ep.category_label = ep.category_label || c;
+            });
+            categories = Object.keys(counts).sort().map(function(id) {
+              return { id: id, label: id, count: counts[id] };
+            });
+          }
           return eps;
         });
+    }
+    function renderFilters() {
+      var wrap = el('cat-filters');
+      wrap.innerHTML = '';
+      var chips = [{ id: 'all', label: 'All', count: allEndpoints.length }].concat(categories);
+      chips.forEach(function(cat) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip' + (activeCategory === cat.id ? ' active' : '');
+        btn.textContent = cat.label + ' (' + cat.count + ')';
+        btn.addEventListener('click', function() {
+          activeCategory = cat.id;
+          renderFilters();
+          renderTable(filteredEndpoints());
+          runProbes();
+        });
+        wrap.appendChild(btn);
+      });
+    }
+    function filteredEndpoints() {
+      if (activeCategory === 'all') return allEndpoints.slice();
+      return allEndpoints.filter(function(ep) { return (ep.category || '') === activeCategory; });
     }
     function renderTable(endpoints) {
       const tbody = el('tbody');
@@ -163,15 +227,19 @@ MONITOR_HTML = """
       el('total-count').textContent = endpoints.length;
       rows = endpoints.map(ep => {
         const tr = document.createElement('tr');
+        tr.dataset.category = ep.category || '';
         tr.innerHTML =
+          '<td class="cat">' + (ep.category_label || ep.category || '—') + '</td>' +
           '<td class="path">' + ep.path + '</td>' +
           '<td><span class="badge pending" data-status>—</span></td>' +
           '<td class="time" data-code>—</td>' +
           '<td class="time" data-time>—</td>';
         tbody.appendChild(tr);
-        return { tr, path: ep.path, probe: ep.probe };
+        return { tr, path: ep.path, probe: ep.probe, category: ep.category };
       });
-      el('loading').textContent = rows.length + ' endpoints. Probing in batches…';
+      el('loading').textContent = rows.length + ' endpoints' +
+        (activeCategory !== 'all' ? ' in ' + activeCategory : '') +
+        '. Probing in batches…';
     }
     function runProbes() {
       el('loading').textContent = 'Probing…';
@@ -222,7 +290,12 @@ MONITOR_HTML = """
       runBatch(0);
     }
     fetchEndpoints()
-      .then(function(eps) { renderTable(eps); runProbes(); })
+      .then(function(eps) {
+        allEndpoints = eps;
+        renderFilters();
+        renderTable(filteredEndpoints());
+        runProbes();
+      })
       .catch(function(e) { el('loading').textContent = 'Error: ' + (e.message || e); });
   </script>
 </body>
@@ -230,8 +303,29 @@ MONITOR_HTML = """
 """
 
 
+def _annotate_endpoint(path: str, methods: list, probe: bool) -> dict:
+    category = normalize_category(category_for(path))
+    return {
+        "path": path,
+        "methods": sorted(methods) if methods else ["GET"],
+        "probe": probe,
+        "category": category,
+        "category_label": label_for(category),
+    }
+
+
+def _categories_for(endpoints: list) -> list:
+    counts = defaultdict(int)
+    for ep in endpoints:
+        counts[ep.get("category") or "root"] += 1
+    return [
+        {"id": key, "label": label_for(key), "count": counts[key]}
+        for key in sorted(counts, key=lambda k: (-counts[k], k))
+    ]
+
+
 def _get_api_endpoints():
-    """List all /api routes from Flask url_map. Returns list of {path, methods, probe}."""
+    """List all /api routes from Flask url_map with category metadata."""
     seen = set()
     out = []
     try:
@@ -247,24 +341,35 @@ def _get_api_endpoints():
                 continue
             seen.add(key)
             has_params = "<" in path
-            out.append({
-                "path": path,
-                "methods": sorted(methods),
-                "probe": not has_params and "GET" in methods,
-            })
-        out.sort(key=lambda x: x["path"])
+            out.append(_annotate_endpoint(path, methods, not has_params and "GET" in methods))
+        out.sort(key=lambda x: (x.get("category") or "", x["path"]))
         if not out:
-            out = [{"path": p, "methods": ["GET"], "probe": True} for p in MONITOR_ENDPOINTS_FALLBACK]
+            out = [
+                _annotate_endpoint(p, ["GET"], True) for p in MONITOR_ENDPOINTS_FALLBACK
+            ]
     except Exception:
-        out = [{"path": p, "methods": ["GET"], "probe": True} for p in MONITOR_ENDPOINTS_FALLBACK]
+        out = [
+            _annotate_endpoint(p, ["GET"], True) for p in MONITOR_ENDPOINTS_FALLBACK
+        ]
     return out
 
 
 @api_monitor_bp.route("/api/monitor/endpoints", methods=["GET"])
 def monitor_endpoints_json():
-    """Return list of all API endpoints (path, methods, probe) for the table."""
-    endpoints = _get_api_endpoints()
-    return jsonify({"success": True, "endpoints": endpoints, "count": len(endpoints)})
+    """Return categorized API endpoints (path, methods, probe, category) for the table."""
+    all_endpoints = _get_api_endpoints()
+    categories = _categories_for(all_endpoints)
+    category = (request.args.get("category") or "").strip().lower()
+    endpoints = all_endpoints
+    if category and category != "all":
+        endpoints = [ep for ep in all_endpoints if ep.get("category") == category]
+    return jsonify({
+        "success": True,
+        "endpoints": endpoints,
+        "count": len(endpoints),
+        "categories": categories,
+        "filtered": bool(category and category != "all"),
+    })
 
 
 @api_monitor_bp.route("/api/", methods=["GET"], strict_slashes=False)

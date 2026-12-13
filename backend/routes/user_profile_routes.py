@@ -77,8 +77,16 @@ def _gate_existing_user(user_id):
 
 
 def _canonical_id_for_new_user():
-    """Id the identity service already holds for this visitor, or None (then onboarding mints one)."""
+    """Id the identity service already holds for this visitor, or None (then onboarding mints one).
+
+    Skipped while signed_out: logout must stick until bind/login/create with an
+    explicit user_id. Fingerprint lookup here used to silently rebind (or mint)
+    a second weird profile on blank /api/user/create after logout.
+    """
     try:
+        from backend.services.account_resolution_service import is_signed_out
+        if is_signed_out():
+            return None
         if is_bot_user_agent(request.headers.get('User-Agent', '')):
             return None
         from backend.services.user_identification import user_identification
@@ -151,6 +159,17 @@ def create_user():
             return jsonify({'success': True, 'user_id': user_id, 'created': False,
                             'existing': True}), 200
 
+        # After logout the session is empty — still refuse reminting an existing id.
+        if user_id and user_exists(user_id) is True:
+            return jsonify({
+                'success': False,
+                'error': 'That user ID is taken. Use “Use this ID” or Login instead of Create.',
+                'code': 'user_exists',
+                'user_id': user_id,
+                'existing': True,
+                'hint': 'bind_or_login',
+            }), 409
+
         result = user_onboarding.create_new_user(request_data, user_id)
         if not result.get('success') and result.get('existing'):
             result['code'] = 'user_exists'
@@ -160,16 +179,25 @@ def create_user():
             uid = result.get('user_id') or user_id
             if uid:
                 set_session_user(uid)
-                # Insert into user_accounts + user_profiles DB tables
+                # Insert into user_accounts + user_profiles DB tables.
+                # Prefer the onboarding profile username (Player_/prefs) — never fall
+                # back to raw user_id when a profile username already exists (that
+                # produced mis-matched / "weird" account labels after create).
                 try:
                     from backend.services.user_db_service import ensure_user_account, ensure_user_profile
-                    uname = data.get('preferences', {}).get('username', '')
+                    prefs = data.get('preferences') if isinstance(data.get('preferences'), dict) else {}
+                    profile_uname = ((result.get('profile') or {}).get('username') or '').strip()
+                    uname = (prefs.get('username') or profile_uname or '').strip()
                     db_result = ensure_user_account(
-                        uid, username=uname or uid,
+                        uid, username=uname or None,
                         ip_address=request.remote_addr,
                         device_fingerprint=data.get('device_fingerprint'),
                     )
-                    ensure_user_profile(uid, username=uname or uid, preferences=data.get('preferences'))
+                    ensure_user_profile(
+                        uid,
+                        username=uname or None,
+                        preferences=prefs or None,
+                    )
                     result['db_account'] = db_result
                 except Exception:
                     pass
@@ -214,6 +242,10 @@ def create_user():
                     result["wallet_display_name"] = wallet_name
                     if wallet_name.get("display_name"):
                         result["display_name"] = wallet_name.get("display_name")
+                    # Refresh profile so response username matches DB (not stale Player_*).
+                    refreshed = user_onboarding.get_user_profile(uid)
+                    if refreshed:
+                        result["profile"] = refreshed
                 except Exception:
                     pass
                 try:
@@ -273,6 +305,20 @@ def login_user():
             profile = create_result.get('profile')
             created = True
 
+        # Account row alone used to 404 when profile ORM/file lookup failed.
+        if not profile and user_exists(user_id) is True:
+            try:
+                from backend.services.user_db_service import ensure_user_account, ensure_user_profile
+                ensure_user_account(user_id, username=user_id)
+                ensure_user_profile(user_id, username=user_id)
+                profile = user_onboarding.get_user_profile(user_id) or {
+                    'user_id': user_id,
+                    'username': user_id,
+                    'preferences': {},
+                }
+            except Exception:
+                profile = {'user_id': user_id, 'username': user_id, 'preferences': {}}
+
         if not profile:
             record_login_failure(ip, user_id)
             return jsonify({'success': False, 'error': 'User not found'}), 404
@@ -296,17 +342,21 @@ def login_user():
         set_session_user(user_id)
         record_login_success(ip, user_id)
 
-        # Ensure user exists in DB (creates on first login, updates last_login on return)
+        # Ensure user exists in DB (creates on first login, updates last_login on return).
+        # Do not force username=user_id on return visits — that overwrote wallet/Player
+        # display names with the raw id and looked like a "weird" regenerated profile.
         db_result = {}
         try:
             from backend.services.user_db_service import ensure_user_account, ensure_user_profile
-            uname = data.get('preferences', {}).get('username', '')
+            prefs = data.get('preferences') if isinstance(data.get('preferences'), dict) else {}
+            profile_uname = ((profile or {}).get('username') or '').strip()
+            uname = (prefs.get('username') or profile_uname or '').strip() or None
             db_result = ensure_user_account(
-                user_id, username=uname or user_id,
+                user_id, username=uname,
                 ip_address=request.remote_addr,
                 device_fingerprint=data.get('device_fingerprint'),
             )
-            ensure_user_profile(user_id, username=uname or user_id, preferences=data.get('preferences'))
+            ensure_user_profile(user_id, username=uname, preferences=prefs or None)
         except Exception:
             pass
 

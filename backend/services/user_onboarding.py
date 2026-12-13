@@ -132,11 +132,15 @@ class UserOnboarding:
         # Step 3.5: Provision full premium agent package for this user account.
         provisioning = self.provision_user_features(user_id, profile_data)
         
-        # Step 4: Save user profile (try database first, fallback to file)
+        # Step 4: Save user profile (try database first, fallback to file).
+        # UNIQUE / IntegrityError means another worker (or a prior request) already
+        # created this id — return existing, never treat as a successful new mint
+        # with a fresh Player_* payload.
         profile_saved = False
         try:
             from src.db.models import db, UserProfile
             from backend.services.user_db_service import ensure_user_account
+            from sqlalchemy.exc import IntegrityError
 
             def _save():
                 # user_profiles.user_id is a foreign key to user_accounts, so the account row
@@ -152,13 +156,42 @@ class UserOnboarding:
                 db.session.commit()
                 return True
 
-            profile_saved = bool(self._run_with_db(_save))
+            try:
+                profile_saved = bool(self._run_with_db(_save))
+            except IntegrityError:
+                try:
+                    from src.db.models import db as _db
+                    _db.session.rollback()
+                except Exception:
+                    pass
+                existing = self.get_user_profile(user_id) or profile_data
+                return {
+                    'success': False,
+                    'error': 'That user ID is taken. Use “Use this ID” or Login instead of Create.',
+                    'code': 'user_exists',
+                    'user_id': user_id,
+                    'existing': True,
+                    'hint': 'bind_or_login',
+                    'profile': existing,
+                }
         except Exception as e:
             try:
                 from src.db.models import db as _db
                 _db.session.rollback()
             except Exception:
                 pass
+            # If the id already exists, never file-fallback a second logical create.
+            if self._check_user_exists(user_id):
+                existing = self.get_user_profile(user_id) or {}
+                return {
+                    'success': False,
+                    'error': 'That user ID is taken. Use “Use this ID” or Login instead of Create.',
+                    'code': 'user_exists',
+                    'user_id': user_id,
+                    'existing': True,
+                    'hint': 'bind_or_login',
+                    'profile': existing,
+                }
             print(f"Error saving to database: {e}")
             profile_saved = self._save_profile_to_file(user_id, profile_data)
         
@@ -425,16 +458,38 @@ class UserOnboarding:
     
     def _generate_username(self, request_data: Dict) -> str:
         """Generate username"""
-        # Try to extract from preferences
+        # Try to extract from preferences (username or display_name from UI)
         preferences = request_data.get('preferences', {})
-        if isinstance(preferences, dict) and preferences.get('username'):
-            return preferences['username']
+        if isinstance(preferences, dict):
+            for key in ('username', 'display_name'):
+                val = preferences.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
         
         # Generate default username
         return f"Player_{uuid.uuid4().hex[:8]}"
     
     def _check_user_exists(self, user_id: str) -> bool:
-        """Check if user exists (account row, profile row or profile file)."""
+        """Check if user exists (account row, profile row or profile file).
+
+        Prefer the shared user_id_policy lookup (raw SQL). Never fail-open: if
+        existence is unknown, also check the onboarding profile file under base_dir.
+        """
+        try:
+            from backend.services.user_id_policy import user_exists
+
+            def _policy():
+                return user_exists(user_id)
+
+            found = self._run_with_db(_policy)
+            if found is True:
+                return True
+            if found is False:
+                # Still check this service's profile file path (tests redirect base_dir).
+                pass
+        except Exception:
+            pass
+
         try:
             from src.db.models import UserProfile, UserAccount
 

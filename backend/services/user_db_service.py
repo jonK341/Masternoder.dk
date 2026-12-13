@@ -62,16 +62,41 @@ def ensure_user_account(
         row = _select_account_row(db, user_id)
 
         if row:
-            db.session.execute(
-                text("UPDATE user_accounts SET last_login = :now, last_ip = :ip WHERE user_id = :uid"),
-                {"now": datetime.utcnow().isoformat(), "ip": ip_address, "uid": user_id},
-            )
+            # Keep last_login fresh. Also sync username when caller supplies a real
+            # display name (e.g. wallet default) and the row still has a placeholder
+            # (raw user_id / empty / Player_* overwritten by wallet apply).
+            new_uname = (username or "").strip() or None
+            current_uname = (row[2] or "").strip() if row[2] is not None else ""
+            if new_uname and new_uname != current_uname and (
+                not current_uname
+                or current_uname == user_id
+                or current_uname.startswith("Player_")
+            ):
+                db.session.execute(
+                    text(
+                        "UPDATE user_accounts SET last_login = :now, last_ip = :ip, username = :uname "
+                        "WHERE user_id = :uid"
+                    ),
+                    {
+                        "now": datetime.utcnow().isoformat(),
+                        "ip": ip_address,
+                        "uname": new_uname,
+                        "uid": user_id,
+                    },
+                )
+                current_uname = new_uname
+            else:
+                db.session.execute(
+                    text("UPDATE user_accounts SET last_login = :now, last_ip = :ip WHERE user_id = :uid"),
+                    {"now": datetime.utcnow().isoformat(), "ip": ip_address, "uid": user_id},
+                )
             db.session.commit()
             return {
                 "created": False,
                 "user_id": user_id,
                 "account": {
-                    "id": row[0], "user_id": row[1], "username": row[2], "email": row[3],
+                    "id": row[0], "user_id": row[1], "username": current_uname or row[2],
+                    "email": row[3],
                     "is_premium": bool(row[4]), "role": row[5],
                     "last_login": datetime.utcnow().isoformat(), "created_at": str(row[7]),
                 },

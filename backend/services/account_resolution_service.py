@@ -5,8 +5,13 @@ Ensures purchases are attached to the correct account.
 
 Logout sets session["signed_out"]=True so fingerprint identification cannot silently
 re-bind the visitor until they explicitly bind/login/create again.
+
+Authenticated sessions also track last_activity_at and auto-log off after
+INACTIVITY_TIMEOUT_SEC (default 1 hour) of idle time.
 """
 import json
+import os
+import time
 from typing import Optional, Tuple
 
 from flask import request, session
@@ -14,9 +19,77 @@ from flask import request, session
 AUTH_STATE_GUEST = "guest"
 AUTH_STATE_AUTHENTICATED = "authenticated"
 
+# Idle auto-logoff: no authenticated activity for this many seconds → guest.
+_DEFAULT_INACTIVITY_TIMEOUT_SEC = 3600
+SESSION_LOGIN_AT_KEY = "login_at"
+SESSION_LAST_ACTIVITY_KEY = "last_activity_at"
+SESSION_IDLE_LOGOFF_KEY = "idle_logoff"
+
+
+def inactivity_timeout_sec() -> int:
+    raw = (os.environ.get("SESSION_INACTIVITY_TIMEOUT_SEC") or "").strip()
+    if raw:
+        try:
+            return max(60, int(raw))
+        except ValueError:
+            pass
+    return _DEFAULT_INACTIVITY_TIMEOUT_SEC
+
+
+def _now_ts() -> float:
+    return time.time()
+
+
+def touch_session_activity(now: Optional[float] = None) -> None:
+    """Refresh last_activity_at for an authenticated session (call on real use)."""
+    if not session.get("user_id"):
+        return
+    ts = float(now if now is not None else _now_ts())
+    session[SESSION_LAST_ACTIVITY_KEY] = ts
+    if SESSION_LOGIN_AT_KEY not in session:
+        session[SESSION_LOGIN_AT_KEY] = ts
+    session.permanent = True
+
+
+def session_idle_seconds(now: Optional[float] = None) -> Optional[float]:
+    """Seconds since last_activity_at, or None if not authenticated / no stamp."""
+    if not session.get("user_id"):
+        return None
+    last = session.get(SESSION_LAST_ACTIVITY_KEY)
+    if last is None:
+        # Legacy sessions without a stamp: treat login moment as activity, or now.
+        last = session.get(SESSION_LOGIN_AT_KEY)
+    if last is None:
+        return 0.0
+    try:
+        return max(0.0, float(now if now is not None else _now_ts()) - float(last))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def enforce_inactivity_timeout(now: Optional[float] = None) -> bool:
+    """
+    If the authenticated session has been idle longer than the timeout, clear it
+    (same durable signed_out guest state as explicit logout).
+
+    Returns True when an idle logoff was applied.
+    """
+    if not session.get("user_id") or session.get("signed_out"):
+        return False
+    idle = session_idle_seconds(now=now)
+    if idle is None:
+        return False
+    if idle < float(inactivity_timeout_sec()):
+        return False
+    clear_session_user()
+    session[SESSION_IDLE_LOGOFF_KEY] = True
+    session.pop(SESSION_LOGIN_AT_KEY, None)
+    session.pop(SESSION_LAST_ACTIVITY_KEY, None)
+    return True
+
 
 def is_signed_out() -> bool:
-    """True when the visitor explicitly logged out and has not bound again."""
+    """True when the visitor explicitly logged out (or idle-logoff) and has not bound again."""
     return bool(session.get("signed_out"))
 
 
@@ -30,8 +103,14 @@ def resolve_user_id_with_source(
     """
     Resolve user_id and the source it came from.
     Returns (user_id, source) where source is one of:
-    "session", "query", "body", "identification", "signed_out", "default".
+    "session", "query", "body", "identification", "signed_out", "idle_logoff", "default".
     """
+    # Idle auto-logoff before reading session identity.
+    if use_session and session.get("user_id"):
+        if enforce_inactivity_timeout():
+            use_identification = False
+            return ("default_user", "idle_logoff")
+
     signed_out = is_signed_out()
     if signed_out:
         # Durable logout: never ambient-identify while signed out.
@@ -44,8 +123,10 @@ def resolve_user_id_with_source(
             if is_session_revoked(session_uid, request.headers.get("User-Agent", ""), request.remote_addr or ""):
                 session.pop("user_id", None)
             else:
+                touch_session_activity()
                 return (session_uid, "session")
         except Exception:
+            touch_session_activity()
             return (session_uid, "session")
 
     uid = None
@@ -71,8 +152,8 @@ def resolve_user_id_with_source(
         except Exception:
             pass
 
-    if signed_out:
-        return ("default_user", "signed_out")
+    if signed_out or session.get(SESSION_IDLE_LOGOFF_KEY):
+        return ("default_user", "signed_out" if signed_out else "idle_logoff")
     return ("default_user", "default")
 
 
@@ -100,15 +181,21 @@ def resolve_user_id(
 def set_session_user(user_id: str) -> None:
     """Store user_id in server session (call after login/create/bind). Clears signed-out."""
     if user_id and str(user_id).strip():
+        now = _now_ts()
         session["user_id"] = str(user_id).strip()
         session.pop("signed_out", None)
+        session.pop(SESSION_IDLE_LOGOFF_KEY, None)
         session["auth_state"] = AUTH_STATE_AUTHENTICATED
+        session[SESSION_LOGIN_AT_KEY] = now
+        session[SESSION_LAST_ACTIVITY_KEY] = now
         session.permanent = True
 
 
 def clear_session_user() -> None:
     """Clear user from session (logout) and block fingerprint auto-rebind."""
     session.pop("user_id", None)
+    session.pop(SESSION_LOGIN_AT_KEY, None)
+    session.pop(SESSION_LAST_ACTIVITY_KEY, None)
     session["signed_out"] = True
     session["auth_state"] = AUTH_STATE_GUEST
     session.permanent = True
@@ -146,6 +233,9 @@ def resolve_money_user_id(claimed_user_id: Optional[str] = None) -> Tuple[Option
     Returns (user_id, reason) where reason is session | signed_out | not_authenticated |
     claim_mismatch | account_deleted.
     """
+    # Idle sessions must log off before spend (same guest lock as explicit logout).
+    if enforce_inactivity_timeout():
+        return None, "signed_out"
     if is_signed_out():
         return None, "signed_out"
 

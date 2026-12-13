@@ -1101,18 +1101,22 @@
     };
     
     window.logout = function() {
-        if (confirm('Logout?')) {
-            fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' }).catch(function() { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'navigation-toolbar.js', context: 'catch' }); }});
-            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
-                window.MnUserId.clear();
-            } else {
-                localStorage.removeItem('game_user_id');
-                localStorage.removeItem('user_id');
-                localStorage.removeItem('mn_user_id');
-                localStorage.removeItem('user_token');
-            }
-            window.location.href = '/';
+        if (!confirm('Sign out of this browser?')) return;
+        var goHome = function () { window.location.href = '/'; };
+        if (window.MnUserAuth && typeof window.MnUserAuth.logout === 'function') {
+            window.MnUserAuth.logout().then(goHome).catch(goHome);
+            return;
         }
+        fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' }).catch(function() { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'navigation-toolbar.js', context: 'catch' }); }});
+        if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+            window.MnUserId.clear();
+        } else {
+            localStorage.removeItem('game_user_id');
+            localStorage.removeItem('user_id');
+            localStorage.removeItem('mn_user_id');
+            localStorage.removeItem('user_token');
+        }
+        goHome();
     };
 
     // Auto-refresh on navigation (for SPA-like behavior)
