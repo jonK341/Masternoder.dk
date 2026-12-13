@@ -21,6 +21,12 @@ from flask import Blueprint, current_app, jsonify, render_template_string, reque
 
 from backend.routes.api_lab_routes import category_for, label_for, normalize_category
 from backend.services import ops_auth
+from backend.services.website_benchmark_service import (
+    benchmark_urls,
+    default_urls,
+    load_standards,
+    score_html,
+)
 
 api_monitor_bp = Blueprint("api_monitor", __name__)
 
@@ -57,6 +63,12 @@ MONITOR_UNIT_TEST_MODULES = [
         "name": "API Monitor categories",
         "path": "tests/unit/test_api_monitor_categories.py",
         "description": "Endpoint categorization + category counts",
+    },
+    {
+        "id": "website_benchmarks",
+        "name": "Website benchmarks (CWV / news)",
+        "path": "tests/unit/test_website_benchmarks.py",
+        "description": "International-standard website / news-readiness scoring",
     },
 ]
 
@@ -373,7 +385,7 @@ MONITOR_HTML = """
     .module-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.35rem; }
     .module-list li { font-size: 0.8rem; color: var(--muted); }
     .module-list strong { color: var(--text); font-weight: 600; }
-    #unit-out, #create-out { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.75rem; background: var(--row); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; max-height: 240px; overflow: auto; color: var(--muted); display: none; }
+    #unit-out, #create-out, #bench-out { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.75rem; background: var(--row); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; max-height: 280px; overflow: auto; color: var(--muted); display: none; }
   </style>
 </head>
 <body>
@@ -393,12 +405,24 @@ MONITOR_HTML = """
     <div class="card total"><div class="val" id="total-count">0</div><div class="lbl">Total</div></div>
     <div class="card ts"><div class="val" id="ts">—</div><div class="lbl">Last check</div></div>
   </div>
+  <div class="panel-row" style="margin-bottom:1rem">
+    <input id="ops-token" type="password" placeholder="Ops token (required in production)" autocomplete="off" style="min-width:220px" />
+  </div>
+  <div class="panel" id="bench-panel">
+    <h2>Website benchmarks · news / CWV</h2>
+    <p class="hint">Scores pages against web.dev Core Web Vitals, Lighthouse SEO, WCAG 2.2 HTML basics, Open Graph, and schema.org NewsArticle — thresholds in <code>data/website_benchmark_standards.json</code> (improvable).</p>
+    <div class="panel-row">
+      <input id="bench-base" type="text" placeholder="Base URL (default: this origin)" style="min-width:220px" />
+      <input id="bench-paths" type="text" placeholder="Paths: /,/news,/profile" style="min-width:200px" />
+      <button class="btn ok" id="btn-bench" type="button">Run website benchmarks</button>
+    </div>
+    <pre id="bench-out"></pre>
+  </div>
   <div class="panel" id="unit-panel">
     <h2>Unit tests · user create</h2>
     <p class="hint">Runs the allowlisted user-accounting pytest suite (create/login/logout/idle/wallet) and can mint a live test user through the same onboarding path.</p>
     <ul class="module-list" id="unit-modules"></ul>
     <div class="panel-row">
-      <input id="ops-token" type="password" placeholder="Ops token (prod)" autocomplete="off" />
       <button class="btn ok" id="btn-unit" type="button">Run user unit tests</button>
       <button class="btn secondary" id="btn-unit-monitor" type="button">Run monitor category tests</button>
       <input id="create-username" type="text" placeholder="Display name (optional)" maxlength="48" />
@@ -633,9 +657,51 @@ MONITOR_HTML = """
         .catch(function(e) { showOut('create-out', 'Error: ' + (e.message || e)); })
         .finally(function() { el('btn-create').disabled = false; });
     }
+    function runBenchmarks() {
+      el('btn-bench').disabled = true;
+      showOut('bench-out', 'Running website benchmarks…');
+      var payload = {};
+      var token = (el('ops-token').value || '').trim();
+      var baseUrl = (el('bench-base').value || '').trim();
+      var paths = (el('bench-paths').value || '').trim();
+      if (token) payload.token = token;
+      if (baseUrl) payload.base_url = baseUrl;
+      if (paths) payload.paths = paths.split(',').map(function(p) { return p.trim(); }).filter(Boolean);
+      fetch(base + '/api/monitor/benchmarks', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: opsHeaders(),
+        body: JSON.stringify(payload)
+      })
+        .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+        .then(function(res) {
+          var d = res.data || {};
+          var lines = [
+            'HTTP ' + res.status,
+            'overall=' + (d.overall_score != null ? d.overall_score : '—') +
+              ' · news_ready_pages=' + (d.news_ready_pages != null ? d.news_ready_pages : '—') +
+              '/' + (d.count || 0) +
+              ' · standards=' + (d.standards_version || '—')
+          ];
+          (d.pages || []).forEach(function(p) {
+            lines.push(
+              (p.news_ready ? 'READY' : 'GAP') +
+              ' ' + (p.overall_score != null ? p.overall_score : '—') +
+              '  ' + (p.url || '')
+            );
+          });
+          (d.improvements || []).slice(0, 8).forEach(function(item) {
+            lines.push('- [' + item.id + '] ' + (item.how_to_improve || item.detail || ''));
+          });
+          showOut('bench-out', lines.join('\\n'));
+        })
+        .catch(function(e) { showOut('bench-out', 'Error: ' + (e.message || e)); })
+        .finally(function() { el('btn-bench').disabled = false; });
+    }
     el('btn-unit').addEventListener('click', function() { runUnitTests([]); });
     el('btn-unit-monitor').addEventListener('click', function() { runUnitTests(['api_monitor_categories']); });
     el('btn-create').addEventListener('click', createTestUser);
+    el('btn-bench').addEventListener('click', runBenchmarks);
     loadUnitModules();
     fetchEndpoints()
       .then(function(eps) {
@@ -830,3 +896,65 @@ def monitor_create_user():
     )
     status = 201 if result.get("success") else (409 if result.get("existing") else 400)
     return jsonify(result), status
+
+
+@api_monitor_bp.route("/api/monitor/benchmarks", methods=["GET", "POST"])
+def monitor_website_benchmarks():
+    """Run or describe website benchmarks aligned with international standards."""
+    standards = load_standards()
+    if request.method == "GET" and request.args.get("run") not in ("1", "true", "yes"):
+        return jsonify({
+            "success": True,
+            "run": False,
+            "standards_version": standards.get("version"),
+            "ambition": standards.get("ambition"),
+            "sources": standards.get("sources"),
+            "weights": standards.get("weights"),
+            "default_paths": standards.get("default_paths"),
+            "description": "Core Web Vitals, HTTP, SEO, news readiness, accessibility HTML checks.",
+            "how_to_improve": "Edit data/website_benchmark_standards.json thresholds; supply lab LCP/INP/CLS when available.",
+        })
+
+    if not _monitor_ops_ok():
+        return jsonify({
+            "success": False,
+            "error": "Ops authorization required to run live website benchmarks",
+            "code": "ops_forbidden",
+            "standards_version": standards.get("version"),
+        }), 403
+
+    body = request.get_json(silent=True) or {}
+    html_fixture = body.get("html")
+    if isinstance(html_fixture, str) and html_fixture.strip():
+        report = score_html(
+            html_fixture,
+            url=body.get("url") or "https://masternoder.dk/",
+            lab_metrics=body.get("lab_metrics") or {},
+            standards=standards,
+        )
+        return jsonify({
+            "success": True,
+            "run": True,
+            "mode": "html_fixture",
+            "standards_version": standards.get("version"),
+            "overall_score": report.get("overall_score"),
+            "news_ready_pages": 1 if report.get("news_ready") else 0,
+            "count": 1,
+            "pages": [report],
+            "improvements": report.get("improvements") or [],
+            "sources": standards.get("sources"),
+        })
+
+    base_url = (body.get("base_url") or request.args.get("base_url") or request.url_root or "").rstrip("/")
+    paths = body.get("paths") or request.args.getlist("path")
+    if isinstance(paths, str):
+        paths = [p.strip() for p in paths.split(",") if p.strip()]
+    if paths:
+        urls = [base_url + (p if str(p).startswith("/") else f"/{p}") for p in paths]
+    else:
+        urls = body.get("urls") or default_urls(base_url, standards)
+    lab_by_url = body.get("lab_by_url") if isinstance(body.get("lab_by_url"), dict) else None
+    result = benchmark_urls(urls, standards=standards, lab_by_url=lab_by_url)
+    result["run"] = True
+    result["mode"] = "live_fetch"
+    return jsonify(result)

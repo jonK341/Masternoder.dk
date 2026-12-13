@@ -50,9 +50,50 @@ def test_monitor_unit_modules_include_user_create_suite():
     assert "user_create_login" in ids
     assert "user_accounting" in ids
     assert "api_monitor_categories" in ids
+    assert "website_benchmarks" in ids
     selected, paths = _resolve_unit_paths(["user_create_login", "api_monitor_categories"])
     assert {m["id"] for m in selected} == {"user_create_login", "api_monitor_categories"}
     assert len(paths) == 2
+
+
+def test_monitor_benchmarks_describe(monitor_client):
+    resp = monitor_client.get("/api/monitor/benchmarks")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get("success") is True
+    assert data.get("run") is False
+    assert data.get("standards_version")
+    assert data.get("sources")
+
+
+def test_monitor_benchmarks_html_fixture(monitor_client):
+    html = """<!DOCTYPE html><html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Fixture story for news benchmarks</title>
+      <meta name="description" content="A long enough description for the SEO length band used by Lighthouse-style checks.">
+      <link rel="canonical" href="https://masternoder.dk/news/fixture">
+      <meta property="og:title" content="Fixture story for news benchmarks">
+      <meta property="og:description" content="A long enough description for the SEO length band used by Lighthouse-style checks.">
+      <meta property="og:image" content="https://masternoder.dk/static/img/x.png">
+      <meta property="og:type" content="article">
+      <meta property="article:published_time" content="2026-03-22T09:00:00Z">
+      <meta name="author" content="QA">
+      <script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Fixture story for news benchmarks","datePublished":"2026-03-22T09:00:00Z","author":{"@type":"Person","name":"QA"}}</script>
+    </head><body><main><h1>Fixture story for news benchmarks</h1></main></body></html>"""
+    resp = monitor_client.post(
+        "/api/monitor/benchmarks",
+        json={
+            "html": html,
+            "url": "https://masternoder.dk/news/fixture",
+            "lab_metrics": {"lcp_ms": 1600, "inp_ms": 100, "cls": 0.02, "ttfb_ms": 180},
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get("run") is True
+    assert data.get("mode") == "html_fixture"
+    assert data.get("overall_score", 0) >= 85
+    assert data.get("news_ready_pages") == 1
 
 
 def test_parse_pytest_counts_summary_line():

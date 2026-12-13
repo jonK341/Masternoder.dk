@@ -1,0 +1,101 @@
+{
+  "version": "2024.1",
+  "updated": "2026-03-22",
+  "ambition": "good",
+  "notes": "Thresholds track public international guidance. Raise ambition or tighten numbers over time without changing scoring code.",
+  "sources": [
+    {
+      "id": "web_vitals",
+      "name": "Core Web Vitals (web.dev)",
+      "url": "https://web.dev/articles/vitals"
+    },
+    {
+      "id": "crux_thresholds",
+      "name": "CWV field thresholds (LCP / INP / CLS)",
+      "url": "https://web.dev/articles/vitals#core-web-vitals"
+    },
+    {
+      "id": "lighthouse",
+      "name": "Lighthouse performance / SEO / best practices",
+      "url": "https://developer.chrome.com/docs/lighthouse/overview"
+    },
+    {
+      "id": "wcag22",
+      "name": "WCAG 2.2",
+      "url": "https://www.w3.org/TR/WCAG22/"
+    },
+    {
+      "id": "google_news",
+      "name": "Google News / Publisher Center content signals",
+      "url": "https://support.google.com/news/publisher-center/"
+    },
+    {
+      "id": "schema_news",
+      "name": "schema.org NewsArticle",
+      "url": "https://schema.org/NewsArticle"
+    },
+    {
+      "id": "open_graph",
+      "name": "Open Graph protocol",
+      "url": "https://ogp.me/"
+    }
+  ],
+  "weights": {
+    "core_web_vitals": 0.3,
+    "http": 0.15,
+    "seo": 0.25,
+    "news_readiness": 0.2,
+    "accessibility": 0.1
+  },
+  "core_web_vitals": {
+    "LCP_ms": { "good": 2500, "needs_improvement": 4000, "unit": "ms", "better": "lower" },
+    "INP_ms": { "good": 200, "needs_improvement": 500, "unit": "ms", "better": "lower" },
+    "CLS": { "good": 0.1, "needs_improvement": 0.25, "unit": "score", "better": "lower" },
+    "TTFB_ms": { "good": 800, "needs_improvement": 1800, "unit": "ms", "better": "lower", "source": "Lighthouse / lab proxy for server responsiveness" }
+  },
+  "http": {
+    "status_ok": { "required": true },
+    "https": { "required": true, "allow_localhost": true },
+    "ttfb_ms": { "good": 800, "needs_improvement": 1800 },
+    "transfer_bytes": { "good": 1500000, "needs_improvement": 3000000, "better": "lower" },
+    "compression": { "preferred": ["br", "gzip", "deflate"] },
+    "cache_control_static_hint": { "preferred_tokens": ["max-age", "public", "immutable"] }
+  },
+  "seo": {
+    "title_len": { "min": 15, "max": 60 },
+    "meta_description_len": { "min": 50, "max": 160 },
+    "require_viewport": true,
+    "require_canonical": true,
+    "require_robots_indexable": true,
+    "require_h1": true,
+    "require_og_title": true,
+    "require_og_description": true,
+    "require_og_image": true,
+    "require_og_type": true,
+    "require_twitter_card": false
+  },
+  "news_readiness": {
+    "require_og_type_article_or_website": true,
+    "require_json_ld": true,
+    "prefer_news_article_schema": true,
+    "require_date_published_signal": true,
+    "require_author_signal": true,
+    "require_headline_signal": true,
+    "require_absolute_canonical": true,
+    "require_share_image_min_width_hint": 1200
+  },
+  "accessibility": {
+    "require_html_lang": true,
+    "require_charset": true,
+    "img_alt_coverage_good": 0.9,
+    "prefer_main_landmark": true,
+    "prefer_skip_link": false
+  },
+  "default_paths": [
+    "/",
+    "/news",
+    "/profile",
+    "/shop",
+    "/ops"
+  ]
+}

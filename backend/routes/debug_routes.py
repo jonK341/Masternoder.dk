@@ -657,6 +657,7 @@ UNIT_TEST_MODULES = [
     {'nr': 12, 'name': 'User logout/wallet', 'module': 'tests.unit.test_user_logout_profile_wallet', 'description': 'logout, profile edits, wallet display names'},
     {'nr': 13, 'name': 'User accounting', 'module': 'tests.unit.test_user_accounting_attributes', 'description': 'soft-delete, privacy, sessions, export, summary'},
     {'nr': 14, 'name': 'API Monitor categories', 'module': 'tests.unit.test_api_monitor_categories', 'description': 'monitor category annotation + create-user helpers'},
+    {'nr': 15, 'name': 'Website benchmarks', 'module': 'tests.unit.test_website_benchmarks', 'description': 'CWV / SEO / news-readiness international standards'},
 ]
 
 
