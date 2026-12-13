@@ -78,6 +78,19 @@ def test_shop_catalog_and_purchase(tmp_path, monkeypatch):
             assert owned.get_json()["count"] >= 1
 
 
+def test_shop_rtp_audit_summary_is_readable_json(tmp_path, monkeypatch):
+    app = _casino_app(tmp_path, monkeypatch)
+    with app.test_client() as client:
+        resp = client.get("/api/casino/shop/rtp-audit")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    assert body["ok"] is True
+    assert body["violations"] == []
+    assert body["item_count"] >= 20
+    assert "cosmetic" in body["policy"].lower()
+
+
 def test_trophies_list(tmp_path, monkeypatch):
     app = _casino_app(tmp_path, monkeypatch)
     with app.test_client() as client:
