@@ -31,6 +31,7 @@ tests/unit/test_discord_m8_streams.py
 tests/unit/test_discord_service.py
 tests/unit/test_exchange_casino_bridge_product.py
 tests/unit/test_exchange_cross_trade.py
+tests/unit/test_exchange_hardening.py
 tests/unit/test_exchange_prediction_tools.py
 tests/unit/test_exchange_profit_baseline.py
 tests/unit/test_exchange_signals.py
@@ -124,3 +125,5 @@ tests/unit/test_casino_security_fail_closed.py
 tests/unit/test_ops_auth.py
 tests/unit/test_points_hardening.py
 tests/unit/test_no_committed_secrets.py
+tests/unit/test_balance_owner_only.py
+tests/unit/test_mn2_per_user_deposit.py

@@ -107,12 +107,17 @@ def mn2_balance():
       enrich=1 — also attach on-chain reconcile + USD ticker (slower)
     Default keeps enrich for older clients; profile uses lite then enrich.
     """
-    # Prefer explicit query user_id — skip session/identification work on the hot path.
+    # Owner only: the signed-in session user (a query user_id must match it); ops secret may read any id.
+    from backend.services.points_api_auth import ops_authorized, session_uid
     q_uid = (request.args.get("user_id") or "").strip()
-    if q_uid and q_uid.lower() != "default_user":
+    if q_uid and q_uid.lower() != "default_user" and ops_authorized(request):
         user_id = q_uid
     else:
-        user_id = resolve_user_id(from_body=False, from_query=True, use_identification=False)
+        user_id = session_uid()
+        if not user_id:
+            return jsonify({"success": False, "error": "Sign in to see your balance.", "code": "SESSION_REQUIRED"}), 401
+        if q_uid and q_uid.lower() != "default_user" and q_uid != user_id:
+            return jsonify({"success": False, "error": "user_id does not match the signed-in account.", "code": "USER_MISMATCH"}), 403
     want_lite = str(request.args.get("lite") or "").strip().lower() in ("1", "true", "yes")
     want_enrich = str(request.args.get("enrich") or "").strip().lower() in ("1", "true", "yes")
     # lite wins; otherwise enrich when explicitly requested OR when neither flag is set (compat)
