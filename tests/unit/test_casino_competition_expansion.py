@@ -67,7 +67,11 @@ def test_shop_catalog_and_purchase(tmp_path, monkeypatch):
             body = catalog.get_json()
             assert body["success"] is True
             assert body["count"] >= 20
-            item_id = body["items"][0]["id"]
+            sample = body["items"][0]
+            assert "owned" in sample and "purchasable" in sample
+            assert "min_level" in sample and "discounted_price" in sample
+            assert sample["discounted_price"] is not None
+            item_id = sample["id"]
             buy = client.post(
                 "/api/casino/shop/purchase",
                 json={"user_id": "shop-u", "item_id": item_id, "currency": "coins"},

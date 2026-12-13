@@ -54,11 +54,11 @@ def identified_as(monkeypatch):
     from backend.services.user_identification import user_identification
 
     def _set(uid: str):
-        monkeypatch.setattr(
-            user_identification,
-            "identify_or_create_user",
-            lambda _request: {"success": True, "user_id": uid},
-        )
+        def _fake(request_obj=None, localstorage_user_id=None):
+            # Ignore localStorage seed — tests that need seeding install their own fake.
+            return {"success": True, "user_id": uid}
+
+        monkeypatch.setattr(user_identification, "identify_or_create_user", _fake)
 
     return _set
 
@@ -126,20 +126,55 @@ def test_anonymous_without_body_user_uses_identification(app, points, identified
     assert _credited_users(points) == {"ident-user"}
 
 
-def test_anonymous_body_user_id_is_ignored(app, points, identified_as):
+def test_anonymous_mismatched_body_user_id_is_rejected(app, points, identified_as):
+    """Claiming A while identification resolves to B must 403 — not play as B under A's label."""
     identified_as("ident-user")
     with app.test_client() as client:
         resp = _flip(client, user_id="victim-b")
+    assert resp.status_code == 403
+    assert resp.get_json()["code"] == "USER_MISMATCH"
+    points.add_points.assert_not_called()
+
+
+def test_anonymous_matching_claim_plays_as_browser_id(app, points, monkeypatch):
+    """Existing non-password MnUserId seeds identification so writes match the UI's user_id."""
+    from backend.services.user_identification import user_identification
+
+    def _fake(request_obj=None, localstorage_user_id=None):
+        if localstorage_user_id == "guest-a":
+            return {"success": True, "user_id": "guest-a"}
+        return {"success": True, "user_id": "ident-user"}
+
+    monkeypatch.setattr(user_identification, "identify_or_create_user", _fake)
+    with app.test_client() as client:
+        resp = _flip(client, user_id="guest-a")
     assert resp.status_code == 200
-    assert _credited_users(points) == {"ident-user"}
-    assert "victim-b" not in _credited_users(points)
+    assert _credited_users(points) == {"guest-a"}
+    assert "ident-user" not in _credited_users(points)
+
+
+def test_anonymous_password_protected_claim_is_rejected(app, points, monkeypatch):
+    """Password-gated claims are ignored by identification; differing fingerprint → 403."""
+    from backend.services.user_identification import user_identification
+
+    def _fake(request_obj=None, localstorage_user_id=None):
+        # Seed present but rejected (password-protected) → fingerprint identity.
+        return {"success": True, "user_id": "ident-user"}
+
+    monkeypatch.setattr(user_identification, "identify_or_create_user", _fake)
+    with app.test_client() as client:
+        resp = _flip(client, user_id="locked-user")
+    assert resp.status_code == 403
+    assert resp.get_json()["code"] == "USER_MISMATCH"
+    points.add_points.assert_not_called()
 
 
 def test_default_user_session_is_treated_as_unsigned(app, points, identified_as):
     identified_as("ident-user")
     with app.test_client() as client:
         _sign_in(client, "default_user")
-        resp = _flip(client, user_id="victim-b")
+        # No claimed user_id: soft-bind to identification (same as a clean anonymous client).
+        resp = _flip(client)
     assert resp.status_code == 200
     assert _credited_users(points) == {"ident-user"}
 
@@ -159,12 +194,17 @@ def test_read_only_balance_still_honors_query_user(app, points):
         "/api/casino/quests/claim",
         "/api/casino/duels/create",
         "/api/casino/play/dice",
+        "/api/casino/mn2/buyin",
+        "/api/casino/social/referral/daily-share",
+        "/api/casino/social/referral/register",
+        "/api/casino/fairness/client-seed",
+        "/api/casino/fairness/rotate",
     ],
 )
 def test_reward_mutators_reject_session_mismatch(app, points, path):
     with app.test_client() as client:
         _sign_in(client, "user-a")
-        resp = client.post(path, json={"user_id": "victim-b", "bet": 10})
+        resp = client.post(path, json={"user_id": "victim-b", "bet": 10, "pack_id": "pack_1"})
     assert resp.status_code == 403
     assert resp.get_json()["code"] == "USER_MISMATCH"
     points.add_points.assert_not_called()

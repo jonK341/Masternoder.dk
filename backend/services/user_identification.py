@@ -49,16 +49,29 @@ class UserIdentification:
 
     # ------------------------------------------------------------ public
 
-    def identify_or_create_user(self, request_obj=None) -> Dict:
+    def identify_or_create_user(
+        self,
+        request_obj=None,
+        localstorage_user_id: Optional[str] = None,
+    ) -> Dict:
         """
         Identify user from request or create new one
         Priority: localStorage user_id (existing) > email > stable fingerprint > legacy fingerprint > new user
+
+        ``localstorage_user_id`` lets callers that put the browser id in a different
+        field (e.g. casino ``user_id``) seed the same localStorage preference without
+        trusting an arbitrary id: ``_find_existing_user`` still requires the user to
+        exist and not be password-protected.
         """
         if request_obj is None:
             from flask import request as flask_request
             request_obj = flask_request
 
         identifiers = self._extract_identifiers(request_obj)
+        if localstorage_user_id is not None:
+            seeded = normalize_user_id(localstorage_user_id) if isinstance(localstorage_user_id, str) else None
+            if seeded:
+                identifiers["localstorage_user_id"] = seeded
 
         existing_user_id = self._find_existing_user(identifiers)
         if existing_user_id:

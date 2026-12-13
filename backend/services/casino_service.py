@@ -2656,9 +2656,22 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
 
     cfg = _load_config()
     lounge = cfg.get("vip_lounge") if isinstance(cfg.get("vip_lounge"), dict) else {}
-    # Lounge disabled stays a short-circuit: unlocked False (wheel treats disabled as unlocked).
+    # Lounge disabled: cosmetics stay locked, but the XP gate is off so the daily wheel
+    # remains available (see casino_progression._vip_lounge_gate / test_lounge_disabled_*).
     if lounge.get("enabled") is False:
-        return {"success": True, "enabled": False, "unlocked": False}
+        wheel = casino_progression.daily_wheel_eligibility(user_id)
+        return {
+            "success": True,
+            "enabled": False,
+            "unlocked": False,
+            "user_id": user_id,
+            "daily_wheel": {
+                "href": lounge.get("daily_wheel_href") or "/casino/?tab=home",
+                "available": bool(wheel["available"]),
+                "spun_today": bool(wheel["spun_today"]),
+                "note": "VIP lounge is disabled — daily wheel uses no XP gate.",
+            },
+        }
 
     frames = lounge.get("frame_previews") if isinstance(lounge.get("frame_previews"), list) else []
     profile = casino_progression.get_profile(user_id)

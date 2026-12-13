@@ -48,8 +48,11 @@ def test_user_id_is_not_frozen_at_module_load(casino_js):
     # Refreshed on login/logout/storage events and before every API call.
     assert "function refreshUserId()" in casino_js
     assert "bindUserIdRefresh" in casino_js
-    assert "'mn:logout'" in casino_js and "'storage'" in casino_js
+    assert "'mn:logout'" in casino_js and "'mn:login'" in casino_js and "'storage'" in casino_js
     assert re.search(r"async function api\([^)]*\) \{\s*refreshUserId\(\);", casino_js)
+    # Login must fire the same-tab event casino listens for (storage events are cross-tab only).
+    user_id_js = _read("static", "js", "user-id.js")
+    assert "mn:login" in user_id_js and "dispatchEvent" in user_id_js
 
 
 def test_api_sends_session_cookies(casino_js):

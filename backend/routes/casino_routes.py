@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 
 from backend.services.account_resolution_service import resolve_user_id
 from backend.services.points_api_auth import session_uid
+from backend.services.user_identification import user_identification
 import backend.services.casino_service as casino_service
 
 
@@ -38,6 +39,12 @@ _SESSION_BOUND_PATHS = frozenset({
     "/api/casino/streak-shield/apply",
     "/api/casino/coupons/redeem",
     "/api/casino/coupons/redeem-lab",
+    # Real-money / reward / fairness mutators: never trust a client-named user_id.
+    "/api/casino/mn2/buyin",
+    "/api/casino/social/referral/daily-share",
+    "/api/casino/social/referral/register",
+    "/api/casino/fairness/client-seed",
+    "/api/casino/fairness/rotate",
 })
 
 
@@ -64,24 +71,55 @@ def _claimed_user_ids() -> list:
     return [c for c in cleaned if c.lower() != "default_user"]
 
 
+def _mismatch_response():
+    return jsonify({
+        "success": False,
+        "error": "user_id does not match the signed-in or identified account.",
+        "code": "USER_MISMATCH",
+    }), 403
+
+
+def _identify_guest_user_id(claimed_ids: list) -> str:
+    """Anonymous identity via identification, seeding the browser MnUserId as localStorage.
+
+    Casino clients send ``user_id`` (not ``localstorage_user_id``). Seeding uses the same
+    rules as ``/api/user/identify``: an existing, non-password-protected id wins over a
+    stale fingerprint so reads (query user_id) and writes hit the same account. A claim
+    that fails those rules is ignored and fingerprint/default identification applies.
+    """
+    seed = claimed_ids[0] if claimed_ids else None
+    result = user_identification.identify_or_create_user(request, localstorage_user_id=seed)
+    if result.get("success") and result.get("user_id"):
+        return str(result["user_id"]).strip()
+    return resolve_user_id(from_body=False, from_query=False, use_session=False)
+
+
 @casino_bp.before_request
 def _enforce_session_identity():
-    """Session wins on play/reward routes: a different claimed user_id is rejected (403)."""
+    """Session wins; anonymous claims must match identification (no silent A/B split)."""
     if not _is_session_bound_request():
         return None
     signed_in = session_uid()
-    if signed_in and any(c != signed_in for c in _claimed_user_ids()):
-        return jsonify({
-            "success": False,
-            "error": "user_id does not match the signed-in account.",
-            "code": "USER_MISMATCH",
-        }), 403
+    claimed = _claimed_user_ids()
+    if signed_in:
+        if any(c != signed_in for c in claimed):
+            return _mismatch_response()
+        return None
+    # Guest: refuse when the client labels the request as user A but identification
+    # resolves to B (password-protected / unknown claim + different fingerprint).
+    if claimed:
+        acting = _identify_guest_user_id(claimed)
+        if any(c != acting for c in claimed):
+            return _mismatch_response()
     return None
 
 
 def _resolve_session_bound_user_id() -> str:
-    """Session user when signed in; otherwise identification/default. Client user_id is never trusted."""
-    return session_uid() or resolve_user_id(from_body=False, from_query=False, use_session=False)
+    """Session user when signed in; otherwise identification (MnUserId-seeded for guests)."""
+    signed_in = session_uid()
+    if signed_in:
+        return signed_in
+    return _identify_guest_user_id(_claimed_user_ids())
 
 
 def _resolve_casino_user_id(from_body: bool = False, from_query: bool = True) -> str:
@@ -558,15 +596,30 @@ def casino_rps_counter_pick():
 
 
 _LEGACY_SLOT_SUCCESSOR = "/api/casino/play/slot"
-_LEGACY_SLOT_SUNSET = "Wed, 30 Jun 2027 23:59:59 GMT"
+# Default Sunset (RFC 8594). Override with casino_config.json key legacy_slot_sunset
+# or env CASINO_LEGACY_SLOT_SUNSET (HTTP-date string).
+_LEGACY_SLOT_SUNSET_DEFAULT = "Wed, 30 Jun 2027 23:59:59 GMT"
+
+
+def _legacy_slot_sunset() -> str:
+    env = (os.environ.get("CASINO_LEGACY_SLOT_SUNSET") or "").strip()
+    if env:
+        return env
+    try:
+        raw = (casino_service._load_config() or {}).get("legacy_slot_sunset")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    except Exception:
+        pass
+    return _LEGACY_SLOT_SUNSET_DEFAULT
 
 
 def _legacy_slot_response(result: dict):
-    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers."""
+    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers (KTD6)."""
     response = jsonify(result)
     response.status_code = 200 if result.get("success") else 400
     response.headers["Deprecation"] = "true"
-    response.headers["Sunset"] = _LEGACY_SLOT_SUNSET
+    response.headers["Sunset"] = _legacy_slot_sunset()
     response.headers["Link"] = f'<{_LEGACY_SLOT_SUCCESSOR}>; rel="successor-version"'
     return response
 

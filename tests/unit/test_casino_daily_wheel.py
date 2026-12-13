@@ -183,6 +183,30 @@ def test_credit_exception_does_not_consume_the_day(app, points):
     assert status["available"] is True
 
 
+def test_draw_exception_does_not_consume_the_day(app, points, monkeypatch):
+    """RNG/engine failure after the day mark must still leave the spin retryable."""
+    from backend.services import casino_rng
+
+    _set_xp("vip-1", 6000)
+    real_draw = casino_rng.draw
+
+    def _boom(_user_id):
+        raise RuntimeError("rng unavailable")
+
+    monkeypatch.setattr(casino_rng, "draw", _boom)
+    with app.test_client() as client:
+        _sign_in(client, "vip-1")
+        failed = client.post("/api/casino/daily-wheel/spin", json={})
+        status = client.get("/api/casino/daily-wheel").get_json()
+        monkeypatch.setattr(casino_rng, "draw", real_draw)
+        retry = client.post("/api/casino/daily-wheel/spin", json={})
+    assert failed.status_code == 500
+    assert status["spun_today"] is False
+    assert status["available"] is True
+    assert retry.status_code == 200
+    assert retry.get_json().get("success") is True
+
+
 def test_lounge_disabled_removes_the_gate(app, points, tmp_path, monkeypatch):
     import backend.services.casino_service as casino
 
@@ -194,9 +218,12 @@ def test_lounge_disabled_removes_the_gate(app, points, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(casino, "_CONFIG_PATH", str(cfg))
     _set_xp("low-1", 0)
+    lounge = casino.get_vip_lounge("low-1")
     with app.test_client() as client:
         _sign_in(client, "low-1")
         status = client.get("/api/casino/daily-wheel").get_json()
         spin = client.post("/api/casino/daily-wheel/spin", json={})
+    assert lounge["enabled"] is False and lounge["unlocked"] is False
+    assert lounge["daily_wheel"]["available"] is True
     assert status["unlocked"] is True and status["available"] is True
     assert spin.status_code == 200

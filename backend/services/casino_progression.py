@@ -521,7 +521,11 @@ def _daily_wheel_slices() -> List[Dict[str, Any]]:
 
 
 def _vip_lounge_gate() -> Dict[str, Any]:
-    """Lounge unlock rule shared by `get_vip_lounge` and the wheel: enabled flag plus min_xp."""
+    """Lounge unlock rule shared by `get_vip_lounge` and the wheel: enabled flag plus min_xp.
+
+    When ``vip_lounge.enabled`` is false the XP gate is off — the daily wheel is open to
+    everyone (cosmetic lounge UI still reports enabled=false / unlocked=false).
+    """
     lounge = _load_casino_root_config().get("vip_lounge")
     lounge = lounge if isinstance(lounge, dict) else {}
     return {
@@ -612,19 +616,24 @@ def spin_daily_wheel(user_id: str) -> Dict[str, Any]:
         user["daily_wheel_date"] = today
         _save_state(state)
 
-    proof = casino_rng.draw(user_id)
-    segments = [{"multiplier": float(s.get("coins") or 0), "weight": float(s.get("weight") or 1)} for s in slices]
-    spin_result = wheel_engine.spin(proof["float"], segments)
-    idx = int(spin_result["index"])
-    prize = int(slices[idx].get("coins") or 0)
-    label = slices[idx].get("label") or f"{prize} coins"
-    if prize > 0 and not _credit_daily_wheel_prize(user_id, prize, idx, label):
+    # Anything after the day mark must release on failure so the spin stays retryable.
+    try:
+        proof = casino_rng.draw(user_id)
+        segments = [{"multiplier": float(s.get("coins") or 0), "weight": float(s.get("weight") or 1)} for s in slices]
+        spin_result = wheel_engine.spin(proof["float"], segments)
+        idx = int(spin_result["index"])
+        prize = int(slices[idx].get("coins") or 0)
+        label = slices[idx].get("label") or f"{prize} coins"
+        if prize > 0 and not _credit_daily_wheel_prize(user_id, prize, idx, label):
+            _release_daily_wheel_day(user_id, previous_date)
+            return {
+                "success": False,
+                "error": "Could not credit your coins. Your spin was not used — try again.",
+                "code": "DAILY_WHEEL_CREDIT_FAILED",
+            }
+    except Exception:
         _release_daily_wheel_day(user_id, previous_date)
-        return {
-            "success": False,
-            "error": "Could not credit your coins. Your spin was not used — try again.",
-            "code": "DAILY_WHEEL_CREDIT_FAILED",
-        }
+        raise
     return {
         "success": True,
         "slice_index": idx,
