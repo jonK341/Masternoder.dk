@@ -272,7 +272,6 @@ def get_batch2_widgets(area: str, user_id: Optional[str] = None) -> Dict[str, An
             "generator_queue_alert": False,
             "quick_actions": [
                 {"label": "Quick battle", "href": "/battle#quick-battle"},
-                {"label": "Profit daemon", "href": "/profit/"},
                 {"label": "Exchange", "href": "/exchange/"},
             ],
         })

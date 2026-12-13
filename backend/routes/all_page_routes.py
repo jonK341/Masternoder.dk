@@ -50,7 +50,6 @@ PAGES = [
     'compendium', 'starmap25',
     'aggregator', 'explorer',
     'market', 'nft', 'exchange', 'casino', 'camgirls', 'command-center', 'hosting',
-    'profit',
     'wallets', 'podcast', 'create-app', 'business-control',
     'discord-play',
 ]
@@ -87,6 +86,8 @@ _PAGE_REDIRECTS = {
     'advanced_calculator': '/game',
     'beta_testing': '/ops',
     'champions-league': '/battle',
+    # profit daemon removed from the portal (old /profit bookmarks land on the exchange)
+    'profit': '/exchange/',
     'danish-divine-tech-tree': '/game',
     'editor': '/generator',
     'milkyway': '/starmap25',

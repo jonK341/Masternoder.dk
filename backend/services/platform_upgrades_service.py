@@ -104,7 +104,6 @@ def get_area_summary(area: str, user_id: Optional[str] = None) -> Dict[str, Any]
             "live_stash_usd": st.get("live_stash_usd") or st.get("ledger_stashed_usd_live"),
             "paper_stash_usd": st.get("paper_stash_usd") or st.get("ledger_stashed_usd_paper"),
             "total_stash_usd": st.get("total_stash_usd") or st.get("ledger_stashed_usd"),
-            "profit_link": "/profit/",
             "oracle_link": "/exchange/#cex-profit-oracle",
         })
 
@@ -153,7 +152,6 @@ def get_area_summary(area: str, user_id: Optional[str] = None) -> Dict[str, Any]
         rg = _safe_call(_rg, {})
         summary.update({
             "responsible_gaming": rg,
-            "profit_link": "/profit/",
             "agent_control_link": "/exchange/#cex-control-center",
         })
 

@@ -777,3 +777,14 @@ body {
     }
 }
 
+
+/* Portal layout: the Portals button is the only menu control (no separate hamburger). */
+.nav-toolbar--portal-void .nav-toolbar-toggle { display: none !important; }
+.nav-toolbar-link.active,
+.nav-toolbar-portal-grid-link[aria-current] { box-shadow: inset 0 0 0 1px rgba(57, 255, 20, 0.55); }
+.nav-toolbar-portal-section.has-active .nav-toolbar-portal-section-title { color: #39ff14; }
+.nav-toolbar-portal-trigger.has-active { border-color: rgba(57, 255, 20, 0.6); }
+@media (max-width: 640px) {
+    .nav-toolbar--portal-void .nav-toolbar-portal-trigger { padding: 6px 10px; }
+    .nav-toolbar--portal-void .nav-toolbar-portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
