@@ -77,7 +77,38 @@
       });
   }
 
-  loadChannels().then(loadNews);
+  function renderReport(a) {
+    var secs = (a.sections || []).map(function (sec) {
+      return '<h4>' + esc(sec.heading) + '</h4><p>' + esc(sec.text) + '</p>';
+    }).join('');
+    var audio = a.episode_id
+      ? '<p><a href="/podcast/episode/' + encodeURIComponent(a.episode_id) + '">🎧 Listen or read the transcript</a></p>' : '';
+    return '<div class="news-card news-report" id="' + esc(a.id) + '">' +
+      '<h3>' + esc(a.title) + '<span class="channel">daily report</span></h3>' +
+      '<div class="date">' + esc(a.date || '') + '</div>' +
+      '<p><em>' + esc(a.summary) + '</em></p>' + secs + audio +
+      '<p class="date">Numbers are read from the live site when the report is written. Not financial advice.</p>' +
+      '</div>';
+  }
+
+  // Daily reports written by the podcast/news pipeline (GET /api/podcast/news-articles).
+  function loadReports() {
+    var box = q('news-reports');
+    if (!box) return Promise.resolve();
+    return fetch('/api/podcast/news-articles?limit=3', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var arts = (d && d.success && d.articles) ? d.articles : [];
+        box.innerHTML = arts.map(renderReport).join('');
+        if (location.hash) {
+          var el = document.getElementById(location.hash.slice(1));
+          if (el && el.scrollIntoView) el.scrollIntoView();
+        }
+      })
+      .catch(function () { box.innerHTML = ''; });
+  }
+
+  loadChannels().then(loadNews).then(loadReports);
 })();
 
 ;(function () {

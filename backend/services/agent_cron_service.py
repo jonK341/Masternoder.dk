@@ -127,6 +127,10 @@ def run_agent_cron_jobs(
             elif job == 'api_service_skill':
                 from backend.services.agent_skillset_ops_service import run_api_service_skill_job
                 out['results'][job] = run_api_service_skill_job()
+            elif job == 'podcast_news_pipeline':
+                # Disabled unless PODCAST_NEWS_PIPELINE_ENABLED=1 (returns skipped=disabled otherwise).
+                from backend.services.podcast_news_pipeline import run_scheduled
+                out['results'][job] = run_scheduled()
             else:
                 out['errors'][job] = f'unknown_job:{job}'
                 out['success'] = False
@@ -165,4 +169,6 @@ def expand_preset(name: str) -> List[str]:
         return ['api_service_skill']
     if n == 'routes':
         return ['blueprint_route_fixer', 'api_service_skill']
+    if n == 'podcast_news':
+        return ['podcast_news_pipeline']
     return []

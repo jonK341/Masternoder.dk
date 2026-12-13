@@ -75,8 +75,22 @@ def _save_episodes(episodes: List[Dict[str, Any]]) -> None:
     _write_json(_EPISODES_FILE, data)
 
 
+def add_episode(episode: Dict[str, Any]) -> None:
+    """Insert or replace an episode by id (newest first)."""
+    with _LOCK:
+        data = _read_json(_EPISODES_FILE)
+        episodes = [e for e in (data.get("episodes") or []) if e.get("id") != episode.get("id")]
+        episodes.insert(0, episode)
+        _save_episodes(episodes)
+
+
+# Jon's decision (2026-12-13): the podcast is free for everyone. Episodes may still carry a legacy
+# "premium" flag in data/podcast_episodes.json, but it no longer gates audio, transcript or RSS.
+PODCAST_ALL_FREE = True
+
+
 def user_has_unlock(user_id: str, episode: Dict[str, Any]) -> bool:
-    if not episode.get("premium"):
+    if PODCAST_ALL_FREE or not episode.get("premium"):
         return True
     shop_item = episode.get("shop_item_id")
     if not shop_item:
@@ -100,7 +114,7 @@ def user_has_unlock(user_id: str, episode: Dict[str, Any]) -> bool:
 def annotate_episode_access(episode: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     out = dict(episode)
     out["unlocked"] = user_has_unlock(user_id, episode)
-    out["requires_premium"] = bool(episode.get("premium"))
+    out["requires_premium"] = False if PODCAST_ALL_FREE else bool(episode.get("premium"))
     return out
 
 

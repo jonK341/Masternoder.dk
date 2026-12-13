@@ -4,6 +4,12 @@
     const USER_ID = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || (window.MnUserId ? window.MnUserId.read() : '');
     const API = (path, opts) => fetch(path, opts).then(r => r.json());
 
+    // Comments, user ids and news text come from visitors or generated reports: always escape before innerHTML.
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     function qs(sel) { return document.querySelector(sel); }
     function qsa(sel) { return document.querySelectorAll(sel); }
 
@@ -125,7 +131,7 @@
         if (!episodeQueue.length) { el.hidden = true; return; }
         el.hidden = false;
         el.innerHTML = episodeQueue.map((id, i) =>
-            `<li data-idx="${i}">${id} <button type="button" class="podcast-btn queue-remove" data-idx="${i}">×</button></li>`
+            `<li data-idx="${i}">${esc(id)} <button type="button" class="podcast-btn queue-remove" data-idx="${i}">×</button></li>`
         ).join('');
         el.querySelectorAll('.queue-remove').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -141,7 +147,7 @@
         const r = await API('/api/podcast/episodes/' + episodeId + '/chapters');
         if (!r.success) { el.innerHTML = ''; return; }
         el.innerHTML = (r.chapters || []).map(ch =>
-            `<button type="button" class="podcast-chapter-btn" data-sec="${ch.start_sec}">${ch.title} (${ch.start_sec}s)</button>`
+            `<button type="button" class="podcast-chapter-btn" data-sec="${esc(ch.start_sec)}">${esc(ch.title)} (${esc(ch.start_sec)}s)</button>`
         ).join('');
         el.querySelectorAll('.podcast-chapter-btn').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -169,10 +175,10 @@
         grid.innerHTML = `
             <p class="episode-meta">${r.ok}/${r.total} ready · ${(r.total_bytes || 0).toLocaleString()} bytes · ffmpeg: ${r.ffmpeg || 'n/a'}</p>
             ${(r.episodes || []).map(e => `
-                <div class="sound-lab-row ${e.status}">
-                    <strong>${e.title || e.episode_id}</strong>
-                    <span>${e.status} · ${e.format || '?'} · ${e.bytes ? (e.bytes / 1024).toFixed(1) + ' KB' : '—'}</span>
-                    <a href="${e.play_url}" target="_blank" rel="noopener">Probe</a>
+                <div class="sound-lab-row ${esc(e.status)}">
+                    <strong>${esc(e.title || e.episode_id)}</strong>
+                    <span>${esc(e.status)} · ${esc(e.format || '?')} · ${e.bytes ? (e.bytes / 1024).toFixed(1) + ' KB' : '—'}</span>
+                    <a href="${esc(e.play_url)}" target="_blank" rel="noopener">Probe</a>
                 </div>`).join('')}`;
     }
 
@@ -183,8 +189,8 @@
         if (!r.success) { el.textContent = 'Leaderboard unavailable.'; return; }
         el.innerHTML = `<table class="podcast-lb-table"><thead><tr><th>#</th><th>User</th><th>Score</th><th>💬</th><th>📰</th><th>❤️</th></tr></thead><tbody>` +
             (r.leaderboard || []).map((row, i) =>
-                `<tr><td>${i + 1}</td><td>${row.user_id}</td><td>${row.score}</td>
-                <td>${row.comments}</td><td>${row.news_comments}</td><td>${row.likes}</td></tr>`
+                `<tr><td>${i + 1}</td><td>${esc(row.user_id)}</td><td>${esc(row.score)}</td>
+                <td>${esc(row.comments)}</td><td>${esc(row.news_comments)}</td><td>${esc(row.likes)}</td></tr>`
             ).join('') + '</tbody></table>';
     }
 
@@ -214,10 +220,10 @@
         const grid = qs('#channels-grid');
         if (!r.success || !grid) return;
         grid.innerHTML = (r.channels || []).map(c => {
-            const plats = Object.keys(c.platforms || {}).map(p => `<span class="platform-badge">${p}</span>`).join('');
-            return `<div class="podcast-card"><div style="font-size:2rem">${c.icon || '🎙️'}</div>
-                <h3>${c.name}</h3><p>${c.tagline || ''}</p><div class="platform-badges">${plats}</div>
-                <button type="button" class="podcast-btn podcast-follow-btn" data-channel="${c.id}">+ Follow</button></div>`;
+            const plats = Object.keys(c.platforms || {}).map(p => `<span class="platform-badge">${esc(p)}</span>`).join('');
+            return `<div class="podcast-card"><div style="font-size:2rem">${esc(c.icon || '🎙️')}</div>
+                <h3>${esc(c.name)}</h3><p>${esc(c.tagline || '')}</p><div class="platform-badges">${plats}</div>
+                <button type="button" class="podcast-btn podcast-follow-btn" data-channel="${esc(c.id)}">+ Follow</button></div>`;
         }).join('');
         grid.querySelectorAll('.podcast-follow-btn').forEach(btn => {
             btn.addEventListener('click', async e => {
@@ -244,8 +250,8 @@
         if (!r.success || !list) return;
         list.innerHTML = (r.episodes || []).map(ep => {
             const locked = ep.requires_premium && !ep.unlocked;
-            return `<div class="episode-row${locked ? ' locked' : ''}" data-id="${ep.id}" data-locked="${locked}">
-                <div style="flex:1"><strong>${ep.title}</strong>
+            return `<div class="episode-row${locked ? ' locked' : ''}" data-id="${esc(ep.id)}" data-locked="${locked}">
+                <div style="flex:1"><strong>${esc(ep.title)}</strong>
                 <div class="episode-meta">${(ep.view_count || 0).toLocaleString()} views · 💬 ${ep.comment_count || 0} · ❤️ ${ep.like_count || 0}</div></div>
                 ${locked ? '🔒' : '▶'}</div>`;
         }).join('');
@@ -353,7 +359,7 @@
         qs('#like-count').textContent = (r.like_count || 0) + ' likes';
         qs('#like-btn').textContent = r.user_liked ? '❤️ Liked' : '❤️ Like';
         qs('#comments-list').innerHTML = (r.comments || []).map(c =>
-            `<div class="podcast-comment"><div>${c.content}</div><div class="podcast-comment-meta">${c.user_id}</div></div>`
+            `<div class="podcast-comment"><div>${esc(c.content)}</div><div class="podcast-comment-meta">${esc(c.user_id)}</div></div>`
         ).join('') || '<p style="opacity:0.7">No comments — drop a blue bubble gum komment!</p>';
     }
 
@@ -362,17 +368,28 @@
         if (!grid) return;
         const r = await API('/api/podcast/news?limit=24');
         if (!r.success) { grid.textContent = 'News unavailable.'; return; }
-        grid.innerHTML = (r.news || []).map(n => `
-            <div class="news-card" id="news-${n.id}">
-                <span class="news-date">${n.date || ''} · ${n.channel || n.category || 'platform'}</span>
-                <h4>${n.title || ''}</h4>
-                <p>${n.summary || ''}</p>
+        let reportsHtml = '';
+        try {
+            const ar = await API('/api/podcast/news-articles?limit=3');
+            reportsHtml = ((ar && ar.articles) || []).map(a => `
+                <div class="news-card news-report" id="report-${esc(a.id)}">
+                    <span class="news-date">${esc(a.date || '')} · daily report${a.episode_id ? ' · 🎧 episode' : ''}</span>
+                    <h4>${esc(a.title)}</h4>
+                    <p>${esc(a.summary)}</p>
+                    <p><a href="/news#${esc(a.id)}">Read the full report</a></p>
+                </div>`).join('');
+        } catch (e) { reportsHtml = ''; }
+        grid.innerHTML = reportsHtml + (r.news || []).map(n => `
+            <div class="news-card" id="news-${esc(n.id)}">
+                <span class="news-date">${esc(n.date || '')} · ${esc(n.channel || n.category || 'platform')}</span>
+                <h4>${esc(n.title || '')}</h4>
+                <p>${esc(n.summary || '')}</p>
                 <p class="episode-meta">💬 ${n.comment_count || 0} podcast comments</p>
                 <div class="news-comment-box">
-                    <input type="text" placeholder="Komment on this change…" data-news-id="${n.id}" class="news-comment-input">
-                    <button type="button" class="podcast-btn primary news-comment-btn" data-news-id="${n.id}" style="margin-top:8px">Post comment (+MN2)</button>
+                    <input type="text" placeholder="Komment on this change…" data-news-id="${esc(n.id)}" class="news-comment-input">
+                    <button type="button" class="podcast-btn primary news-comment-btn" data-news-id="${esc(n.id)}" style="margin-top:8px">Post comment (+MN2)</button>
                 </div>
-                <div class="news-comments-list" data-news-id="${n.id}"></div>
+                <div class="news-comments-list" data-news-id="${esc(n.id)}"></div>
             </div>`).join('');
 
         grid.querySelectorAll('.news-comment-btn').forEach(btn => {
@@ -389,7 +406,7 @@
         const el = qs('.news-comments-list[data-news-id="' + newsId + '"]');
         if (!el || !r.success) return;
         el.innerHTML = (r.comments || []).slice(0, 5).map(c =>
-            `<div class="news-comment"><strong>${c.user_id}</strong>: ${c.content}</div>`
+            `<div class="news-comment"><strong>${esc(c.user_id)}</strong>: ${esc(c.content)}</div>`
         ).join('');
     }
 
@@ -441,7 +458,7 @@
         if (!el) return;
         const r = await API('/api/podcast/activity?limit=30');
         el.innerHTML = (r.activity || []).map(a =>
-            `<div class="podcast-activity-item"><strong>${a.type}</strong> · ${a.user_id || ''} · ${a.preview || ''}</div>`
+            `<div class="podcast-activity-item"><strong>${esc(a.type)}</strong> · ${esc(a.user_id || '')} · ${esc(a.preview || '')}</div>`
         ).join('') || '<p>No activity yet.</p>';
     }
 
@@ -496,7 +513,7 @@
         if (!r.success) return;
         qs('#customers-summary').textContent = `${r.total_partners} partners · ${Number(r.total_listeners || 0).toLocaleString()} listeners`;
         qs('#customers-grid').innerHTML = (r.customers || []).map(c =>
-            `<div class="customer-card"><h4>${c.name}</h4><p class="customer-quote">"${c.quote || ''}"</p></div>`
+            `<div class="customer-card"><h4>${esc(c.name)}</h4><p class="customer-quote">"${esc(c.quote || '')}"</p></div>`
         ).join('');
     }
 
@@ -512,7 +529,7 @@
         const r = await API('/api/podcast/agent-projects');
         if (!r.success || !qs('#agent-projects')) return;
         qs('#agent-projects').innerHTML = (r.projects || []).slice(0, 8).map(p =>
-            `<div class="agent-project">#${p.num} ${p.description}</div>`
+            `<div class="agent-project">#${esc(p.num)} ${esc(p.description)}</div>`
         ).join('');
     }
 

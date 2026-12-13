@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1400" role="img" aria-label="Generator Intelligence">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5e35b1"/><stop offset="1" stop-color="#4fc3f7"/></linearGradient></defs>
+  <rect width="1400" height="1400" fill="url(#g)"/>
+  <circle cx="1020" cy="380" r="170" fill="#ffffff" fill-opacity="0.18"/>
+  <circle cx="330" cy="1010" r="120" fill="#ffffff" fill-opacity="0.14"/>
+  <text x="700" y="780" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="360" font-weight="700" fill="#ffffff">GI</text>
+  <text x="700" y="1000" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="82" fill="#ffffff">Generator Intelligence</text>
+  <text x="700" y="1110" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="48" fill="#ffffff" fill-opacity="0.85">masternoder.dk</text>
+</svg>
