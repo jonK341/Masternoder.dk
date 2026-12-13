@@ -874,6 +874,20 @@ def shop_api_purchase_batch():
         )
         return jsonify({"success": False, "error": "lines array required"}), 400
     payment_method = (data.get("payment_method") or "coins").strip().lower()
+    if payment_method == "agent_mn2":
+        record_hit(
+            "/api/shop/api-purchase/batch",
+            method="POST",
+            status=400,
+            success=False,
+            user_id=user_id,
+            payment_method=payment_method,
+            meta={"error": "agent_mn2_wrong_route"},
+        )
+        return jsonify({
+            "success": False,
+            "error": "Use /api/agent/shop/batch-purchase with X-Agent-Shop-Key for agent_mn2",
+        }), 400
     from backend.services.shop_api_commerce_service import execute_api_purchase_batch
 
     payload = execute_api_purchase_batch(
