@@ -238,3 +238,16 @@ def test_manifest_notes_deprecated_alias_and_fixed_rail():
     notes = " ".join(api_commerce_manifest()["notes"])
     assert "/api/shop-v3/purchase is a deprecated alias" in notes
     assert "fixed per request" in notes
+
+
+def test_shop_v2_api_tab_exposes_batch_buy_and_canonical_path():
+    html = (ROOT / "shop" / "index.html").read_text(encoding="utf-8")
+    js = (ROOT / "static" / "js" / "shop-v2.js").read_text(encoding="utf-8")
+    assert 'id="shop2-api-batch"' in html
+    assert 'id="shop2-api-batch-results"' in html
+    assert "/api/shop/api-purchase/batch" in js
+    assert "MAX_BATCH_LINES = 25" in js
+    assert "data-api-select" in js
+    # The copied curl uses the offer's own path (now /api/shop/api-purchase) and names the rail.
+    assert "offer.buy.coins.path" in js
+    assert "payment_method: 'coins'" in js

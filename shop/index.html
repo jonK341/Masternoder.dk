@@ -13,7 +13,7 @@
   <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
   <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
   <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260322shop">
-  <link rel="stylesheet" href="/static/css/shop-v2.css?v=20260322a">
+  <link rel="stylesheet" href="/static/css/shop-v2.css?v=20261213a">
 </head>
 <body class="shop2-body">
   <main class="shop2-page">
@@ -53,6 +53,7 @@
     <nav class="shop2-tabs" role="tablist" aria-label="Shop sections">
       <button type="button" class="shop2-tab" data-tab="buy" role="tab" aria-selected="false">Buy</button>
       <button type="button" class="shop2-tab" data-tab="catalog" role="tab" aria-selected="true">Catalog</button>
+      <button type="button" class="shop2-tab" data-tab="deals" role="tab" aria-selected="false">Deals</button>
       <button type="button" class="shop2-tab" data-tab="api" role="tab" aria-selected="false">API sells</button>
       <button type="button" class="shop2-tab" data-tab="wallet" role="tab" aria-selected="false">Wallet</button>
       <button type="button" class="shop2-tab" data-tab="stall" role="tab" aria-selected="false">Stall</button>
@@ -78,13 +79,56 @@
       <div class="shop2-grid" id="shop2-catalog-grid">Loading catalog…</div>
     </section>
 
+    <section class="shop2-panel" data-panel="deals" id="shop2-panel-deals">
+      <h3>Deals &amp; VIP</h3>
+      <p class="shop2-hint">VIP pass, daily spin, mystery boxes with published odds, loyalty, flash sales, Top 25, the battle pass, and coin gifts. Every spend asks you to confirm first and is charged to your signed-in session.</p>
+      <div class="shop2-cta-row">
+        <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-deals-refresh">Refresh deals</button>
+        <span class="shop2-hint" id="shop2-deals-balance">Coins: —</span>
+      </div>
+      <p class="shop2-hint" id="shop2-deals-guest" hidden>You are browsing as a guest. Sign in to spin, open boxes, claim rewards, or gift coins.</p>
+      <div class="shop2-grid shop2-deals-grid">
+        <article class="shop2-card" id="shop2-deals-vip">Loading VIP…</article>
+        <article class="shop2-card" id="shop2-deals-spin">Loading spin…</article>
+        <article class="shop2-card" id="shop2-deals-loyalty">Loading loyalty…</article>
+        <article class="shop2-card" id="shop2-deals-top25">Loading Top 25…</article>
+        <article class="shop2-card" id="shop2-deals-battlepass">Loading battle pass…</article>
+        <article class="shop2-card" id="shop2-deals-gift">
+          <div class="shop2-card-name">Gift coins</div>
+          <p class="shop2-card-desc">Send coins to another profile.</p>
+          <div class="shop2-toolbar">
+            <input id="shop2-gift-recipient" type="text" placeholder="Recipient profile id" autocomplete="off">
+            <input id="shop2-gift-coins" type="number" min="1" step="1" placeholder="Coins">
+          </div>
+          <div class="shop2-toolbar">
+            <input id="shop2-gift-message" type="text" maxlength="200" placeholder="Message (optional)" autocomplete="off">
+          </div>
+          <div class="shop2-card-actions">
+            <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-gift-send" data-deal="gift">Send gift</button>
+          </div>
+        </article>
+      </div>
+      <h4 class="shop2-subhead">Mystery boxes</h4>
+      <div class="shop2-grid" id="shop2-deals-boxes">Loading boxes…</div>
+      <h4 class="shop2-subhead">Flash sales</h4>
+      <div class="shop2-grid" id="shop2-deals-flash">Loading flash sales…</div>
+      <details class="shop2-details" id="shop2-deals-rtp-wrap">
+        <summary>Odds and payout (RTP)</summary>
+        <div id="shop2-deals-rtp" class="shop2-hint">Open to load the payout audit.</div>
+        <p class="shop2-hint"><a href="/api/shop/monetization/rtp-summary" style="color:#00d4ff">Full audit JSON</a></p>
+      </details>
+    </section>
+
     <section class="shop2-panel" data-panel="api" id="shop2-panel-api">
       <h3>API sells</h3>
       <p class="shop2-hint">Headless buyers and agents purchase through ranked API offers, single purchase, and batch endpoints. Copy a curl snippet and post from your integration.</p>
       <div class="shop2-cta-row">
         <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-api-refresh">Refresh offers</button>
         <button type="button" class="shop2-btn" id="shop2-api-quickbuy" disabled>Quick buy top offer</button>
+        <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-api-batch" disabled>Batch buy selected (max 25)</button>
+        <span class="shop2-hint" id="shop2-api-batch-count">0 selected</span>
       </div>
+      <div id="shop2-api-batch-results" class="shop2-list" aria-live="polite"></div>
       <pre class="shop2-api-manifest" id="shop2-api-manifest">Loading API commerce…</pre>
       <div class="shop2-grid" id="shop2-api-offers">Loading ranked API offers…</div>
     </section>
@@ -102,13 +146,16 @@
 
     <section class="shop2-panel" data-panel="stall" id="shop2-panel-stall">
       <h3>My stall</h3>
-      <p class="shop2-hint">Inventory, orders, and player market listings. Auction and P2P trading remain on the dedicated market routes.</p>
+      <p class="shop2-hint">What you own and what you bought, with downloads for owned digital goods. Create auction listings from your <a href="/profile" style="color:#00d4ff">Profile</a>. Browsing, buying, bidding, accepting bids, and cancelling auctions are API-only for now (<code>/api/shop/auction/*</code>); this shop does not host auction controls.</p>
       <div class="shop2-cta-row">
-        <a class="shop2-btn" href="/market">Open market</a>
         <a class="shop2-btn" href="/profile">Profile &amp; inventory</a>
         <a class="shop2-btn" href="/nft">NFT editions</a>
+        <button type="button" class="shop2-btn shop2-btn-primary" id="shop2-stall-refresh">Refresh stall</button>
       </div>
-      <div id="shop2-orders" class="shop2-hint" style="margin-top:1rem">Orders load from your account after login.</div>
+      <h4 class="shop2-subhead">Inventory</h4>
+      <div id="shop2-stall-inventory" class="shop2-list shop2-hint">Sign in to see your inventory.</div>
+      <h4 class="shop2-subhead">Purchase history</h4>
+      <div id="shop2-stall-purchases" class="shop2-list shop2-hint">Sign in to see your purchases.</div>
     </section>
 
     <section class="shop2-feeds" aria-label="News and intelligence">
@@ -150,6 +197,6 @@
   <script src="/static/js/user-auth-flow.js?v=20260322shop"></script>
   <script src="/static/js/intelligence-widget.js?v=20260322shop" defer></script>
   <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
-  <script src="/static/js/shop-v2.js?v=20260322a" defer></script>
+  <script src="/static/js/shop-v2.js?v=20261213a" defer></script>
 </body>
 </html>
