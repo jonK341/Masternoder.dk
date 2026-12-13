@@ -288,3 +288,22 @@
 .shop2-modal dt { color: var(--shop2-muted); }
 .shop2-modal-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
 .shop2-status { color: var(--shop2-warn); font-size: 0.85rem; min-height: 1.2em; margin: 0 0 0.5rem; }
+
+.shop2-api-manifest,
+.shop2-api-curl {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--shop2-line);
+  background: rgba(0, 0, 0, 0.35);
+  color: #b8d4ff;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.shop2-api-curl {
+  margin-top: 0.5rem;
+  color: var(--shop2-muted);
+}

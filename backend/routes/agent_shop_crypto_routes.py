@@ -42,7 +42,30 @@ def list_crypto_wallet_agents():
         "success": True,
         "agents": agents,
         "execute_endpoint": "/api/agent/shop/execute-mn2-purchase",
+        "tick_endpoint": "/api/agent/shop/tick",
+        "offers_endpoint": "/api/agent/shop/offers",
+        "batch_endpoint": "/api/agent/shop/batch-purchase",
         "auth": "Header X-Agent-Shop-Key (set AGENT_MN2_SHOP_SECRET on server)" if secret_set else "AGENT_MN2_SHOP_SECRET not set — POST execute is disabled",
+    }), 200
+
+
+@agent_shop_crypto_bp.route("/api/agent/shop/offers", methods=["GET"])
+def agent_shop_offers():
+    """Ranked API-sellable catalog for headless buyers (no secret required)."""
+    try:
+        limit = int(request.args.get("limit") or 48)
+    except (TypeError, ValueError):
+        limit = 48
+    category = (request.args.get("category") or "").strip() or None
+    from backend.routes.shop_routes import _get_shop_items
+    from backend.services.shop_api_commerce_service import api_commerce_manifest, rank_api_sell_offers
+
+    offers = rank_api_sell_offers(_get_shop_items() or [], limit=limit, category=category)
+    return jsonify({
+        "success": True,
+        "count": len(offers),
+        "offers": offers,
+        "manifest": api_commerce_manifest(),
     }), 200
 
 
@@ -81,3 +104,86 @@ def execute_mn2_purchase():
 
     body, status = purchase_with_mn2_balance(user_id, item_id, quantity, agent_id=agent_id)
     return jsonify(body), status
+
+
+@agent_shop_crypto_bp.route("/api/agent/shop/batch-purchase", methods=["POST"])
+def agent_shop_batch_purchase():
+    """Batch MN2 purchases for agents — body: user_id, lines[{item_id,quantity}], agent_id."""
+    if not _authorized():
+        return jsonify({
+            "success": False,
+            "error": "Unauthorized",
+            "hint": "Set AGENT_MN2_SHOP_SECRET and send X-Agent-Shop-Key.",
+        }), 403
+    data = request.get_json() or {}
+    user_id = (data.get("user_id") or "").strip()
+    agent_id = (data.get("agent_id") or "").strip() or "crypto_wallet_agent"
+    lines = data.get("lines") or data.get("items") or []
+    if not user_id:
+        return jsonify({"success": False, "error": "user_id required"}), 400
+    if not isinstance(lines, list) or not lines:
+        return jsonify({"success": False, "error": "lines array required"}), 400
+    try:
+        from backend.services.agent_kill_switch import check_action
+        halt = check_action("execute_mn2_purchase", agent_id=agent_id)
+        if not halt.get("allowed"):
+            return jsonify({"success": False, **halt}), 503
+    except ImportError:
+        pass
+    from backend.services.shop_api_commerce_service import execute_api_purchase_batch
+
+    payload = execute_api_purchase_batch(
+        user_id=user_id,
+        lines=lines,
+        payment_method="agent_mn2",
+        agent_id=agent_id,
+        max_lines=25,
+    )
+    status = 200 if payload.get("purchased") else 400
+    return jsonify(payload), status
+
+
+@agent_shop_crypto_bp.route("/api/agent/shop/tick", methods=["POST"])
+def agent_shop_tick():
+    """
+    High-volume agent finish-move tick.
+    Body JSON (optional): user_ids[], max_purchases, max_coins, purchases_per_user, dry_run.
+    """
+    if not _authorized():
+        return jsonify({
+            "success": False,
+            "error": "Unauthorized",
+            "hint": "Set AGENT_MN2_SHOP_SECRET and send X-Agent-Shop-Key.",
+        }), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        from backend.services.agent_kill_switch import check_action
+        halt = check_action("agent_shop_tick", agent_id="shop_tick")
+        if not halt.get("allowed"):
+            return jsonify({"success": False, **halt}), 503
+    except ImportError:
+        pass
+    user_ids = data.get("user_ids") if isinstance(data.get("user_ids"), list) else None
+    try:
+        max_purchases = int(data.get("max_purchases") or 24)
+    except (TypeError, ValueError):
+        max_purchases = 24
+    try:
+        max_coins = int(data.get("max_coins") or 80)
+    except (TypeError, ValueError):
+        max_coins = 80
+    try:
+        purchases_per_user = int(data.get("purchases_per_user") or 3)
+    except (TypeError, ValueError):
+        purchases_per_user = 3
+    dry_run = bool(data.get("dry_run"))
+    from backend.services.agent_shop_tick_service import run_agent_shop_tick
+
+    result = run_agent_shop_tick(
+        user_ids=user_ids,
+        max_purchases=max(1, min(max_purchases, 100)),
+        max_coins=max(1, min(max_coins, 500)),
+        purchases_per_user=max(1, min(purchases_per_user, 10)),
+        dry_run=dry_run,
+    )
+    return jsonify(result), 200

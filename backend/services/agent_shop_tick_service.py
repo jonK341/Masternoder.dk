@@ -1,10 +1,10 @@
-"""Agent catalog finish-moves: cheap MN2 shop purchases + activity."""
+"""Agent catalog finish-moves: high-volume MN2 shop purchases + activity."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 
-def _cheap_coin_items(max_coins: int = 50, limit: int = 8) -> List[Dict[str, Any]]:
+def _cheap_coin_items(max_coins: int = 120, limit: int = 40) -> List[Dict[str, Any]]:
     from backend.routes.shop_routes import _get_shop_items
 
     items = []
@@ -50,13 +50,14 @@ def _bound_agent_users() -> List[Dict[str, str]]:
 def run_agent_shop_tick(
     *,
     user_ids: Optional[List[str]] = None,
-    max_purchases: int = 6,
-    max_coins: int = 25,
+    max_purchases: int = 24,
+    max_coins: int = 80,
+    purchases_per_user: int = 3,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """
-    Finish-move: agents buy the cheapest coin-priced catalog items with in-wallet MN2.
-    Idempotent-ish: one purchase per user per tick, cheapest item first.
+    Volume finish-move: agents buy cheap coin-priced catalog items with in-wallet MN2.
+    Rotates catalog SKUs and allows multiple purchases per bound user per tick.
     """
     from backend.services.shop_mn2_purchase_core import purchase_with_mn2_balance
     from backend.services.agent_db_service import agent_db_service
@@ -71,13 +72,17 @@ def run_agent_shop_tick(
     if not targets:
         targets = [{"user_id": "default_user", "agent_id": "mn2_scout"}]
 
-    catalog = _cheap_coin_items(max_coins=max_coins)
+    per_user = max(1, min(int(purchases_per_user or 3), 10))
+    catalog = _cheap_coin_items(max_coins=max_coins, limit=40)
     out: Dict[str, Any] = {
         "success": True,
         "purchases": 0,
         "skipped": 0,
         "errors": [],
         "catalog_size": len(catalog),
+        "targets": len(targets),
+        "max_purchases": max_purchases,
+        "purchases_per_user": per_user,
         "results": [],
         "dry_run": dry_run,
     }
@@ -85,35 +90,46 @@ def run_agent_shop_tick(
         out["skipped"] = len(targets)
         return out
 
-    for i, tgt in enumerate(targets):
+    sku_i = 0
+    for tgt in targets:
         if out["purchases"] >= max_purchases:
             break
-        item = catalog[i % len(catalog)]
-        iid = item.get("id")
-        uid = tgt["user_id"]
-        aid = tgt["agent_id"]
-        if dry_run:
-            out["results"].append({"user_id": uid, "item_id": iid, "dry_run": True})
-            out["purchases"] += 1
-            continue
-        body, status = purchase_with_mn2_balance(uid, iid, 1, agent_id=aid)
-        row = {"user_id": uid, "agent_id": aid, "item_id": iid, "http": status, "ok": bool(body.get("success"))}
-        if not body.get("success"):
-            row["error"] = body.get("error")
-            out["errors"].append(f"{uid}:{body.get('error')}")
-            out["skipped"] += 1
-        else:
-            out["purchases"] += 1
-            try:
-                agent_db_service.record_agent_activity(
-                    user_id=uid,
-                    agent_id=aid,
-                    action="shop_finish_move",
-                    skill="shop_purchase",
-                    xp_gained=12,
-                    metadata={"item_id": iid, "item_name": item.get("name")},
-                )
-            except Exception:
-                pass
-        out["results"].append(row)
+        for _ in range(per_user):
+            if out["purchases"] >= max_purchases:
+                break
+            item = catalog[sku_i % len(catalog)]
+            sku_i += 1
+            iid = item.get("id")
+            uid = tgt["user_id"]
+            aid = tgt["agent_id"]
+            if dry_run:
+                out["results"].append({"user_id": uid, "item_id": iid, "dry_run": True})
+                out["purchases"] += 1
+                continue
+            body, status = purchase_with_mn2_balance(uid, iid, 1, agent_id=aid)
+            row = {
+                "user_id": uid,
+                "agent_id": aid,
+                "item_id": iid,
+                "http": status,
+                "ok": bool(body.get("success")),
+            }
+            if not body.get("success"):
+                row["error"] = body.get("error")
+                out["errors"].append(f"{uid}:{body.get('error')}")
+                out["skipped"] += 1
+            else:
+                out["purchases"] += 1
+                try:
+                    agent_db_service.record_agent_activity(
+                        user_id=uid,
+                        agent_id=aid,
+                        action="shop_finish_move",
+                        skill="shop_purchase",
+                        xp_gained=12,
+                        metadata={"item_id": iid, "item_name": item.get("name")},
+                    )
+                except Exception:
+                    pass
+            out["results"].append(row)
     return out

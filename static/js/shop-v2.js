@@ -8,6 +8,8 @@
     tab: 'catalog',
     items: [],
     packs: [],
+    apiOffers: [],
+    apiManifest: null,
     category: 'all',
     query: '',
     verificationToken: '',
@@ -99,6 +101,10 @@
     });
     if (tab === 'catalog') renderCatalog();
     if (tab === 'buy') renderPacks();
+    if (tab === 'api') {
+      loadApiOffers();
+      renderApiPanel();
+    }
   }
 
   function syncAccountRail() {
@@ -146,6 +152,75 @@
       var d = res.data || {};
       state.packs = d.packs || d.items || [];
       renderPacks();
+    });
+  }
+
+  function loadApiOffers() {
+    return readJson('/api/shop/api-offers?limit=24').then(function (res) {
+      var d = res.data || {};
+      state.apiOffers = d.offers || [];
+      state.apiManifest = d.manifest || null;
+      renderApiPanel();
+      var qb = $('shop2-api-quickbuy');
+      if (qb) qb.disabled = !state.apiOffers.length || isGuest();
+    });
+  }
+
+  function curlForOffer(offer) {
+    var path = (offer && offer.buy && offer.buy.coins && offer.buy.coins.path) || '/api/shop/api-purchase';
+    var body = JSON.stringify({
+      item_id: offer && offer.id,
+      quantity: 1,
+      payment_method: 'coins',
+      user_id: userId() || '<signed_in_user>',
+    });
+    return 'curl -X POST "' + path + '" -H "Content-Type: application/json" -b cookies.txt -d \'' + body + '\'';
+  }
+
+  function renderApiPanel() {
+    var manifestEl = $('shop2-api-manifest');
+    var grid = $('shop2-api-offers');
+    if (manifestEl) {
+      var m = state.apiManifest || {};
+      manifestEl.textContent = [
+        'GET  ' + (m.offers || '/api/shop/api-offers'),
+        'POST ' + (m.purchase || '/api/shop/api-purchase'),
+        'POST ' + (m.batch || '/api/shop/api-purchase/batch'),
+        'POST ' + (m.agent_execute || '/api/agent/shop/execute-mn2-purchase'),
+        'POST ' + (m.agent_tick || '/api/agent/shop/tick'),
+      ].join('\n');
+    }
+    if (!grid) return;
+    if (!state.apiOffers.length) {
+      grid.innerHTML = '<p class="shop2-hint">No API-sellable offers yet.</p>';
+      return;
+    }
+    grid.innerHTML = state.apiOffers.map(function (offer) {
+      var coins = offer.price_coins != null ? (offer.price_coins + ' coins') : '';
+      var usd = offer.price_usd != null ? ('$' + Number(offer.price_usd).toFixed(2)) : '';
+      return '<article class="shop2-card" data-api-id="' + esc(offer.id) + '">' +
+        '<h4>' + esc(offer.name || offer.id) + '</h4>' +
+        '<p class="shop2-card-meta">' + esc(coins) + (usd ? ' · ' + esc(usd) : '') +
+        ' · score ' + esc(offer.api_score) + '</p>' +
+        '<p class="shop2-card-desc">' + esc(offer.short_description || offer.description || '') + '</p>' +
+        '<pre class="shop2-api-curl">' + esc(curlForOffer(offer)) + '</pre>' +
+        '<div class="shop2-card-actions">' +
+        '<button type="button" class="shop2-btn shop2-btn-primary" data-api-buy="' + esc(offer.id) + '">API buy</button>' +
+        '<button type="button" class="shop2-btn" data-api-copy="' + esc(offer.id) + '">Copy curl</button>' +
+        '</div></article>';
+    }).join('');
+  }
+
+  function apiBuyOffer(offer) {
+    if (!offer) return;
+    if (!ensureAccount()) return;
+    openConfirm({
+      kind: 'api_coins',
+      itemId: offer.id,
+      label: offer.name || offer.id,
+      amountLabel: offer.price_coins != null ? (offer.price_coins + ' coins') : priceLabel(offer),
+      rail: 'API coins',
+      offer: offer,
     });
   }
 
@@ -383,18 +458,17 @@
       syncAccountRail();
     }
 
-    if (pending.kind === 'coins') {
-      var body = withVerification({
-        user_id: userId(),
-        item_id: pending.itemId,
-      });
+    if (pending.kind === 'coins' || pending.kind === 'api_coins') {
+      var purchasePath = pending.kind === 'api_coins' ? '/api/shop/api-purchase' : '/api/game/shop/purchase';
       var send = function () {
-        return readJson('/api/game/shop/purchase', {
+        return readJson(purchasePath, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(withVerification({
             user_id: userId(),
             item_id: pending.itemId,
+            quantity: 1,
+            payment_method: 'coins',
           })),
         });
       };
@@ -403,7 +477,7 @@
           if (out.aborted) { fail('Verification cancelled'); return; }
           var r = out.res || res;
           var d = r.data || {};
-          if (d.success || r.ok) doneOk('Purchased with coins');
+          if (d.success || r.ok) doneOk(pending.kind === 'api_coins' ? 'API purchase complete' : 'Purchased with coins');
           else fail(d.error || 'Purchase failed');
         });
       }).catch(function () { fail('Purchase failed'); });
@@ -565,6 +639,39 @@
     if (goCatalog) goCatalog.addEventListener('click', function () { setTab('catalog'); });
     var goBuy = $('shop2-cta-buy');
     if (goBuy) goBuy.addEventListener('click', function () { setTab('buy'); });
+    var goApi = $('shop2-cta-api');
+    if (goApi) goApi.addEventListener('click', function () { setTab('api'); });
+    var apiRefresh = $('shop2-api-refresh');
+    if (apiRefresh) apiRefresh.addEventListener('click', function () { loadApiOffers(); });
+    var apiQuick = $('shop2-api-quickbuy');
+    if (apiQuick) {
+      apiQuick.addEventListener('click', function () {
+        if (state.apiOffers[0]) apiBuyOffer(state.apiOffers[0]);
+      });
+    }
+    var apiGrid = $('shop2-api-offers');
+    if (apiGrid) {
+      apiGrid.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (!t) return;
+        var buyId = t.getAttribute('data-api-buy');
+        var copyId = t.getAttribute('data-api-copy');
+        if (buyId) {
+          var offer = state.apiOffers.find(function (x) { return String(x.id) === String(buyId); });
+          apiBuyOffer(offer);
+          return;
+        }
+        if (copyId) {
+          var row = state.apiOffers.find(function (x) { return String(x.id) === String(copyId); });
+          var text = curlForOffer(row);
+          if (global.navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast('Curl copied'); });
+          } else {
+            toast(text);
+          }
+        }
+      });
+    }
     var cancel = $('shop2-confirm-cancel');
     if (cancel) cancel.addEventListener('click', closeConfirm);
     var go = $('shop2-confirm-go');
@@ -642,13 +749,14 @@
     loadPaymentHealth();
     loadCatalog();
     loadPacks();
+    loadApiOffers();
     loadNews();
     loadIntelligence();
     maybeCapturePayPal();
     var hash = (global.location.hash || '').replace('#', '');
     var params = new URLSearchParams(global.location.search || '');
     var tab = params.get('tab') || hash || 'catalog';
-    if (['buy', 'catalog', 'wallet', 'stall'].indexOf(tab) === -1) tab = 'catalog';
+    if (['buy', 'catalog', 'api', 'wallet', 'stall'].indexOf(tab) === -1) tab = 'catalog';
     setTab(tab);
   }
 
@@ -660,6 +768,6 @@
 
   global.ShopV2 = {
     setTab: setTab,
-    reload: function () { loadCatalog(); loadPacks(); syncAccountRail(); },
+    reload: function () { loadCatalog(); loadPacks(); loadApiOffers(); syncAccountRail(); },
   };
 })(window);
