@@ -139,3 +139,7 @@ def register_generator_routes():
 
 # Register on import so the blueprint is ready when the app registers it
 register_generator_routes()
+
+from backend.routes.generator_v2_routes import register_v2_routes  # noqa: E402
+
+register_v2_routes(generator_bp)

@@ -1,0 +1,10 @@
+.gv2{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:18px;margin:16px 0}
+.gv2 h2{margin:0 0 10px}.gv2-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0}
+.gv2 input,.gv2 select,.gv2 textarea{width:100%;padding:8px;border-radius:6px;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.2)}
+.gv2-btn,.gv2 button{padding:8px 14px;border-radius:6px;border:0;background:#00d4ff;color:#001;cursor:pointer;text-decoration:none;display:inline-block}
+.gv2 button:disabled{opacity:.5;cursor:default}.gv2-banner{padding:8px 12px;border-radius:6px;margin:8px 0}
+.gv2-banner.info{background:rgba(0,212,255,.15)}.gv2-banner.warn{background:rgba(255,193,7,.18)}.gv2-banner.error{background:rgba(244,67,54,.25)}
+.gv2-barwrap{height:8px;background:rgba(255,255,255,.1);border-radius:4px;overflow:hidden}.gv2-barwrap>div{height:100%;width:0;background:#00ff88}
+.gv2-job{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+#gv2Diag{white-space:pre-wrap;font-size:.85rem;opacity:.85}
+body:not(.gen-classic) #genMainCard{display:none}

@@ -79,6 +79,7 @@ _PAGE_REDIRECTS = {
     'customers': '/aggregator?tab=fulfillment',
     'api-lab': '/ops#apis',
     'generator/hub': '/generator',
+    'generator/v2': '/generator',
     'dashboard/points': '/profile?tab=points',
     # legal: /legal/terms is the full terms page
     'terms': '/legal/terms',

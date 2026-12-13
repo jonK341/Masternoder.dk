@@ -257,3 +257,55 @@ def get_video_status_sidecar(doc_id: str):
             except Exception:
                 continue
     return None
+
+
+# ---------------------------------------------------------------------------
+# Caller identity for generator routes
+# ---------------------------------------------------------------------------
+
+def _wants_spend(data: dict) -> bool:
+    """True when the request would debit MN2 (express/premium/ultra tier) or an org pool."""
+    data = data if isinstance(data, dict) else {}
+    try:
+        from backend.services.generator_mn2_service import _tier_from_config
+        if _tier_from_config({}, data) != 'standard':
+            return True
+    except Exception:
+        if data.get('pay_with_mn2'):
+            return True
+    return bool(data.get('scr_org_label') or data.get('org_label') or data.get('b2b_org_label'))
+
+
+def generation_user(req, data: dict, *, spending: bool = False):
+    """Resolve who a generator request runs as.
+
+    Returns (user_id, error) where error is None or (json_dict, http_status).
+    - A signed-in session user always wins; a body/query user_id naming someone else is a 403.
+    - Without a session the legacy client-claimed id is kept for free, standard jobs
+      (guest use of the public page), but anything that spends MN2, org-pool or generation
+      credits needs a session (401), so a caller can never spend another account's balance.
+    """
+    from backend.services.points_api_auth import session_uid
+    data = data if isinstance(data, dict) else {}
+    claimed = str(data.get('user_id') or req.args.get('user_id') or '').strip()
+    uid = session_uid()
+    if uid:
+        if claimed and claimed.lower() != 'default_user' and claimed != uid:
+            return uid, ({'success': False, 'error': 'user_id does not match the signed-in account.',
+                          'code': 'USER_MISMATCH'}, 403)
+        return uid, None
+    if spending or _wants_spend(data):
+        return '', ({'success': False, 'error': 'Sign in first.', 'code': 'SESSION_REQUIRED'}, 401)
+    return (claimed or 'default_user'), None
+
+
+def list_scope(req):
+    """(allowed, user_id) for job-list style reads: own jobs only; the ops secret may see all."""
+    from backend.services.points_api_auth import ops_authorized, session_uid
+    claimed = str(req.args.get('user_id') or '').strip()
+    if ops_authorized(req):
+        return True, (claimed or None)
+    uid = session_uid()
+    if not uid or (claimed and claimed != uid):
+        return False, None
+    return True, uid
