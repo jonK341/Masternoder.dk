@@ -20,13 +20,16 @@ from __future__ import annotations
 
 import hashlib
 import os
-import random
+import secrets
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 _LOCK = threading.RLock()
 _FILENAME = "state.json"
+
+# Prize/loot rolls use the OS CSPRNG rather than the global (seedable) ``random`` module.
+_RNG = secrets.SystemRandom()
 
 
 # ---------------------------------------------------------------------------
@@ -264,12 +267,12 @@ def _grant(user_id: str, grant: Dict[str, Any], *, source: str) -> Dict[str, Any
     return {"type": "nothing", "label": label or "No win"}
 
 
-def _weighted_pick(entries: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _weighted_pick(entries: List[Dict[str, Any]], rng: Any = None) -> Optional[Dict[str, Any]]:
     pool = [e for e in entries if isinstance(e, dict) and float(e.get("weight") or 0) > 0]
     if not pool:
         return entries[0] if entries else None
     total = sum(float(e.get("weight") or 0) for e in pool)
-    roll = random.uniform(0, total)
+    roll = (rng or _RNG).uniform(0, total)
     cum = 0.0
     for e in pool:
         cum += float(e.get("weight") or 0)
@@ -449,7 +452,29 @@ def get_spin_status(user_id: str) -> Dict[str, Any]:
     }
 
 
+def _try_consume_free_spin(uid: str) -> bool:
+    """Atomically check and consume one free spin (single lock hold). True when one was available."""
+    cfg = _spin_cfg()
+    with _LOCK:
+        vip = get_vip_status(uid)
+        vip_free = int(cfg.get("vip_free_spins_per_day") or 0) if vip.get("active") else 0
+        state = _load_state()
+        spins = state.setdefault("spins", {})
+        rec = spins.get(uid) or {}
+        last_free = _parse_iso(rec.get("last_free_at"))
+        same_day = bool(last_free and last_free.date() == _now().date())
+        used_today = int(rec.get("free_used_today") or 0) if same_day else 0
+        if used_today >= 1 + vip_free:
+            return False
+        rec["free_used_today"] = used_today + 1
+        rec["last_free_at"] = _iso(_now())
+        spins[uid] = rec
+        _save_state(state)
+        return True
+
+
 def spin_wheel(user_id: str, *, paid: bool = False, payment_method: str = "coins") -> Dict[str, Any]:
+    """Spin the wheel. A paid spin is charged only when ``paid`` is true; otherwise a free spin is consumed."""
     uid = (user_id or "").strip()
     if not uid or uid == "default_user":
         return {"success": False, "error": "Create or log in to a profile before spinning"}
@@ -457,31 +482,24 @@ def spin_wheel(user_id: str, *, paid: bool = False, payment_method: str = "coins
     prizes = cfg.get("prizes") or []
     if not prizes:
         return {"success": False, "error": "Spin wheel is not configured"}
-    status = get_spin_status(uid)
+    cost = int(cfg.get("spin_cost_coins") or 0)
     price_paid = 0
     used_free = False
-    if not paid and status.get("free_available"):
-        used_free = True
-    else:
-        price = int(cfg.get("spin_cost_coins") or 0)
-        ok, err = _charge(uid, price, payment_method=payment_method, source="spin_wheel",
+    if paid:
+        ok, err = _charge(uid, cost, payment_method=payment_method, source="spin_wheel",
                           metadata={"paid": True})
         if not ok:
             return {"success": False, "error": err}
-        price_paid = price
-    if used_free:
-        with _LOCK:
-            state = _load_state()
-            spins = state.setdefault("spins", {})
-            rec = spins.get(uid) or {}
-            last_free = _parse_iso(rec.get("last_free_at"))
-            if last_free and last_free.date() == _now().date():
-                rec["free_used_today"] = int(rec.get("free_used_today") or 0) + 1
-            else:
-                rec["free_used_today"] = 1
-            rec["last_free_at"] = _iso(_now())
-            spins[uid] = rec
-            _save_state(state)
+        price_paid = cost
+    elif _try_consume_free_spin(uid):
+        used_free = True
+    else:
+        return {
+            "success": False,
+            "code": "paid_spin_required",
+            "error": "Free spins are used up. Confirm a paid spin to continue.",
+            "spin_cost_coins": cost,
+        }
     prize = _weighted_pick(prizes) or {"type": "nothing"}
     reward = _grant(uid, prize, source="spin_wheel")
     loyalty = _accrue_loyalty_for_spend(uid, price_paid) if price_paid else {"earned": 0}
@@ -900,4 +918,201 @@ def get_overview(user_id: str) -> Dict[str, Any]:
         "auction_feature": _feature_cfg(),
         "top25": get_top25_status(user_id),
         "coin_balance": _coin_balance(user_id),
+    }
+
+
+# ---------------------------------------------------------------------------
+# RTP summary (config audit for mystery boxes and the spin wheel)
+# ---------------------------------------------------------------------------
+
+RTP_POLICY: Dict[str, Any] = {
+    "max_valued_rtp_pct": 100.0,
+    "valuation": {
+        "coins": "face value",
+        "mn2": "amount x coins_per_mn2",
+        "loyalty": "amount x best coin-redeem rate (coins per loyalty point)",
+        "booster": "catalog/SKU coin price when known, otherwise unvalued",
+        "item": "catalog coin price when known, otherwise unvalued",
+        "game_time": "unvalued",
+        "nothing": "0",
+    },
+    "note": "Config audit of published odds, not a fairness proof.",
+}
+
+
+def _best_loyalty_coin_rate(cfg: Dict[str, Any]) -> float:
+    """Highest coins-per-loyalty-point among coin redeem rewards (0.0 when none)."""
+    best = 0.0
+    for row in ((cfg.get("loyalty") or {}).get("redeem") or []):
+        grant = row.get("grant") if isinstance(row, dict) else None
+        if not isinstance(grant, dict) or (grant.get("type") or "").lower() != "coins":
+            continue
+        try:
+            cost = float(row.get("cost_points") or 0)
+            amount = float(grant.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if cost > 0 and amount > 0:
+            best = max(best, amount / cost)
+    return best
+
+
+def _catalog_coin_price(ref: str) -> Optional[float]:
+    """Coin price for a booster/item ref from the booster SKU config, then the shop catalog."""
+    if not ref:
+        return None
+    sku = _booster_sku_map().get(ref) or {}
+    try:
+        if sku.get("price_coins"):
+            return float(sku["price_coins"])
+    except (TypeError, ValueError):
+        pass
+    try:
+        from backend.routes.shop_routes import _get_shop_items
+
+        for it in _get_shop_items() or []:
+            if it.get("id") == ref and isinstance(it.get("price"), (int, float)) and it["price"] > 0:
+                return float(it["price"])
+    except Exception:
+        pass
+    return None
+
+
+def _value_outcome(
+    outcome: Dict[str, Any],
+    *,
+    loyalty_rate: float,
+    coins_per_mn2: float,
+    price_lookup: Any,
+) -> Optional[float]:
+    """Coin value of one outcome, or None when it cannot be valued."""
+    otype = (outcome.get("type") or "coins").strip().lower()
+    try:
+        if otype == "coins":
+            return float(outcome.get("amount") or 0)
+        if otype == "nothing":
+            return 0.0
+        if otype == "loyalty":
+            return float(outcome.get("amount") or 0) * loyalty_rate if loyalty_rate > 0 else None
+        if otype == "mn2":
+            return float(outcome.get("amount") or 0) * coins_per_mn2 if coins_per_mn2 > 0 else None
+        if otype in ("booster", "item"):
+            price = price_lookup(outcome.get("ref") or "")
+            if price is None:
+                return None
+            qty = float(outcome.get("quantity") or 1) if otype == "item" else 1.0
+            return float(price) * qty
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def _audit_outcomes(
+    outcomes: List[Dict[str, Any]],
+    price: float,
+    *,
+    loyalty_rate: float,
+    coins_per_mn2: float,
+    price_lookup: Any,
+) -> Dict[str, Any]:
+    """Per-outcome odds/values and RTP for one loot table priced at ``price`` coins."""
+    violations: List[str] = []
+    rows: List[Dict[str, Any]] = []
+    total_w = 0.0
+    for o in outcomes or []:
+        if isinstance(o, dict):
+            try:
+                total_w += max(0.0, float(o.get("weight") or 0))
+            except (TypeError, ValueError):
+                pass
+    if not outcomes or total_w <= 0:
+        violations.append("empty_or_zero_weight_loot")
+    if price <= 0:
+        violations.append("non_positive_price")
+    coin_ev = 0.0
+    valued_ev = 0.0
+    unvalued_w = 0.0
+    for o in outcomes or []:
+        if not isinstance(o, dict):
+            continue
+        try:
+            weight = max(0.0, float(o.get("weight") or 0))
+        except (TypeError, ValueError):
+            weight = 0.0
+        prob = (weight / total_w) if total_w > 0 else 0.0
+        value = _value_outcome(o, loyalty_rate=loyalty_rate, coins_per_mn2=coins_per_mn2, price_lookup=price_lookup)
+        if (o.get("type") or "coins").strip().lower() == "coins":
+            coin_ev += prob * float(o.get("amount") or 0)
+        if value is None:
+            unvalued_w += prob
+        else:
+            valued_ev += prob * value
+        rows.append({
+            "label": o.get("label") or o.get("type"),
+            "type": (o.get("type") or "coins"),
+            "weight": weight,
+            "probability_pct": round(prob * 100.0, 4),
+            "value_coins": None if value is None else round(value, 4),
+            "valued": value is not None,
+        })
+    rtp_coin = (coin_ev / price * 100.0) if price > 0 else None
+    rtp_valued = (valued_ev / price * 100.0) if price > 0 else None
+    if rtp_valued is not None and rtp_valued > RTP_POLICY["max_valued_rtp_pct"]:
+        violations.append("valued_rtp_above_policy")
+    return {
+        "price_coins": price,
+        "outcomes": rows,
+        "coin_expected_value": round(coin_ev, 4),
+        "valued_expected_value": round(valued_ev, 4),
+        "rtp_coin_only_pct": None if rtp_coin is None else round(rtp_coin, 2),
+        "rtp_valued_pct": None if rtp_valued is None else round(rtp_valued, 2),
+        "unvalued_weight_pct": round(unvalued_w * 100.0, 2),
+        "violations": violations,
+        "ok": not violations,
+    }
+
+
+def get_rtp_summary(config: Optional[Dict[str, Any]] = None, price_lookup: Any = None) -> Dict[str, Any]:
+    """Read-only payout audit for mystery boxes and the spin wheel (no user data)."""
+    cfg = config if isinstance(config, dict) else get_config()
+    lookup = price_lookup or _catalog_coin_price
+    loyalty_rate = _best_loyalty_coin_rate(cfg)
+    cpm = _coins_per_mn2()
+    boxes_out: List[Dict[str, Any]] = []
+    violations: List[str] = []
+    for box in cfg.get("mystery_boxes") or []:
+        if not isinstance(box, dict) or not box.get("id"):
+            continue
+        try:
+            price = float(box.get("price_coins") or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        audit = _audit_outcomes(box.get("loot") or [], price, loyalty_rate=loyalty_rate,
+                                coins_per_mn2=cpm, price_lookup=lookup)
+        audit.update({"id": box.get("id"), "name": box.get("name") or box.get("id")})
+        violations.extend(f"{box.get('id')}:{v}" for v in audit["violations"])
+        boxes_out.append(audit)
+
+    wheel_cfg = cfg.get("spin_wheel") or {}
+    wheel_out = None
+    if wheel_cfg:
+        try:
+            cost = float(wheel_cfg.get("spin_cost_coins") or 0)
+        except (TypeError, ValueError):
+            cost = 0.0
+        wheel_out = _audit_outcomes(wheel_cfg.get("prizes") or [], cost, loyalty_rate=loyalty_rate,
+                                    coins_per_mn2=cpm, price_lookup=lookup)
+        wheel_out["spin_cost_coins"] = cost
+        # A free spin costs nothing, so its "return" is the raw expected value of one spin.
+        wheel_out["free_spin_expected_value_coins"] = wheel_out["valued_expected_value"]
+        violations.extend(f"spin_wheel:{v}" for v in wheel_out["violations"])
+    else:
+        violations.append("spin_wheel:not_configured")
+    return {
+        "ok": not violations,
+        "violations": violations,
+        "policy": dict(RTP_POLICY),
+        "version": cfg.get("version") or "9.2.0",
+        "boxes": boxes_out,
+        "spin_wheel": wheel_out,
     }

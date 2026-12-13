@@ -137,6 +137,15 @@ def spin():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@shop_monetization_bp.route("/api/shop/monetization/rtp-summary", methods=["GET"])
+def rtp_summary():
+    """Public, read-only payout audit for mystery boxes and the spin wheel (no user data)."""
+    try:
+        return jsonify({"success": True, **mon.get_rtp_summary()}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 # ---------------- Flash sales ----------------
 
 @shop_monetization_bp.route("/api/shop/flash-sales", methods=["GET"])
