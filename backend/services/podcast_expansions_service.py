@@ -100,6 +100,7 @@ def build_rss_feed() -> str:
     root = Element("rss", version="2.0")
     root.set("xmlns:itunes", "http://www.itunes.com/dtds/podcast-1.0.dtd")
     root.set("xmlns:atom", "http://www.w3.org/2005/Atom")
+    root.set("xmlns:podcast", "https://podcastindex.org/namespace/1.0")
     channel = SubElement(root, "channel")
     SubElement(channel, "title").text = _FEED_TITLE
     SubElement(channel, "link").text = f"{_SITE}/podcast"
@@ -122,7 +123,7 @@ def build_rss_feed() -> str:
         item = SubElement(channel, "item")
         eid = ep.get("id", "")
         SubElement(item, "title").text = ep.get("title") or eid
-        SubElement(item, "link").text = f"{_SITE}/podcast#episodes"
+        SubElement(item, "link").text = f"{_SITE}/podcast/episode/{eid}"
         SubElement(item, "description").text = ep.get("description") or ""
         SubElement(item, "guid", isPermaLink="false").text = eid
         pub = _rfc822(ep.get("published_at") or "")
@@ -132,6 +133,7 @@ def build_rss_feed() -> str:
         SubElement(item, "enclosure", url=f"{_SITE}/api/podcast/episodes/{eid}/audio",
                    length=str(enc["length"]), type=enc["type"])
         ch = channel_map.get(ep.get("channel_id") or "")
+        SubElement(item, "podcast:transcript", url=f"{_SITE}/podcast/episode/{eid}", type="text/html")
         SubElement(item, "itunes:author").text = (ch.get("name") if ch else None) or "MasterNoder"
         SubElement(item, "itunes:explicit").text = "false"
         dur = int(ep.get("duration_sec") or 0)

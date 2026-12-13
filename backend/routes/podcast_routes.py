@@ -371,6 +371,24 @@ def podcast_news_add_comment(news_id: str):
     return jsonify(result), code
 
 
+# ---- plain HTML pages: work without JavaScript and with screen readers ----
+
+@podcast_bp.route("/podcast/episode/<episode_id>", methods=["GET"])
+def podcast_episode_page(episode_id: str):
+    from flask import Response
+    from backend.services.podcast_pages import render_episode_page
+    html, status = render_episode_page(episode_id)
+    return Response(html, status=status, mimetype="text/html")
+
+
+@podcast_bp.route("/podcast/report/<article_id>", methods=["GET"])
+def podcast_report_page(article_id: str):
+    from flask import Response
+    from backend.services.podcast_pages import render_report_page
+    html, status = render_report_page(article_id)
+    return Response(html, status=status, mimetype="text/html")
+
+
 # ---- daily news reports + briefing pipeline (backend/services/podcast_news_pipeline.py) ----
 
 @podcast_bp.route("/api/podcast/news-articles", methods=["GET"])

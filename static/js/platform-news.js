@@ -82,7 +82,7 @@
       return '<h4>' + esc(sec.heading) + '</h4><p>' + esc(sec.text) + '</p>';
     }).join('');
     var audio = a.episode_id
-      ? '<p><a href="/podcast#episodes">🎧 Listen to this briefing in the podcast</a></p>' : '';
+      ? '<p><a href="/podcast/episode/' + encodeURIComponent(a.episode_id) + '">🎧 Listen or read the transcript</a></p>' : '';
     return '<div class="news-card news-report" id="' + esc(a.id) + '">' +
       '<h3>' + esc(a.title) + '<span class="channel">daily report</span></h3>' +
       '<div class="date">' + esc(a.date || '') + '</div>' +

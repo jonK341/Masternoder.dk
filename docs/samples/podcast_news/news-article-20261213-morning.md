@@ -1,10 +1,10 @@
-# MasterNoder report, December 13, 2026: block 1,122,993 and 4 site updates
+# MasterNoder morning report, December 13, 2026: block 1,123,012 and 4 site updates
 
-*MN2 at $3.92 (+1.26% in 23.8 hours), 81 masternodes, 4 site updates. Plus: How numbered NFT editions work.*
+*MN2 at $3.93 (+1.28% in 23.9 hours), 81 masternodes, 4 site updates. Plus: Keeping a wallet safe.*
 
 ## Chain watch
 
-As of December 13, 2026, 03:25 UTC, the MN2 chain is at block 1,122,993. 81 masternodes are online and the node has 8 peer connections. Circulating supply is 106.1 million MN2. Difficulty sits at 173,211. Network hash rate is about 12.8 trillion hashes per second. MN2 trades at $3.92, +1.26% over the last 23.8 hours. The chain added 1,426 blocks in those 23.8 hours. The staking pool holds about 6,000 MN2 at a variable 8 percent APR.
+As of 04:49 CET, the MN2 chain is at block 1,123,012. 81 masternodes are online and the node has 8 peer connections. Circulating supply is 106.2 million MN2. Difficulty sits at 145,704. Network hash rate is about 12.4 trillion hashes per second. MN2 trades at $3.93, +1.28% over the last 23.9 hours. The chain added 1,427 blocks in those 23.9 hours. The staking pool holds about 6,000 MN2 at a variable 8 percent APR.
 
 ## Under the hood
 
@@ -18,9 +18,9 @@ On the site economy, 11 users are tracked with 223 views counted so far. 3 of th
 
 The NFT market has 9 editions with 660 items in total supply; 6 of those have been minted. There are 6 open resale listings, the lowest at 199 shop coins.
 
-## How numbered NFT editions work
+## Keeping a wallet safe
 
-A numbered edition is one item out of a fixed supply, each with its own serial. Supply is capped, so a low serial is simply a different item, not a better one. On the resale market the seller sets the price and the house keeps a small fee.
+Your recovery phrase is the wallet. Anyone who has it can move your coins, and nobody from a real team will ever ask for it. Write it down offline, and test a small transfer before you move a large one.
 
 ---
-Data as of 2026-12-13T03:25:24Z UTC from the MasterNoder.dk public API and the project's merge history. Not financial advice.
+Data as of 2026-12-13T03:49:32Z UTC from the MasterNoder.dk public API and the project's merge history. Not financial advice.

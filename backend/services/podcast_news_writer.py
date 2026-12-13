@@ -16,6 +16,7 @@ Both paths return the same shapes, so the rest of the pipeline does not care.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
@@ -30,8 +31,10 @@ WORDS_PER_SECOND = 2.5  # 150 wpm, matches podcast_encode_service
 HOST_PERSONA = (
     f"You are {HOST_NAME}, the host of {SHOW_NAME}, the daily show of MasterNoder.dk about the MN2 chain, "
     "the site's economy, exchange and NFT market, and the features the team ships. "
-    "Voice: calm, curious, plain English, short sentences, a little dry humour, never hype. "
-    "You talk to one listener, not a crowd. You explain jargon the first time you use it."
+    "Voice: warm, curious, plain English, a little dry humour, never hype. You talk to one listener, not a crowd. "
+    "Vary your sentence length, use one fresh comparison or image per show, and let a short aside or a light joke "
+    "land when the facts allow it. Explain jargon the first time you use it. Sound like a person who finds this "
+    "genuinely interesting, never like a press release."
 )
 
 STYLE_RULES = [
@@ -42,6 +45,7 @@ STYLE_RULES = [
     "Do not mention casino, gambling, security incidents, keys, wallets of named people or user names.",
     "Describe merged pull requests in plain words for a listener, not as code.",
     "Keep sections in the fixed order given. Skip a section when its facts are missing.",
+    "Colour is welcome (comparisons, rhythm, a wry line) but it may not add facts, numbers, names or dates.",
 ]
 
 _BANNED_RE = re.compile(
@@ -89,6 +93,17 @@ def pretty_time(as_of: str) -> str:
     return (as_of or "")[11:16] + " UTC" if len(as_of or "") >= 16 else ""
 
 
+def local_label(facts: Dict[str, Any]) -> str:
+    """'06:05 CET' in listener time; falls back to the UTC stamp for hand-built facts."""
+    if facts.get("local_time") and facts.get("tz"):
+        return f"{facts['local_time']} {facts['tz']}"
+    return f"{pretty_date(facts.get('date', ''))}, {pretty_time(facts.get('as_of', ''))}".strip(", ")
+
+
+def edition_name(facts: Dict[str, Any]) -> str:
+    return facts.get("slot") if facts.get("slot") in ("morning", "evening") else "daily"
+
+
 def _join(items: List[str]) -> str:
     items = [i for i in items if i]
     if len(items) <= 1:
@@ -101,7 +116,7 @@ def _join(items: List[str]) -> str:
 def build_sections(facts: Dict[str, Any]) -> List[Dict[str, str]]:
     """Ordered sections {id, heading, text}. Missing facts -> section is skipped."""
     s: List[Dict[str, str]] = []
-    as_of = f"{pretty_date(facts.get('date', ''))}, {pretty_time(facts.get('as_of', ''))}".strip(", ")
+    as_of = local_label(facts)
     chain, hist = facts.get("chain") or {}, facts.get("history") or {}
 
     if chain:
@@ -135,9 +150,19 @@ def build_sections(facts: Dict[str, Any]) -> List[Dict[str, str]]:
         s.append({"id": "chain", "heading": "Chain watch", "text": " ".join(bits)})
 
     changes = facts.get("changes") or []
+    new_changes = facts.get("changes_new")
     if changes:
-        lines = [f"{len(changes)} change{'s' if len(changes) != 1 else ''} shipped to the codebase recently."]
-        for c in changes[:6]:
+        if new_changes is not None and (facts.get("since_last") or {}).get("hours"):
+            if new_changes:
+                shown = new_changes[:6]
+                lines = [f"{len(shown)} new change{'s' if len(shown) != 1 else ''} merged since the last briefing."]
+            else:
+                shown = changes[:2]
+                lines = ["Nothing new was merged since the last briefing. The latest changes are:"]
+        else:
+            shown = changes[:6]
+            lines = [f"{len(changes)} change{'s' if len(changes) != 1 else ''} shipped to the codebase recently."]
+        for c in shown:
             lines.append(f"Pull request {c['pr']}, merged {pretty_date(c['date'])}: {c['title']}.")
         s.append({"id": "changes", "heading": "Under the hood", "text": " ".join(lines)})
 
@@ -214,7 +239,7 @@ def template_article(facts: Dict[str, Any]) -> Dict[str, Any]:
     sections = build_sections(facts)
     chain = facts.get("chain") or {}
     n_changes = len(facts.get("changes") or [])
-    title = f"MasterNoder report, {pretty_date(facts.get('date', ''))}"
+    title = f"MasterNoder {edition_name(facts)} report, {pretty_date(facts.get('date', ''))}"
     if chain:
         title += f": block {fmt_int(chain['block_height'])}"
     if n_changes:
@@ -225,10 +250,13 @@ def template_article(facts: Dict[str, Any]) -> Dict[str, Any]:
 def template_script(facts: Dict[str, Any], article: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     sections = (article or template_article(facts))["sections"]
     date = pretty_date(facts.get("date", ""))
+    ed = edition_name(facts)
+    greeting = {"morning": "Good morning", "evening": "Good evening"}.get(ed, "Hi")
+    show = f"{SHOW_NAME}, {ed} edition" if ed in ("morning", "evening") else SHOW_NAME
     segs: List[Dict[str, str]] = [{
         "id": "intro", "heading": "Cold open",
-        "text": f"Hi, this is {HOST_NAME} with the {SHOW_NAME} for {date}. "
-                f"Every number you hear today was read from the live site when this episode was made. Here is what is going on.",
+        "text": f"{greeting}, this is {HOST_NAME} with the {show} for {date}. "
+                f"Every number you hear was read from the live site when this episode was made. Here is what is going on.",
     }]
     lead_in = {
         "chain": "First, the chain.", "changes": "Next, under the hood.",
@@ -240,7 +268,8 @@ def template_script(facts: Dict[str, Any], article: Optional[Dict[str, Any]] = N
     segs.append({
         "id": "outro", "heading": "Sign-off",
         "text": "That is the briefing. None of this is financial advice, just the numbers as the site sees them. "
-                f"The full written report is on masternoder.dk slash news. I am {HOST_NAME}, see you next time.",
+                f"The full written report and a text version of this episode are on masternoder.dk slash news. "
+                f"I am {HOST_NAME}, {'enjoy the rest of your day' if ed == 'morning' else 'have a good night'}.",
     })
     return {"segments": segs, "writer": "template"}
 
@@ -252,6 +281,26 @@ def _facts_block(facts: Dict[str, Any]) -> str:
     return json.dumps(slim, ensure_ascii=False, separators=(",", ":"))
 
 
+def _facts_for_prompt(facts: Dict[str, Any]) -> str:
+    return json.dumps({k: v for k, v in facts.items() if k not in ("sources", "digest", "source_ok", "style")},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def _style_block(facts: Dict[str, Any]) -> str:
+    st = facts.get("style") or {}
+    lines = []
+    if st.get("angle"):
+        lines.append("TODAY'S ANGLE: " + st["angle"])
+    if st.get("avoid_openers"):
+        lines.append("Do not reuse these recent openings or anything close to them: "
+                     + " | ".join(f'"{o}"' for o in st["avoid_openers"]))
+    ed = edition_name(facts)
+    if ed != "daily":
+        lines.append(f"This is the {ed} edition: greet the listener for the {ed} and, in the evening, look back on the day; "
+                     "in the morning, look at what is ahead.")
+    return "\n".join(lines)
+
+
 def article_prompt(facts: Dict[str, Any]) -> str:
     return (
         "Write today's written report for the MasterNoder.dk news page.\n"
@@ -259,8 +308,9 @@ def article_prompt(facts: Dict[str, Any]) -> str:
         '{"title": str, "summary": str (max 220 chars), "sections": [{"id": str, "heading": str, "text": str}]}.\n'
         "Section ids and order: chain, changes, money, nft, headlines, explainer (skip a section when facts are missing; "
         "the explainer section re-tells FACTS.explainer in your own words). "
-        "Each section is 2-5 sentences.\n"
-        "RULES:\n- " + "\n- ".join(STYLE_RULES) + "\n\nFACTS:\n" + _facts_block(facts)
+        "Each section is 2-5 sentences. The title may be punchy but must be true; no clickbait.\n"
+        + _style_block(facts) + "\n"
+        "RULES:\n- " + "\n- ".join(STYLE_RULES) + "\n\nFACTS:\n" + _facts_for_prompt(facts)
     )
 
 
@@ -271,9 +321,11 @@ def script_prompt(facts: Dict[str, Any], article: Dict[str, Any]) -> str:
         '{"segments": [{"id": str, "heading": str, "text": str}]}. First segment id "intro" (cold open, one hook, '
         f"say who you are and the date), then one segment per report section, last segment id \"outro\" "
         "(not financial advice, point to masternoder.dk/news, sign off). "
-        "Write for the ear: short sentences, no bullet lists, no markdown, no URLs with slashes (say 'slash'). "
-        "Target 350-700 words in total.\nRULES:\n- " + "\n- ".join(STYLE_RULES)
-        + "\n\nFACTS:\n" + _facts_block(facts)
+        "Write for the ear: mix short and longer sentences, no bullet lists, no markdown, no URLs with slashes (say 'slash'). "
+        "Make it sound like a person talking: an opening that earns attention, one fresh comparison, natural "
+        "transitions between segments (not 'next segment'), and a sign-off with a little personality. "
+        "Target 450-800 words in total.\n" + _style_block(facts) + "\nRULES:\n- " + "\n- ".join(STYLE_RULES)
+        + "\n\nFACTS:\n" + _facts_for_prompt(facts)
         + "\n\nREPORT:\n" + json.dumps(article.get("sections"), ensure_ascii=False)
     )
 
@@ -296,11 +348,39 @@ def _parse_json(text: str) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+LLM_PROVIDER_ENV = "PODCAST_LLM_PROVIDER"   # optional: force one provider, e.g. openai, anthropic, groq, gemini
+LLM_MODEL_ENV = "PODCAST_LLM_MODEL"         # optional: model override for that provider
+LLM_TIMEOUT_SEC = 90                        # llm_service's 10 s default is too short for a full script
+
+
+def llm_status() -> Dict[str, Any]:
+    """Which provider the writer would use. Names only, never keys."""
+    try:
+        from backend.services import llm_service
+        configured = list(llm_service.configured_providers())
+    except Exception:
+        configured = []
+    forced = (os.environ.get(LLM_PROVIDER_ENV) or "").strip().lower() or None
+    if forced and forced in configured:
+        chosen = forced
+    else:
+        chosen = configured[0] if configured else None
+    return {"configured_providers": configured, "forced_provider": forced, "will_use": chosen,
+            "mode": "llm" if chosen else "template"}
+
+
 def _default_llm(system: str, prompt: str, max_tokens: int) -> Optional[str]:
     from backend.services import llm_service
     if not llm_service.is_available():
         return None
-    resp = llm_service.complete(prompt, system_prompt=system, temperature=0.4, max_tokens=max_tokens, task_type="default")
+    forced = (os.environ.get(LLM_PROVIDER_ENV) or "").strip().lower() or None
+    model = (os.environ.get(LLM_MODEL_ENV) or "").strip() or None
+    kwargs: Dict[str, Any] = {"temperature": 0.8, "max_tokens": max_tokens, "timeout": LLM_TIMEOUT_SEC, "task_type": "default"}
+    if forced and forced in llm_service.configured_providers():
+        kwargs["provider"] = forced
+        if model:
+            kwargs["model"] = model
+    resp = llm_service.complete(prompt, system_prompt=system, **kwargs)
     return resp.content if resp.success else None
 
 
@@ -326,29 +406,38 @@ def validate_text(text: str, facts: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _retry_note(reason: str) -> str:
+    return ("\n\nYour previous answer was rejected (" + reason + "). Answer again in the same JSON format, using only "
+            "numbers that appear in FACTS and none of the banned hype phrases.")
+
+
 def write_article(facts: Dict[str, Any], *, llm: Optional[Callable[[str, str, int], Optional[str]]] = None,
                   use_llm: bool = True) -> Dict[str, Any]:
     fallback = template_article(facts)
     if not use_llm:
         fallback["note"] = "llm_disabled"
         return fallback
-    try:
-        raw = (llm or _default_llm)(HOST_PERSONA, article_prompt(facts), 1800)
-    except Exception as exc:
-        fallback["note"] = f"llm_error:{str(exc)[:80]}"
-        return fallback
-    data = _parse_json(raw or "")
-    secs = _clean_sections((data or {}).get("sections"))
-    title = str((data or {}).get("title") or "").strip()
-    summary = str((data or {}).get("summary") or "").strip()
-    if not data or len(secs) < 2 or not title or not summary:
-        fallback["note"] = "llm_unusable"
-        return fallback
-    reason = validate_text(" ".join([title, summary] + [s["text"] for s in secs]), facts)
-    if reason:
-        fallback["note"] = f"llm_rejected:{reason}"
-        return fallback
-    return {"title": title[:140], "summary": summary[:240], "sections": secs, "writer": "llm"}
+    prompt, reason = article_prompt(facts), "llm_unusable"
+    for attempt in range(2):  # one retry, told what was wrong
+        try:
+            raw = (llm or _default_llm)(HOST_PERSONA, prompt, 1800)
+        except Exception as exc:
+            fallback["note"] = f"llm_error:{str(exc)[:80]}"
+            return fallback
+        data = _parse_json(raw or "")
+        secs = _clean_sections((data or {}).get("sections"))
+        title = str((data or {}).get("title") or "").strip()
+        summary = str((data or {}).get("summary") or "").strip()
+        if not data or len(secs) < 2 or not title or not summary:
+            reason = "llm_unusable"
+        else:
+            bad = validate_text(" ".join([title, summary] + [x["text"] for x in secs]), facts)
+            if not bad:
+                return {"title": title[:140], "summary": summary[:240], "sections": secs, "writer": "llm", "attempts": attempt + 1}
+            reason = f"llm_rejected:{bad}"
+        prompt = article_prompt(facts) + _retry_note(reason)
+    fallback["note"] = reason
+    return fallback
 
 
 def write_script(facts: Dict[str, Any], article: Dict[str, Any], *,
@@ -357,21 +446,25 @@ def write_script(facts: Dict[str, Any], article: Dict[str, Any], *,
     if not use_llm:
         fallback["note"] = "llm_disabled"
         return fallback
-    try:
-        raw = (llm or _default_llm)(HOST_PERSONA, script_prompt(facts, article), 2600)
-    except Exception as exc:
-        fallback["note"] = f"llm_error:{str(exc)[:80]}"
-        return fallback
-    segs = _clean_sections((_parse_json(raw or "") or {}).get("segments"))
-    words = sum(len(s["text"].split()) for s in segs)
-    if len(segs) < 3 or segs[0]["id"] != "intro" or segs[-1]["id"] != "outro" or not 150 <= words <= 1400:
-        fallback["note"] = "llm_unusable"
-        return fallback
-    reason = validate_text(" ".join(s["text"] for s in segs), facts)
-    if reason:
-        fallback["note"] = f"llm_rejected:{reason}"
-        return fallback
-    return {"segments": segs, "writer": "llm"}
+    prompt, reason = script_prompt(facts, article), "llm_unusable"
+    for attempt in range(2):
+        try:
+            raw = (llm or _default_llm)(HOST_PERSONA, prompt, 3000)
+        except Exception as exc:
+            fallback["note"] = f"llm_error:{str(exc)[:80]}"
+            return fallback
+        segs = _clean_sections((_parse_json(raw or "") or {}).get("segments"))
+        words = sum(len(x["text"].split()) for x in segs)
+        if len(segs) < 3 or segs[0]["id"] != "intro" or segs[-1]["id"] != "outro" or not 150 <= words <= 1400:
+            reason = "llm_unusable"
+        else:
+            bad = validate_text(" ".join(x["text"] for x in segs), facts)
+            if not bad:
+                return {"segments": segs, "writer": "llm", "attempts": attempt + 1}
+            reason = f"llm_rejected:{bad}"
+        prompt = script_prompt(facts, article) + _retry_note(reason)
+    fallback["note"] = reason
+    return fallback
 
 
 # --------------------------------------------------------------------------- outputs

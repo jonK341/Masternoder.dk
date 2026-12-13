@@ -1,5 +1,5 @@
 #!/bin/bash
-# Daily news report + podcast briefing (agent cron job podcast_news_pipeline).
+# Morning + evening news report and podcast briefing (06:00 and 18:00 Copenhagen) (agent cron job podcast_news_pipeline).
 # Does nothing unless PODCAST_NEWS_PIPELINE_ENABLED=1 is set in the app environment:
 # the job answers {"skipped": "disabled"} otherwise. Reads AGENT_CRON_SECRET from the app .env.
 ENV="${AGENTS_CRON_ENV_FILE:-/var/www/html/.env}"

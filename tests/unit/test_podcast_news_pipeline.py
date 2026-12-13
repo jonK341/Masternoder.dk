@@ -21,7 +21,7 @@ from backend.services import podcast_news_pipeline as pipe  # noqa: E402
 from backend.services import podcast_news_sources as src  # noqa: E402
 from backend.services import podcast_news_writer as wr  # noqa: E402
 
-NOW = datetime(2026, 12, 13, 3, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 13, 5, 10, tzinfo=timezone.utc)  # 06:10 Copenhagen = morning edition
 
 CHAIN = {"block_height": 1122982, "circulating_supply": 106149009.098, "connections": 10, "difficulty": 181007.127,
          "masternode_count": 81, "mn2_usd_price": 3.9263957, "network_hashps": 12300973284235,
@@ -121,7 +121,7 @@ def test_collect_changes_parses_git_log_and_filters():
 
 
 def test_since_last_memory(facts):
-    prev = {"as_of": "2026-12-12T03:20:00Z", "block_height": 1121982, "mn2_usd_price": 3.8, "masternode_count": 80, "nft_minted": 1}
+    prev = {"as_of": "2026-12-12T05:10:00Z", "block_height": 1121982, "mn2_usd_price": 3.8, "masternode_count": 80, "nft_minted": 1}
     d = src.since_last(facts, prev)
     assert d["hours"] == 24.0 and d["blocks"] == 1000 and d["masternode_delta"] == 1 and d["nft_minted_delta"] == 2
     assert src.since_last(facts, {}) == {}
@@ -234,7 +234,7 @@ def _audio_ok(script, **kw):
 def test_dry_run_writes_nothing_and_writes_review_files(sandbox, facts):
     out = pipe.run_pipeline(facts=facts, use_llm=False, out_dir=str(sandbox / "review"), articles_path=str(sandbox / "a.json"))
     assert out["success"] and out["dry_run"] and not out["published"]
-    assert sorted(os.listdir(sandbox / "review")) == ["episode-script-2026-12-13.md", "facts-2026-12-13.json", "news-article-2026-12-13.md"]
+    assert sorted(os.listdir(sandbox / "review")) == ["episode-script-20261213-morning.md", "facts-20261213-morning.json", "news-article-20261213-morning.md"]
     assert not (sandbox / "a.json").exists() and not (sandbox / "episodes.json").exists() and not (sandbox / "news.json").exists()
 
 
@@ -251,14 +251,14 @@ def test_publish_end_to_end_and_idempotent(sandbox, facts, monkeypatch):
     ap = str(sandbox / "a.json")
     out = pipe.run_pipeline(publish=True, facts=facts, use_llm=False, audio_fn=_audio_ok, articles_path=ap)
     assert out["published"] and out["episode_published"], out
-    art = pipe.get_article("report-20261213", ap)
-    assert art["episode_id"] == "briefing-20261213" and art["sections"]
-    ep = get_episode("briefing-20261213")
-    assert ep["article_id"] == "report-20261213" and ep["channel_id"] == "masternoder-main" and not ep["premium"]
-    assert get_episode_transcript("briefing-20261213")["auto_generated"] is False
-    assert len(get_episode_chapters("briefing-20261213")["chapters"]) >= 4
+    art = pipe.get_article("report-20261213-morning", ap)
+    assert art["episode_id"] == "briefing-20261213-morning" and art["sections"]
+    ep = get_episode("briefing-20261213-morning")
+    assert ep["article_id"] == "report-20261213-morning" and ep["channel_id"] == "masternoder-main" and not ep["premium"]
+    assert get_episode_transcript("briefing-20261213-morning")["auto_generated"] is False
+    assert len(get_episode_chapters("briefing-20261213-morning")["chapters"]) >= 4
     news = json.load(open(sandbox / "news.json"))["items"][0]
-    assert news["id"] == "report-20261213" and news["channel"] == "podcast"
+    assert news["id"] == "report-20261213-morning" and news["channel"] == "podcast"
     assert src.load_state()["block_height"] == 1122982
     again = pipe.run_pipeline(publish=True, facts=facts, use_llm=False, audio_fn=_audio_ok, articles_path=ap)
     assert again["skipped"] == "already_published"
@@ -273,8 +273,8 @@ def test_audio_failure_publishes_report_but_no_episode(sandbox, facts, monkeypat
                             audio_fn=lambda *a, **k: {"success": False, "error": "tts_failed"})
     assert out["published"] and not out["episode_published"]
     assert any(w.startswith("audio_failed") for w in out["warnings"])
-    assert get_episode("briefing-20261213") is None
-    assert pipe.get_article("report-20261213", ap)["episode_id"] is None
+    assert get_episode("briefing-20261213-morning") is None
+    assert pipe.get_article("report-20261213-morning", ap)["episode_id"] is None
 
 
 def test_insufficient_facts_publishes_nothing(sandbox, monkeypatch):
@@ -397,12 +397,12 @@ def client(sandbox, monkeypatch):
 
 def test_news_article_routes_and_feed_aliases(client, sandbox):
     assert client.get("/api/podcast/news-articles").get_json()["articles"] == []
-    pipe.save_article({"id": "report-20261213", "title": "T", "summary": "S", "sections": [], "published_at": "2026-12-13T04:00:00Z"})
+    pipe.save_article({"id": "report-20261213-morning", "title": "T", "summary": "S", "sections": [], "published_at": "2026-12-13T04:00:00Z"})
     assert client.get("/api/podcast/news-articles").get_json()["count"] == 1
-    assert client.get("/api/podcast/news-articles/report-20261213").get_json()["article"]["title"] == "T"
+    assert client.get("/api/podcast/news-articles/report-20261213-morning").get_json()["article"]["title"] == "T"
     assert client.get("/api/podcast/news-articles/nope").status_code == 404
     st = client.get("/api/podcast/news-pipeline/status").get_json()
-    assert st["enabled"] is False and st["last_article"]["id"] == "report-20261213"
+    assert st["enabled"] is False and st["last_article"]["id"] == "report-20261213-morning"
     for path in ("/api/podcast/rss.xml", "/api/podcast/feed.xml", "/podcast/feed.xml"):
         r = client.get(path)
         assert r.status_code == 200 and r.content_type.startswith("application/rss+xml")
@@ -414,3 +414,164 @@ def test_hub_escapes_user_supplied_text():
     assert "function esc(" in js
     for raw in ("$" + "{c.content}", "$" + "{c.user_id}", "$" + "{a.preview", "$" + "{n.title ||", "$" + "{row.user_id}"):
         assert raw not in js, raw
+
+
+# ------------------------------------------------------------------ twice a day (12-hour slots, Copenhagen time)
+
+@pytest.mark.parametrize("utc,slot_id", [
+    ((2026, 12, 13, 4, 59), "20261212-evening"),   # 05:59 CET still belongs to yesterday's evening edition
+    ((2026, 12, 13, 5, 0), "20261213-morning"),    # 06:00 CET
+    ((2026, 12, 13, 16, 59), "20261213-morning"),  # 17:59 CET
+    ((2026, 12, 13, 17, 0), "20261213-evening"),   # 18:00 CET
+    ((2026, 12, 13, 23, 30), "20261213-evening"),
+    ((2026, 7, 1, 3, 59), "20260630-evening"),     # summer time: 05:59 CEST
+    ((2026, 7, 1, 4, 0), "20260701-morning"),      # 06:00 CEST
+])
+def test_slot_for_boundaries(utc, slot_id):
+    assert src.slot_for(datetime(*utc, tzinfo=timezone.utc))["slot_id"] == slot_id
+
+
+def test_two_editions_per_day_each_published_once(sandbox, monkeypatch):
+    from backend.services.podcast_service import get_episodes
+    monkeypatch.setenv(pipe.ENABLE_ENV, "1")
+    ap = str(sandbox / "a.json")
+    ids = []
+    for hour in (5, 17):  # 06:xx and 18:xx Copenhagen
+        f = src.collect_facts("http://x", http_get=fake_get, changes_fn=lambda: list(CHANGES),
+                              now=datetime(2026, 12, 13, hour, 10, tzinfo=timezone.utc), state={})
+        out = pipe.run_pipeline(publish=True, facts=f, use_llm=False, audio_fn=_audio_ok, articles_path=ap)
+        assert out["published"], out
+        ids.append(out["episode_id"])
+        assert pipe.run_pipeline(publish=True, facts=f, use_llm=False, audio_fn=_audio_ok, articles_path=ap)["skipped"] == "already_published"
+    assert ids == ["briefing-20261213-morning", "briefing-20261213-evening"]
+    eps = get_episodes()
+    assert len(eps) == 2
+    titles = " ".join(e["title"] for e in eps)
+    assert "morning edition" in titles and "evening edition" in titles
+    assert "Good morning" in next(e for e in eps if e["id"].endswith("morning"))["transcript"]
+    assert "Good evening" in next(e for e in eps if e["id"].endswith("evening"))["transcript"]
+
+
+def test_scheduled_run_exits_before_collecting_when_slot_is_done(sandbox, monkeypatch):
+    monkeypatch.setenv(pipe.ENABLE_ENV, "1")
+    ap = str(sandbox / "a.json")
+    pipe.save_article({"id": "report-20261213-morning", "title": "T", "summary": "S", "sections": [], "published_at": "x"}, ap)
+    def boom(*a, **k):
+        raise AssertionError("must not collect again")
+    monkeypatch.setattr(src, "collect_facts", boom)
+    out = pipe.run_pipeline(publish=True, now=NOW, articles_path=ap)
+    assert out["skipped"] == "already_published"
+
+
+def test_edition_shows_in_titles_and_changes_are_relative_to_last_briefing(sandbox):
+    prev = {"as_of": "2026-12-12T17:10:00Z", "block_height": 1122200, "mn2_usd_price": 3.9, "masternode_count": 81,
+            "nft_minted": 3, "last_pr": 209, "openers": ["Good evening, this is Nora Node."]}
+    f = src.collect_facts("http://x", http_get=fake_get, changes_fn=lambda: list(CHANGES), now=NOW, state=prev)
+    assert f["changes_new"] == [CHANGES[0]] and f["since_last"]["hours"] == 12.0
+    art = wr.template_article(f)
+    assert "morning report" in art["title"] and art["title"].startswith("MasterNoder")
+    changes_text = next(x for x in art["sections"] if x["id"] == "changes")["text"]
+    assert "1 new change merged since the last briefing" in changes_text and "Pull request 210" in changes_text and "209" not in changes_text
+    assert wr.validate_text(" ".join(x["text"] for x in art["sections"]), f) is None
+    assert "06:10 CET" in art["sections"][0]["text"]
+
+
+def test_style_hints_never_widen_the_allowed_numbers():
+    prev = {"as_of": "2026-12-12T17:10:00Z", "block_height": 1, "openers": ["Number 777888 was big."]}
+    f = src.collect_facts("http://x", http_get=fake_get, changes_fn=lambda: [], now=NOW, state=prev)
+    assert f["style"]["avoid_openers"] == ["Number 777888 was big."]
+    assert src.ungrounded_numbers("It was 777888 today", f) == ["777888"]
+
+
+# ------------------------------------------------------------------ AI writer
+
+def test_prompts_carry_angle_edition_and_recent_openers(facts):
+    f = dict(facts, style={"angle": "Open with a question.", "avoid_openers": ["Good morning, quiet chain."]})
+    for prompt in (wr.article_prompt(f), wr.script_prompt(f, wr.template_article(f))):
+        assert "Open with a question." in prompt and "Good morning, quiet chain." in prompt and "morning edition" in prompt
+    assert "Colour is welcome" in wr.script_prompt(f, wr.template_article(f))
+
+
+def test_llm_gets_one_retry_with_the_reason(facts):
+    seen = []
+    bad = json.loads(json.dumps(GOOD_ARTICLE))
+    bad["sections"][0]["text"] = "The chain is at block 9,999,999."
+    answers = [json.dumps(bad), json.dumps(GOOD_ARTICLE)]
+    def llm(system, prompt, max_tokens):
+        seen.append(prompt)
+        return answers[len(seen) - 1]
+    out = wr.write_article(facts, llm=llm)
+    assert out["writer"] == "llm" and out["attempts"] == 2
+    assert "previous answer was rejected" in seen[1] and "ungrounded_numbers:9,999,999" in seen[1]
+
+
+def test_llm_provider_selection_reads_documented_env(monkeypatch):
+    from backend.services import llm_service
+    monkeypatch.setattr(llm_service, "is_available", lambda: True)
+    monkeypatch.setattr(llm_service, "configured_providers", lambda: ["openai", "anthropic"])
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    calls = {}
+    def fake_complete(prompt, system_prompt=None, **kw):
+        calls.update(kw)
+        return llm_service.LLMResponse(success=True, content="{}")
+    monkeypatch.setattr(llm_service, "complete", fake_complete)
+    monkeypatch.delenv(wr.LLM_PROVIDER_ENV, raising=False)
+    assert wr.llm_status()["will_use"] == "openai" and wr.llm_status()["mode"] == "llm"
+    assert wr._default_llm("sys", "p", 100) == "{}" and "provider" not in calls and calls["timeout"] == wr.LLM_TIMEOUT_SEC
+    monkeypatch.setenv(wr.LLM_PROVIDER_ENV, "anthropic")
+    monkeypatch.setenv(wr.LLM_MODEL_ENV, "some-model")
+    wr._default_llm("sys", "p", 100)
+    assert calls["provider"] == "anthropic" and calls["model"] == "some-model"
+    assert "sk-test-not-real" not in json.dumps(wr.llm_status())
+
+
+def test_no_provider_means_template_mode(monkeypatch):
+    from backend.services import llm_service
+    monkeypatch.setattr(llm_service, "configured_providers", lambda: [])
+    assert wr.llm_status() == {"configured_providers": [], "forced_provider": None, "will_use": None, "mode": "template"}
+
+
+# ------------------------------------------------------------------ free for everyone + readable pages
+
+PREMIUM_EP = {"id": "ep-prem", "channel_id": "masternoder-main", "title": "Premium <b>legacy</b>", "premium": True,
+              "shop_item_id": "podcast-pro-pass", "published_at": "2026-06-18T11:00:00Z", "duration_sec": 1200,
+              "audio_url": "/static/audio/podcast/ep-prem.mp3", "description": "Old paid episode."}
+
+
+def test_everything_is_free(sandbox, monkeypatch):
+    from backend.services import podcast_service as ps, podcast_expansions_service as ex
+    assert ps.user_has_unlock("anyone", PREMIUM_EP) is True
+    row = ps.annotate_episode_access(PREMIUM_EP, "anyone")
+    assert row["unlocked"] is True and row["requires_premium"] is False
+    monkeypatch.setattr(ps, "get_episodes", lambda channel_id=None: [PREMIUM_EP])
+    root = ET.fromstring(ex.build_rss_feed())
+    assert [i.find("guid").text for i in root.findall("./channel/item")] == ["ep-prem"]
+
+
+def test_episode_page_is_plain_accessible_html(sandbox, monkeypatch, client):
+    from backend.services import podcast_service as ps
+    monkeypatch.setenv(pipe.ENABLE_ENV, "1")
+    f = src.collect_facts("http://x", http_get=fake_get, changes_fn=lambda: list(CHANGES), now=NOW, state={})
+    out = pipe.run_pipeline(publish=True, facts=f, use_llm=False, audio_fn=_audio_ok, articles_path=pipe._ARTICLES_FILE)
+    res = client.get("/podcast/episode/" + out["episode_id"])
+    html = res.get_data(as_text=True)
+    assert res.status_code == 200 and res.content_type.startswith("text/html")
+    assert '<html lang="en">' in html and "<main" in html and html.count("<h1") == 1 and "<h2" in html and "<h3" in html
+    assert "<audio controls" in html and 'alt="Cover art for' in html and "<time datetime=" in html
+    assert 'href="#main"' in html and "<script" not in html and "Not financial advice" in html
+    assert "MN2" in html and "M N 2" not in html  # the page shows the readable text, not the TTS spelling
+    assert "/podcast/report/report-20261213-morning" in html
+    rep = client.get("/podcast/report/" + out["article_id"])
+    assert rep.status_code == 200 and "<h1" in rep.get_data(as_text=True) and "<script" not in rep.get_data(as_text=True)
+    assert client.get("/podcast/episode/nope").status_code == 404 and client.get("/podcast/report/nope").status_code == 404
+    ps.add_episode(PREMIUM_EP)
+    legacy = client.get("/podcast/episode/ep-prem").get_data(as_text=True)
+    assert "Premium &lt;b&gt;legacy&lt;/b&gt;" in legacy and "<b>legacy</b>" not in legacy
+    assert "not available for this older episode" in legacy
+
+
+def test_rss_points_to_the_text_page(sandbox, monkeypatch):
+    from backend.services import podcast_service as ps, podcast_expansions_service as ex
+    monkeypatch.setattr(ps, "get_episodes", lambda channel_id=None: [PREMIUM_EP])
+    xml = ex.build_rss_feed()
+    assert "https://masternoder.dk/podcast/episode/ep-prem" in xml and "podcast:transcript" in xml

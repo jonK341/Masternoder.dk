@@ -8,7 +8,8 @@ Safety:
   * publish=True is refused unless PODCAST_NEWS_PIPELINE_ENABLED is set to 1/true/yes.
     It is OFF by default, so the scheduler entry (agent cron job "podcast_news_pipeline")
     does nothing until someone turns it on.
-  * One report and one episode per UTC day (ids report-YYYYMMDD / briefing-YYYYMMDD).
+  * One report and one episode per 12-hour edition: 06:00 and 18:00 Europe/Copenhagen
+    (ids report-YYYYMMDD-morning|evening / briefing-YYYYMMDD-morning|evening).
   * No audio -> no episode. The report is still published and the problem is returned in "warnings".
   * Too few live sources -> nothing is written. The pipeline never fills gaps with invented facts.
 """
@@ -117,10 +118,11 @@ def build_artifacts(facts: Dict[str, Any], *, use_llm: bool = True, llm: Optiona
     """Facts -> article + script + speech text (no side effects)."""
     article = writer.write_article(facts, llm=llm, use_llm=use_llm)
     script = writer.write_script(facts, article, llm=llm, use_llm=use_llm)
-    date = facts["date"].replace("-", "")
+    sid = facts.get("slot_id") or facts["date"].replace("-", "")
     return {
-        "article_id": f"report-{date}",
-        "episode_id": f"briefing-{date}",
+        "slot_id": sid,
+        "article_id": f"report-{sid}",
+        "episode_id": f"briefing-{sid}",
         "article": article,
         "script": script,
         "speech_text": writer.speech_text(script["segments"]),
@@ -131,7 +133,7 @@ def build_artifacts(facts: Dict[str, Any], *, use_llm: bool = True, llm: Optiona
 
 def write_review_files(out_dir: str, facts: Dict[str, Any], art: Dict[str, Any]) -> List[str]:
     os.makedirs(out_dir, exist_ok=True)
-    date = facts["date"]
+    date = art["slot_id"]
     files = {
         f"news-article-{date}.md": writer.article_markdown(art["article"], facts),
         f"episode-script-{date}.md": writer.script_markdown(art["script"], art["article"]["title"]),
@@ -169,6 +171,10 @@ def run_pipeline(
                 "hint": f"set {ENABLE_ENV}=1 to allow publishing; dry runs (publish=False) always work"}
 
     if facts is None:
+        if publish and not force:  # cheap exit: this 12-hour edition is already out, do not even collect
+            cur = sources.slot_for(now or datetime.now(timezone.utc))
+            if get_article(f"report-{cur['slot_id']}", articles_path):
+                return {"success": True, "published": False, "skipped": "already_published", "slot_id": cur["slot_id"]}
         facts = sources.collect_facts(base_url, http_get=http_get, changes_fn=changes_fn, now=now)
     if not sources.has_enough_facts(facts):
         res = {"success": False, "error": "insufficient_facts", "sources": facts.get("sources")}
@@ -207,15 +213,16 @@ def run_pipeline(
         if audio.get("success") and audio.get("audio_url"):
             episode = {
                 "id": art["episode_id"], "channel_id": EPISODE_CHANNEL,
-                "title": f"{writer.SHOW_NAME}: {writer.pretty_date(facts['date'])}",
+                "title": f"{writer.SHOW_NAME}, {writer.edition_name(facts)} edition: {writer.pretty_date(facts['date'])}",
                 "description": art["article"]["summary"],
                 "duration_sec": art["duration_sec"], "audio_url": audio["audio_url"],
                 "published_at": published_at, "view_count": 0, "play_count": 0, "share_count": 0,
                 "premium": False, "shop_item_id": None, "generator_intelligence": True,
                 "encode_profile": encode_profile, "assigned_agent": "reporter_agent",
-                "tags": ["news", "daily-briefing", "mn2", "platform"],
+                "tags": ["news", "daily-briefing", "mn2", "platform", writer.edition_name(facts)],
                 "platform_links": {}, "article_id": art["article_id"],
-                "transcript": art["speech_text"], "chapters": art["chapters"],
+                "transcript": "\n\n".join(seg["text"] for seg in art["script"]["segments"]),  # readable text, not the TTS spelling
+                "chapters": art["chapters"],
                 "source_digest": facts.get("digest"), "writer": art["script"]["writer"],
             }
         else:
@@ -228,7 +235,7 @@ def run_pipeline(
         "sections": art["article"]["sections"], "date": facts["date"], "published_at": published_at,
         "episode_id": episode["id"] if episode else None, "writer": art["article"]["writer"],
         "source_digest": facts.get("digest"), "sources_ok": facts.get("source_ok"),
-        "as_of": facts.get("as_of"),
+        "as_of": facts.get("as_of"), "slot": facts.get("slot"), "slot_id": art["slot_id"],
     }
     save_article(article_rec, articles_path)
     if episode:
@@ -241,7 +248,8 @@ def run_pipeline(
     except Exception as exc:
         result["warnings"].append(f"platform_news_failed:{str(exc)[:80]}")
     try:
-        sources.save_state(facts)
+        opener = (art["script"]["segments"][0]["text"].split(". ")[0] + ".")[:200]
+        sources.save_state(facts, opener=opener)
     except Exception as exc:
         result["warnings"].append(f"state_not_saved:{str(exc)[:80]}")
 
@@ -291,6 +299,7 @@ def status() -> Dict[str, Any]:
     last = arts[0] if arts else None
     return {
         "success": True, "enabled": pipeline_enabled(), "schedule": "agent cron job podcast_news_pipeline",
+        "cadence": "every 12 hours: 06:00 and 18:00 Europe/Copenhagen", "llm": writer.llm_status(),
         "articles": len(_read_articles()),
         "last_article": {k: last.get(k) for k in ("id", "title", "published_at", "episode_id", "writer")} if last else None,
     }

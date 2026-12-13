@@ -1,14 +1,14 @@
 {
-  "as_of": "2026-12-13T03:25:24Z",
+  "as_of": "2026-12-13T03:49:32Z",
   "chain": {
-    "block_height": 1122993,
-    "circulating_supply": 106149559.09839484,
+    "block_height": 1123012,
+    "circulating_supply": 106150509.09839484,
     "connections": 8,
     "daemon_version": "MasterNoder2 Core:1.3.1.1",
-    "difficulty": 173211.205952633,
+    "difficulty": 145703.7791271435,
     "masternode_count": 81,
-    "mn2_usd_price": 3.92203007,
-    "network_hashps": 12836163966139,
+    "mn2_usd_price": 3.93027362,
+    "network_hashps": 12378238971173,
     "onramp": {
       "funded_orders": 0,
       "onramp_volume_usd_24h": 0.0,
@@ -46,7 +46,7 @@
     }
   ],
   "date": "2026-12-13",
-  "digest": "c70898ad17ef2526",
+  "digest": "c01fb402c5819f40",
   "economy": {
     "boost_price_mn2": 0.1,
     "daily_cap_mn2": 0.15,
@@ -77,18 +77,19 @@
     ]
   },
   "explainer": {
-    "id": "nft-editions",
-    "text": "A numbered edition is one item out of a fixed supply, each with its own serial. Supply is capped, so a low serial is simply a different item, not a better one. On the resale market the seller sets the price and the house keeps a small fee.",
-    "topic": "How numbered NFT editions work"
+    "id": "wallet-safety",
+    "text": "Your recovery phrase is the wallet. Anyone who has it can move your coins, and nobody from a real team will ever ask for it. Write it down offline, and test a small transfer before you move a large one.",
+    "topic": "Keeping a wallet safe"
   },
   "history": {
-    "blocks_in_window": 1426,
-    "price_change_pct": 1.26,
+    "blocks_in_window": 1427,
+    "price_change_pct": 1.28,
     "price_high": 3.9451,
-    "price_low": 3.8783,
+    "price_low": 3.8805,
     "samples": 118,
-    "window_hours": 23.8
+    "window_hours": 23.9
   },
+  "local_time": "04:49",
   "news": [],
   "nft": {
     "editions": 9,
@@ -173,6 +174,8 @@
     "total_supply": 660
   },
   "since_last": {},
+  "slot": "morning",
+  "slot_id": "20261213-morning",
   "source_ok": 7,
   "sources": {
     "chain": {
@@ -196,5 +199,10 @@
     "nft": {
       "ok": true
     }
-  }
+  },
+  "style": {
+    "angle": "Open as if telling a friend what happened since they last checked: calm, specific, a little amused.",
+    "avoid_openers": []
+  },
+  "tz": "CET"
 }

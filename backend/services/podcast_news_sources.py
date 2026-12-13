@@ -22,6 +22,10 @@ import re
 import subprocess
 import urllib.request
 from datetime import datetime, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover
+    ZoneInfo = None  # type: ignore
 from typing import Any, Callable, Dict, List, Optional
 
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -41,6 +45,38 @@ _UNSAFE_CHANGE_RE = re.compile(
     re.I,
 )
 _PR_MERGE_RE = re.compile(r"Merge pull request #(\d+)")
+
+
+LOCAL_TZ_NAME = "Europe/Copenhagen"
+SLOT_HOURS = (6, 18)  # local hours at which the two daily editions are due
+
+
+def _local_tz():
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(LOCAL_TZ_NAME)
+        except Exception:
+            pass
+    return timezone(timedelta(hours=1), "CET")
+
+
+def slot_for(now: datetime, force: Optional[str] = None) -> Dict[str, str]:
+    """Which 12-hour edition a moment belongs to (Europe/Copenhagen).
+
+    morning = 06:00-17:59 local, evening = 18:00-05:59 local. Times before 06:00 belong to the
+    previous day's evening edition, so one slot is one episode however late the run starts.
+    """
+    local = now.astimezone(_local_tz())
+    if force in ("morning", "evening"):
+        slot, day = force, local.date()
+    elif SLOT_HOURS[0] <= local.hour < SLOT_HOURS[1]:
+        slot, day = "morning", local.date()
+    elif local.hour >= SLOT_HOURS[1]:
+        slot, day = "evening", local.date()
+    else:
+        slot, day = "evening", local.date() - timedelta(days=1)
+    return {"slot": slot, "slot_date": day.isoformat(), "slot_id": f"{day.strftime('%Y%m%d')}-{slot}",
+            "local_time": local.strftime("%H:%M"), "tz": local.tzname() or "CET"}
 
 
 def _iso(dt: Optional[datetime] = None) -> str:
@@ -278,7 +314,7 @@ def load_state(path: Optional[str] = None) -> Dict[str, Any]:
         return {}
 
 
-def save_state(facts: Dict[str, Any], path: Optional[str] = None) -> None:
+def save_state(facts: Dict[str, Any], path: Optional[str] = None, opener: Optional[str] = None) -> None:
     chain = facts.get("chain") or {}
     state = {
         "as_of": facts.get("as_of"),
@@ -287,6 +323,8 @@ def save_state(facts: Dict[str, Any], path: Optional[str] = None) -> None:
         "masternode_count": chain.get("masternode_count"),
         "nft_minted": (facts.get("nft") or {}).get("total_minted"),
         "last_pr": max([c["pr"] for c in facts.get("changes") or []] or [0]),
+        "slot_id": facts.get("slot_id"),
+        "openers": ((load_state(path).get("openers") or []) + ([opener] if opener else []))[-4:],
     }
     p = path or _STATE_FILE
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -360,12 +398,28 @@ EXPLAINERS: List[Dict[str, str]] = [
 ]
 
 
-def pick_explainer(date: str) -> Dict[str, str]:
+def pick_explainer(date: str, slot: str = "morning") -> Dict[str, str]:
     try:
         day = datetime.strptime(date, "%Y-%m-%d").timetuple().tm_yday
     except Exception:
         day = 0
-    return dict(EXPLAINERS[day % len(EXPLAINERS)])
+    return dict(EXPLAINERS[(day * 2 + (1 if slot == "evening" else 0)) % len(EXPLAINERS)])
+
+
+# Rotating angles keep the shows from sounding alike. The LLM writer is told which one to use today.
+ANGLES: List[str] = [
+    "Open with the single most surprising number from the facts, then explain what it means in one plain sentence.",
+    "Open with a short question the listener might actually have about MN2 today, and answer it with the facts.",
+    "Open as if telling a friend what happened since they last checked: calm, specific, a little amused.",
+    "Open with a tiny everyday comparison for the chain (a busy post office, a night shift) and keep it going lightly.",
+    "Open with the biggest change shipped to the site and why a regular visitor should care.",
+    "Open with a one-line weather report for the network (steady, busy, quiet) and back it with numbers.",
+]
+
+
+def pick_style(slot_id: str, openers: Optional[List[str]] = None) -> Dict[str, Any]:
+    idx = sum(ord(c) for c in slot_id) % len(ANGLES)
+    return {"angle": ANGLES[idx], "avoid_openers": [o for o in (openers or []) if o][-4:]}
 
 
 # --------------------------------------------------------------------------- collector
@@ -378,11 +432,16 @@ def collect_facts(
     now: Optional[datetime] = None,
     state: Optional[Dict[str, Any]] = None,
     change_days: int = 7,
+    slot: Optional[str] = None,
 ) -> Dict[str, Any]:
     base = (base_url or os.environ.get("PODCAST_NEWS_FACTS_BASE") or DEFAULT_FACTS_BASE).rstrip("/")
     get = http_get or http_get_json
     now = now or datetime.now(timezone.utc)
-    facts: Dict[str, Any] = {"as_of": _iso(now), "date": now.strftime("%Y-%m-%d"), "sources": {}}
+    sl = slot_for(now, slot)
+    facts: Dict[str, Any] = {
+        "as_of": _iso(now), "date": sl["slot_date"], "slot": sl["slot"], "slot_id": sl["slot_id"],
+        "local_time": sl["local_time"], "tz": sl["tz"], "sources": {},
+    }
 
     def fetch(name: str, path: str) -> Any:
         return get(base + path)
@@ -402,9 +461,12 @@ def collect_facts(
     step("news", lambda: normalise_news(fetch("news", "/api/news/platform?limit=30"), today=now))
     step("changes", (lambda: changes_fn()) if changes_fn else (lambda: collect_changes(days=change_days, now=now)))
 
-    facts["explainer"] = pick_explainer(facts["date"])
+    facts["explainer"] = pick_explainer(facts["date"], facts["slot"])
     st = state if state is not None else load_state()
     facts["since_last"] = since_last(facts, st)
+    if st.get("last_pr") and isinstance(facts.get("changes"), list):
+        facts["changes_new"] = [c for c in facts["changes"] if c["pr"] > int(st["last_pr"])]
+    facts["style"] = pick_style(facts["slot_id"], st.get("openers"))
     facts["source_ok"] = sum(1 for s in facts["sources"].values() if s.get("ok"))
     facts["digest"] = hashlib.sha256(
         json.dumps({k: v for k, v in facts.items() if k not in ("digest", "as_of")}, sort_keys=True, default=str).encode()
@@ -455,7 +517,7 @@ def allowed_numbers(facts: Dict[str, Any]) -> set:
                 allowed.add(m.replace(",", ""))
         elif isinstance(v, dict):
             for k, x in v.items():
-                if k in ("digest", "sources"):
+                if k in ("digest", "sources", "style"):
                     continue
                 walk(x)
         elif isinstance(v, (list, tuple)):
