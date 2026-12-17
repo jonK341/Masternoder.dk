@@ -31,6 +31,7 @@
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
     <link rel="stylesheet" href="/static/css/theme-timeline.css?v=20260614a">
     <link rel="stylesheet" href="/static/css/generator-v2.css?v=20261213a">
+    <link rel="stylesheet" href="/static/css/generator.css?v=20261110a">
     <link rel="stylesheet" href="/static/css/mn2-explorer-ww2.css?v=20261108b">
     <link rel="stylesheet" href="/static/css/mn2-generator-ww2.css?v=20261108b">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -294,18 +295,30 @@
                 <div class="gen-mn2-metric"><span>Live quote</span><strong id="genMn2Quote">—</strong></div>
                 <div class="gen-mn2-metric"><span>COGS ref job</span><strong id="genMn2CogsHint" title="Advisory cost from pricing service">—</strong></div>
             </div>
-            <div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-                <label style="display:flex;align-items:center;gap:8px;font-size:0.9rem;cursor:pointer;">
+            <div class="gen-pay-row">
+                <label>
                     <input type="checkbox" id="genPayWithMn2"> Pay with MN2
                 </label>
-                <label style="display:flex;align-items:center;gap:8px;font-size:0.88rem;">
+                <label>
                     Tier
-                    <select id="genMn2Tier" style="padding:6px 10px;border-radius:6px;background:#161b22;color:#fff;border:1px solid rgba(255,255,255,0.2);">
+                    <select id="genMn2Tier">
                         <option value="express">Express</option>
                         <option value="premium">Premium</option>
                         <option value="ultra">Ultra</option>
                     </select>
                 </label>
+            </div>
+            <div class="gen-addon-chain" id="genAddonChain">
+                <h3>Addon chain</h3>
+                <p>Fees apply when Pay with MN2 is on. Rewards credit when that paid job finishes. A later link turns on only after the ones before it.</p>
+                <ol>
+                    <li><label><span><input type="checkbox" data-addon="vision_monitor"> Vision monitor</span><small>fee 0.02 MN2 · reward +0.004</small></label></li>
+                    <li><label><span><input type="checkbox" data-addon="narration"> Voiceover</span><small>fee 0.015 MN2 · reward +0.003</small></label></li>
+                    <li><label><span><input type="checkbox" data-addon="multi_ai"> Multi-AI</span><small>fee 0.025 MN2 · reward +0.005</small></label></li>
+                    <li><label><span><input type="checkbox" data-addon="category_boost"> Category boost</span><small>fee 0.01 MN2 · reward +0.003</small></label></li>
+                    <li><label><span><input type="checkbox" data-addon="express_lane"> Express lane</span><small>fee 0.04 MN2 · reward +0.002</small></label></li>
+                </ol>
+                <p class="gen-addon-totals" id="genAddonTotals">No addon fees until you pay with MN2.</p>
             </div>
             <div class="gen-mn2-actions">
                 <a href="/shop">Pay with MN2 in Shop</a>
@@ -318,7 +331,7 @@
         </div>
 
         <div id="gen-hub-panel-create" class="gen-hub-panel active" role="tabpanel" data-gen-hub-panel="create">
-        <p class="gen-pay-jump">Paying with MN2? Set balance, tier, and Pay-with-MN2 on the
+        <p class="gen-pay-jump">Paying with MN2? Set balance, tier, addon chain, and Pay-with-MN2 on the
             <button type="button" data-gen-hub-go="pay">MN2 pay</button> tab (settings stay applied when you generate).
         </p>
         <section class="gv2" id="genV2" aria-label="Generator v2">
@@ -344,6 +357,7 @@
             <div id="gv2Jobs">Loading...</div><pre id="gv2Diag"></pre>
         </section>
         <script>if(/[?&]v=1\b/.test(location.search))document.body.classList.add('gen-classic');</script>
+        <div class="gen-create-layout">
         <div class="gen-card" id="genMainCard">
             <div class="gen-card-header">
                 <h2><i class="fas fa-play-circle"></i> Mission control</h2>
@@ -458,6 +472,22 @@
                 <div id="clipsList" style="margin-top:16px;"></div>
             </div>
         </div>
+        <aside class="gen-vision" id="genVisionMonitor" aria-live="polite">
+            <header>
+                <span><i class="fas fa-tv" aria-hidden="true"></i> Vision monitor</span>
+                <span id="genVisionState">Idle</span>
+            </header>
+            <div class="gen-vision-screen" id="genVisionScreen" data-state="idle">
+                <p class="gen-vision-stage" id="genVisionStage">Waiting for a job. The monitor follows stage, percent, and job id while a video encodes.</p>
+                <div class="gen-vision-bar" aria-hidden="true"><span id="genVisionBar"></span></div>
+                <div class="gen-vision-meta">
+                    <span id="genVisionPct">0%</span>
+                    <span id="genVisionJob"></span>
+                </div>
+            </div>
+            <p>First link in the MN2 addon chain. Turn it on under MN2 pay to add its fee and finish reward.</p>
+        </aside>
+        </div>
 
         <div class="gen-card" id="recentClipsCard" style="display:none;">
             <h3 class="gen-label" style="margin-bottom:12px;">Mine seneste klip</h3>
@@ -528,6 +558,42 @@
         window.API_BASE = API_BASE;
         var isGenerating = false;
         var pollCancel = false;
+
+        function addonInputs() {
+            return Array.prototype.slice.call(document.querySelectorAll('#genAddonChain input[data-addon]'));
+        }
+        function selectedAddonIds() {
+            return addonInputs().filter(function (el) { return el.checked; }).map(function (el) {
+                return el.getAttribute('data-addon');
+            });
+        }
+        function enforceAddonChain(changed) {
+            var inputs = addonInputs();
+            var idx = inputs.indexOf(changed);
+            if (idx < 0) return;
+            inputs.forEach(function (el, i) {
+                if (changed.checked && i <= idx) el.checked = true;
+                if (!changed.checked && i >= idx) el.checked = false;
+            });
+        }
+        function syncVisionMonitor(opts) {
+            opts = opts || {};
+            var screen = document.getElementById('genVisionScreen');
+            if (!screen) return;
+            if (opts.state) {
+                screen.dataset.state = opts.state;
+                var label = document.getElementById('genVisionState');
+                if (label) label.textContent = opts.state === 'run' ? 'Live' : (opts.state === 'done' ? 'Done' : 'Idle');
+            }
+            var stage = document.getElementById('genVisionStage');
+            var pct = document.getElementById('genVisionPct');
+            var bar = document.getElementById('genVisionBar');
+            var job = document.getElementById('genVisionJob');
+            if (stage && opts.stage != null) stage.textContent = opts.stage;
+            if (pct && opts.pct != null) pct.textContent = opts.pct;
+            if (bar && opts.width != null) bar.style.width = opts.width;
+            if (job && opts.job != null) job.textContent = opts.job ? ('Job ' + opts.job) : '';
+        }
 
         function setMode(m) {
             document.querySelectorAll('.gen-tab').forEach(t => t.classList.remove('active'));
@@ -859,12 +925,38 @@
                 var d = await r.json();
                 var sel = document.getElementById('configCategory');
                 if (!sel || !d.categories) return;
-                sel.innerHTML = d.categories.map(function(c) {
+                var sections = (d.sections || []).slice().sort(function(a, b) {
+                    return (a.order || 0) - (b.order || 0);
+                });
+                var bySection = {};
+                d.categories.forEach(function(c) {
+                    var sid = c.section_id || 'general';
+                    if (!bySection[sid]) bySection[sid] = [];
+                    bySection[sid].push(c);
+                });
+                function optionHtml(c) {
                     var id = c.id || c.name || 'general';
                     var name = c.name || id;
                     var bonus = c.bonus_unified_points ? (' (+' + c.bonus_unified_points + ' pts)') : '';
                     return '<option value="' + id + '">' + name + bonus + '</option>';
-                }).join('');
+                }
+                var html = [];
+                var used = {};
+                sections.forEach(function(sec) {
+                    var items = bySection[sec.id];
+                    if (!items || !items.length) return;
+                    used[sec.id] = true;
+                    html.push('<optgroup label="' + (sec.name || sec.id) + '">');
+                    items.forEach(function(c) { html.push(optionHtml(c)); });
+                    html.push('</optgroup>');
+                });
+                Object.keys(bySection).forEach(function(sid) {
+                    if (used[sid]) return;
+                    html.push('<optgroup label="' + sid + '">');
+                    bySection[sid].forEach(function(c) { html.push(optionHtml(c)); });
+                    html.push('</optgroup>');
+                });
+                sel.innerHTML = html.join('');
             } catch (e) {}
         }
 
@@ -1085,6 +1177,7 @@
             progBar.style.width = '5%';
             progPct.textContent = '...';
             progStage.textContent = 'Starter';
+            syncVisionMonitor({ state: 'run', stage: 'Starter', pct: '…', width: '5%', job: '' });
             const userId = localStorage.getItem('game_user_id') || 'default_user';
             let profileSnapshot = null;
             try {
@@ -1160,6 +1253,8 @@
                 if (styleVal) body.style_preset = styleVal;
                 if (toneVal) body.theme_tone = toneVal;
                 if (twistVal) body.creative_twist = twistVal;
+                var addonIds = selectedAddonIds();
+                if (addonIds.length) body.mn2_addons = addonIds;
                 if (payMn2) {
                     body.pay_with_mn2 = true;
                     body.mn2_tier = mn2TierForEnc;
@@ -1218,6 +1313,7 @@
                     jobIdVal.textContent = docId;
                     jobIdEl.style.display = 'block';
                 }
+                syncVisionMonitor({ state: 'run', stage: 'Encoding runs in background.', pct: '5%', width: '5%', job: docId });
                 if (btnCopyJob) btnCopyJob.onclick = function() { try { navigator.clipboard.writeText(docId); btnCopyJob.textContent = 'Kopieret!'; setTimeout(function(){ btnCopyJob.textContent = 'Kopier ID'; }, 2000); } catch (e) {} };
                 let attempts = 0;
                 let lastProgress = 5;
@@ -1244,11 +1340,13 @@
                         if (p > lastProgress) lastProgress = p;
                         progBar.style.width = p + '%';
                         progPct.textContent = p + '%';
+                        syncVisionMonitor({ state: 'run', width: p + '%', pct: p + '%' });
                         var stageLine = formatSegmentProgress(pd.message || pd.stage || pd.status || 'Behandler', pd.encode_stage || pd.stage);
                         if (pd.storyline_preview && String(pd.storyline_preview).trim()) {
                             stageLine = stageLine + ' · ' + String(pd.storyline_preview).trim().slice(0, 100);
                         }
                         progStage.textContent = stageLine;
+                        syncVisionMonitor({ state: 'run', stage: stageLine });
                         if (pd.status === 'completed' || pd.status === 'done' || p >= 100) {
                             st.className = 'gen-status done';
                             const videoUrl = (pd.video_url || (API_BASE + '/api/documentary/video/' + docId));
@@ -1256,6 +1354,7 @@
                             st.innerHTML = '<i class="fas fa-check"></i> Færdig!';
                             progBar.style.width = '100%';
                             progPct.textContent = '100%';
+                            syncVisionMonitor({ state: 'done', stage: 'Mission complete', pct: '100%', width: '100%' });
                             progBox.style.display = 'none';
                             if (mainCard) mainCard.classList.remove('gen-progress-active');
                             var finishBox = document.getElementById('genFinishBox');
@@ -1753,9 +1852,11 @@
             var duration = durEl ? parseInt(durEl.value, 10) || 180 : 180;
             var shortClip = shortEl ? shortEl.checked : false;
             var tier = (tierEl && tierEl.value) ? tierEl.value : 'express';
+            var addonIds = (typeof selectedAddonIds === 'function') ? selectedAddonIds() : [];
             var quoteUrl = '/api/generator/pricing?duration=' + encodeURIComponent(duration)
                 + '&short_clip=' + (shortClip ? '1' : '0')
-                + '&tier=' + encodeURIComponent(tier);
+                + '&tier=' + encodeURIComponent(tier)
+                + (addonIds.length ? ('&addons=' + encodeURIComponent(addonIds.join(','))) : '');
             var tasks = [
                 bridge.loadBalance().then(function (bal) {
                     if (!bal || !bal.success) return;
@@ -1773,7 +1874,15 @@
                     if (packEl && express != null) packEl.textContent = bridge.fmtMn2(express, 4) + ' MN2 express';
                     var q = p.quote || (p.tiers && p.tiers[tier]) || {};
                     if (quoteEl && q.price_mn2 != null) {
+                        var fee = q.addon_fee_mn2 || 0;
+                        var reward = q.addon_reward_mn2 || 0;
                         quoteEl.textContent = bridge.fmtMn2(q.price_mn2, 4) + ' MN2 · earn +' + bridge.fmtMn2(q.earn_on_finish_mn2 || p.earn_on_finish_mn2 || 0, 4);
+                        var totals = document.getElementById('genAddonTotals');
+                        if (totals) {
+                            totals.textContent = addonIds.length
+                                ? ('Chain fee ' + bridge.fmtMn2(fee, 4) + ' MN2 · chain reward +' + bridge.fmtMn2(reward, 4) + ' MN2')
+                                : 'No addon fees until a link is on.';
+                        }
                     }
                     var cogsEl = document.getElementById('genMn2CogsHint');
                     var cogs = p.cogs_advisory || {};
@@ -1804,6 +1913,12 @@
             ['configDuration', 'configShortClip', 'genMn2Tier', 'genPayWithMn2'].forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el) el.addEventListener('change', function () { refreshGeneratorMn2Strip(false); });
+            });
+            addonInputs().forEach(function (el) {
+                el.addEventListener('change', function () {
+                    enforceAddonChain(el);
+                    refreshGeneratorMn2Strip(false);
+                });
             });
         });
     </script>
