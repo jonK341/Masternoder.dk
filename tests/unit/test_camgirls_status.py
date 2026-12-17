@@ -21,9 +21,13 @@ def test_platform_status_includes_tech_and_todos():
     assert explorer.get("url")
     assert explorer.get("studio_path") == "/camgirls/"
     assert explorer.get("nginx_required") is False
+    scale = out.get("roster_scale") or {}
+    assert scale.get("target") == 250
+    assert scale.get("current") == out.get("performers_count")
+    assert "waves" in scale
     milestone = roster_milestone(15)
     assert milestone.get("performers", 0) >= 15
-    assert milestone.get("ok") is True
+    assert milestone.get("ok") is True  # pragma: allowlist secret
     roster = out.get("performers") or []
     assert roster
     first = roster[0]
