@@ -329,6 +329,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_write = sub.add_parser("write-example-config", help="Write default config.json")
     p_write.add_argument("--path", type=Path, default=None)
 
+    p_heal = sub.add_parser(
+        "heal-stores",
+        help="Heal or quarantine corrupt limb JSON stores (place_jobs Extra data, etc.)",
+    )
+    p_heal.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="Override mn2_limb_daemon/data path",
+    )
+
     return parser
 
 
@@ -361,6 +372,46 @@ def main(argv: list[str] | None = None) -> int:
         path = args.path or (Path(__file__).resolve().parent / "config.json")
         save_config(DEFAULT_CONFIG, path)
         print(f"Wrote {path}")
+        return 0
+
+    if args.cmd == "heal-stores":
+        _ensure_path()
+        from mn2_limb_daemon.heal_stores import (
+            STORE_DEFAULTS,
+            heal_all_stores,
+            heal_store_file,
+            place_store_is_outdated,
+        )
+
+        daemon_dir = Path(__file__).resolve().parent
+        if args.data_dir is not None:
+            data_dir = Path(args.data_dir)
+            results = [
+                heal_store_file(data_dir / name, default=default)
+                for name, default in STORE_DEFAULTS.items()
+            ]
+        else:
+            results = heal_all_stores(daemon_dir)
+        for row in results:
+            status = row.get("status")
+            path = row.get("path")
+            if status == "ok":
+                print(f"OK          {path}")
+            elif status == "healed":
+                print(f"HEALED      {path} docs={row.get('doc_count')}")
+            elif status == "quarantined":
+                print(f"QUARANTINED {path} -> {row.get('backup')}")
+                if row.get("hint"):
+                    print(f"            {row['hint']}")
+            elif status in ("missing", "empty"):
+                print(f"{status.upper():11} {path}")
+            else:
+                print(f"{status} {path} {row}")
+        if place_store_is_outdated(daemon_dir):
+            print(
+                "WARNING: place_store.py still uses json.load — run: git pull origin main",
+                file=sys.stderr,
+            )
         return 0
 
     tools, _cfg = _load_tools(args.config)
