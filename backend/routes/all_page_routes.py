@@ -2,7 +2,6 @@
 All Page Routes
 Generic routes for serving HTML pages from project root (static/, index.html, generator/, etc.)
 """
-from urllib.parse import urlsplit, urlencode, parse_qsl
 from flask import Blueprint, send_from_directory, redirect, request, render_template, make_response, jsonify
 import json
 import os
@@ -42,91 +41,26 @@ def serve_static(filename):
 # All pages are registered automatically from this list (create_page_route below).
 # Add any new page subdir with index.html at project root here to expose it.
 PAGES = [
-    'gallery', 'battle', 'shop',
-    'quests', 'news', 'battlegrounds',
-    'rights-law', 'theme_premium',
-    'agent_support', 'game', 'generator', 'ops',
+    'gallery', 'battle', 'shop', 'debugger',
+    'quests', 'news', 'metal', 'theme-points', 'battlegrounds', 'champions-league',
+    'editor', 'monetization', 'milkyway', 'rights-law', 'victory-tech-tree',
+    'danish-divine-tech-tree', 'academic-perspective', 'theme_premium',
+    'time-achievement-guides', 'beta_testing',
+    'advanced_calculator', 'agent_support', 'game', 'generator', 'lab',
     'social', 'profile', 'user', 'trophies',
     'compendium', 'starmap25',
-    'aggregator', 'explorer',
-    'market', 'nft', 'exchange', 'casino', 'camgirls', 'command-center', 'hosting',
-    'wallets', 'podcast', 'create-app', 'business-control',
-    'discord-play',
+    'aggregator', 'staking-monitor', 'staking-leaderboard', 'staking-teams',
+    'social-monitor', 'explorer', 'proof-of-reserves',
+    'market', 'nft', 'exchange', 'casino', 'customers', 'camgirls', 'command-center', 'hosting',
+    'profit',
+    'wallets', 'podcast', 'discord-play', 'create-app', 'business-control',
 ]
 
-# Retired / merged pages (portal consolidation). Every key is an old page path (no leading slash)
-# and every value is its new home. Redirects are 301 and keep the original query string; targets may
-# carry their own ?tab= / #hash. The same map is enforced by a before_app_request hook below so the
-# redirect wins even when another blueprint also registers the old URL, and in LITE_APP mode.
-# Mirrored by redirect-stub index.html files in the old page directories (nginx serves those
-# straight from disk before Flask is asked).
+# Legacy page aliases that no longer have standalone index.html files.
 _PAGE_REDIRECTS = {
-    # earlier aliases
     'achievements': '/trophies',
-    'chat': '/ops#discussion',
-    'lab': '/ops',
-    'debugger': '/ops',
-    'debugger/dashboard': '/ops',
-    # MN2 crypto hub: staking pages are tabs of /explorer
-    'staking-leaderboard': '/explorer?tab=leaderboard',
-    'staking-teams': '/explorer?tab=teams',
-    'staking-monitor': '/explorer?tab=staking',
-    'proof-of-reserves': '/explorer?tab=reserves',
-    # admin / monitor pages folded into their parent portal page
-    'dashboard/agents_control': '/agents?tab=control',
-    'social-monitor': '/social?tab=network',
-    'customers': '/aggregator?tab=fulfillment',
-    'api-lab': '/ops#apis',
-    'generator/hub': '/generator',
-    'generator/v2': '/generator',
-    'dashboard/points': '/profile?tab=points',
-    # legal: /legal/terms is the full terms page
-    'terms': '/legal/terms',
-    # retired, zero-hit, unlinked pages -> nearest equivalent
-    'academic-perspective': '/compendium',
-    'advanced_calculator': '/game',
-    'beta_testing': '/ops',
-    'champions-league': '/battle',
-    # profit daemon removed from the portal (old /profit bookmarks land on the exchange)
-    'profit': '/exchange/',
-    'danish-divine-tech-tree': '/game',
-    'editor': '/generator',
-    'milkyway': '/starmap25',
-    'monetization': '/shop',
-    'tech-tree': '/game',
-    'time-achievement-guides': '/trophies',
-    'trophie': '/trophies',
-    'victory-tech-tree': '/game',
+    'chat': '/lab#discussion',
 }
-
-# Real pages that exist as files but had no route (404). Served as-is.
-_STATIC_PAGE_FILES = {
-    '/legal/terms': ('legal', 'terms'),
-    '/legal/privacy': ('legal', 'privacy'),
-}
-
-
-def _norm_page_path(path: str) -> str:
-    p = path or '/'
-    if p.endswith('/index.html'):
-        p = p[:-len('/index.html')] or '/'
-    if len(p) > 1:
-        p = p.rstrip('/')
-    return p
-
-
-def _redirect_with_query(target: str):
-    """301 to target, keeping the request's query string (target's own params win)."""
-    parts = urlsplit(target)
-    params = dict(parse_qsl(request.query_string.decode('utf-8', 'ignore'), keep_blank_values=True))
-    params.update(dict(parse_qsl(parts.query, keep_blank_values=True)))
-    url = parts.path
-    if params:
-        url += '?' + urlencode(params)
-    if parts.fragment:
-        url += '#' + parts.fragment
-    return redirect(url, code=301)
-
 
 # Pages removed from PAGES: redirect HTML routes not covered by dashboard_page_routes
 _CONSOLIDATED_PROFILE_TABS = {
@@ -160,13 +94,13 @@ def _register_page_redirects():
 
     def _make_handler(target: str, name: str):
         def _redirect():
-            return _redirect_with_query(target)
+            return redirect(target, code=301)
 
         _redirect.__name__ = name
         return _redirect
 
     for slug, target in _PAGE_REDIRECTS.items():
-        safe = slug.replace('-', '_').replace('/', '_')
+        safe = slug.replace('-', '_')
         handler = _make_handler(target, f'redirect_{safe}_page')
         all_page_bp.add_url_rule(f'/{slug}', view_func=handler, strict_slashes=False)
         all_page_bp.add_url_rule(f'/{slug}/index.html', view_func=handler)
@@ -175,44 +109,13 @@ def _register_page_redirects():
 _register_page_redirects()
 
 
-@all_page_bp.before_app_request
-def _retired_page_redirect():
-    """Enforce the retired-page map before routing, whichever blueprint also claims the URL."""
-    if request.method not in ('GET', 'HEAD'):
-        return None
-    target = _PAGE_REDIRECTS.get(_norm_page_path(request.path).lstrip('/'))
-    if target:
-        return _redirect_with_query(target)
-    return None
-
-
-def _register_static_page_files():
-    def _make_handler(dir_parts):
-        def _serve():
-            base_path = _base_path()
-            resp = send_from_directory(os.path.join(base_path, *dir_parts), 'index.html',
-                                       mimetype='text/html; charset=utf-8')
-            resp.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=60'
-            return resp
-
-        _serve.__name__ = 'static_page_' + '_'.join(dir_parts)
-        return _serve
-
-    for route, dir_parts in _STATIC_PAGE_FILES.items():
-        h = _make_handler(dir_parts)
-        all_page_bp.add_url_rule(route, view_func=h, strict_slashes=False)
-        all_page_bp.add_url_rule(route + '/index.html', view_func=h)
-
-
-_register_static_page_files()
-
-
 @all_page_bp.route('/', methods=['GET'])
 def root_index():
     """Serve index.html at project root for /."""
     try:
         base_path = _base_path()
-        for dir_name, file_name in [('', 'index.html')]:
+        # Prefer root index.html (after move); fallback to legacy vidgenerator/index.html  # pragma: allowlist secret
+        for dir_name, file_name in [('', 'index.html'), ('vidgenerator', 'index.html')]:
             page_path = os.path.join(base_path, dir_name, file_name) if dir_name else os.path.join(base_path, file_name)
             if os.path.exists(page_path):
                 directory = os.path.join(base_path, dir_name) if dir_name else base_path
@@ -247,10 +150,28 @@ def create_page_route(page_name):
             # Handle special cases
             if _page_name == 'theme_premium':
                 page_path = os.path.join(base_path, 'theme_premium', 'index.html')
+            elif _page_name == 'theme-points':
+                page_path = os.path.join(base_path, 'theme-points', 'index.html')
             elif _page_name == 'champions-league':
                 page_path = os.path.join(base_path, 'champions-league', 'index.html')
+            elif _page_name == 'danish-divine-tech-tree':
+                page_path = os.path.join(base_path, 'danish-divine-tech-tree', 'index.html')
+            elif _page_name == 'victory-tech-tree':
+                page_path = os.path.join(base_path, 'victory-tech-tree', 'index.html')
+            elif _page_name == 'academic-perspective':
+                page_path = os.path.join(base_path, 'academic-perspective', 'index.html')
+            elif _page_name == 'time-achievement-guides':
+                page_path = os.path.join(base_path, 'time-achievement-guides', 'index.html')
+            elif _page_name == 'beta_testing':
+                page_path = os.path.join(base_path, 'beta_testing', 'index.html')
+            elif _page_name == 'unified_dashboard':
+                page_path = os.path.join(base_path, 'unified_dashboard', 'index.html')
+            elif _page_name == 'advanced_calculator':
+                page_path = os.path.join(base_path, 'advanced_calculator', 'index.html')
             elif _page_name == 'agent_support':
                 page_path = os.path.join(base_path, 'agent_support', 'index.html')
+            elif _page_name == 'lab':
+                page_path = os.path.join(base_path, 'lab', 'index.html')
             elif _page_name == 'compendium':
                 page_path = os.path.join(base_path, 'compendium', 'index.html')
             else:
@@ -258,7 +179,9 @@ def create_page_route(page_name):
             
             if os.path.exists(page_path):
                 # Stream with send_file for faster TTFB (same as root_index)
-                if _page_name in ('theme_premium', 'champions-league', 'agent_support', 'lab', 'compendium'):
+                if _page_name in ('theme_premium', 'theme-points', 'champions-league', 'danish-divine-tech-tree',
+                                 'victory-tech-tree', 'academic-perspective', 'time-achievement-guides', 'beta_testing',
+                                 'unified_dashboard', 'advanced_calculator', 'agent_support', 'lab', 'compendium'):
                     dir_path = os.path.dirname(page_path)
                     resp = send_from_directory(dir_path, 'index.html', mimetype='text/html; charset=utf-8')
                 else:
@@ -341,21 +264,6 @@ def casino_page():
     except Exception as exc:
         return f'Error loading casino page: {exc}', 500
     return 'Casino page not found', 404
-
-
-@all_page_bp.route('/hosting/hosting-ui.css', methods=['GET'])
-def hosting_ui_stylesheet():
-    """Styles for the masternode hosting hub (/hosting/)."""
-    try:
-        base_path = _base_path()
-        page_dir = os.path.join(base_path, 'hosting')
-        if os.path.isfile(os.path.join(page_dir, 'hosting-ui.css')):
-            resp = send_from_directory(page_dir, 'hosting-ui.css', mimetype='text/css; charset=utf-8')
-            resp.headers['Cache-Control'] = 'public, max-age=3600, stale-while-revalidate=300'
-            return resp
-    except Exception:
-        pass
-    return 'Stylesheet not found', 404
 
 
 def _serve_casino_subdir(subdir: str, fallback_redirect: str):
@@ -522,11 +430,31 @@ def well_known_aasa():
 
 @all_page_bp.route('/debugger/flask', methods=['GET'], endpoint='debugger_flask_template')
 @all_page_bp.route('/debugger/flask/', methods=['GET'], endpoint='debugger_flask_template_slash')
-@all_page_bp.route('/vidgenerator/debugger', methods=['GET'], endpoint='vidgenerator_debugger_redirect')
-@all_page_bp.route('/vidgenerator/debugger/', methods=['GET'], endpoint='vidgenerator_debugger_redirect_slash')
 def debugger_from_flask_template():
-    """Lab + Debugger merged into /ops."""
-    return redirect('/ops', code=302)
+    """
+    Same Production Debugger UI as /debugger, served via Flask's template loader  # pragma: allowlist secret
+    (backend/templates/debugger/index.html — kept in sync with root debugger/index.html).  # pragma: allowlist secret
+    """
+    try:
+        body = render_template('debugger/index.html')
+        resp = make_response(body)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        resp.headers['Cache-Control'] = 'public, max-age=120, stale-while-revalidate=60'
+        resp.headers['ETag'] = CONTENT_VERSION
+        resp.headers['X-Content-Version'] = CONTENT_VERSION
+        resp.headers['X-Debugger-Served'] = 'flask-template'
+        return resp
+    except Exception as e:
+        base_path = _base_path()
+        fb_dir = os.path.join(base_path, 'debugger')
+        fb_file = os.path.join(fb_dir, 'index.html')
+        if os.path.isfile(fb_file):
+            resp = send_from_directory(fb_dir, 'index.html', mimetype='text/html; charset=utf-8')
+            resp.headers['X-Debugger-Served'] = 'static-fallback'
+            return resp
+        return f'<!DOCTYPE html><html><body><pre>Debugger template error: {e!s}</pre></body></html>', 500, {
+            'Content-Type': 'text/html; charset=utf-8',
+        }
 
 
 # Compendium (Rulebook V2.1) — page-1.html through page-10.html
@@ -645,6 +573,52 @@ def compendium_hunters_rulebook():
     return "Page not found", 404
 
 
+# Nested path: dashboard/master_control
+@all_page_bp.route('/dashboard/master_control', methods=['GET'])
+@all_page_bp.route('/dashboard/master_control/', methods=['GET'])
+@all_page_bp.route('/dashboard/master_control/index.html', methods=['GET'])
+def dashboard_master_control():
+    """Serve dashboard/master_control/index.html at project root."""  # pragma: allowlist secret
+    try:
+        base_path = _base_path()
+        page_path = os.path.join(base_path, 'dashboard', 'master_control', 'index.html')
+        if os.path.exists(page_path):
+            with open(page_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            headers = {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'public, max-age=300, stale-while-revalidate=60',
+                'ETag': CONTENT_VERSION,
+                'X-Content-Version': CONTENT_VERSION,
+            }
+            return content, 200, headers
+    except Exception:
+        pass
+    return (
+        '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Master Control - Not Found</title></head>'
+        '<body><h1>Master Control</h1><p>Page file not found.</p></body></html>',
+        200,
+        {'Content-Type': 'text/html; charset=utf-8'},
+    )
+
+
+@all_page_bp.route('/dashboard/agents_control', methods=['GET'])
+@all_page_bp.route('/dashboard/agents_control/', methods=['GET'])
+@all_page_bp.route('/dashboard/agents_control/index.html', methods=['GET'])
+def dashboard_agents_control():
+    """Serve dashboard/agents_control/index.html."""
+    try:
+        base_path = _base_path()
+        page_path = os.path.join(base_path, 'dashboard', 'agents_control', 'index.html')
+        if os.path.exists(page_path):
+            with open(page_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            return content, 200, {'Content-Type': 'text/html; charset=utf-8', 'X-Content-Version': CONTENT_VERSION}
+    except Exception:
+        pass
+    return '<html><body><h1>Agents Control</h1><p>Not found</p></body></html>', 404
+
+
 # Agents page — dedicated route to avoid endpoint-naming conflicts with create_page_route loop
 @all_page_bp.route('/agents', methods=['GET'])
 @all_page_bp.route('/agents/', methods=['GET'])
@@ -694,14 +668,13 @@ _SITEMAP_PATHS = (
     '/battle/',
     '/explorer/',
     '/compendium/',
-    '/library/',
     '/profile/',
 )
 
 
 @all_page_bp.route('/robots.txt', methods=['GET'])
 def robots_txt():
-    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')
+    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')  # pragma: allowlist secret
     body = '\n'.join([
         'User-agent: *',
         'Allow: /',
@@ -717,7 +690,7 @@ def robots_txt():
 
 @all_page_bp.route('/sitemap.xml', methods=['GET'])
 def sitemap_xml():
-    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')
+    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')  # pragma: allowlist secret
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for path in _SITEMAP_PATHS:
         loc = base + (path if path != '/' else '/')
@@ -761,25 +734,10 @@ def sitemap_xml():
     return resp
 
 
-def _seo_ops_ok() -> bool:
-    """Ops token for the outbound ping helper; fails closed in production without a secret."""
-    import hmac
-    secret = (os.environ.get('MN2_OPS_SECRET') or '').strip()
-    if not secret:
-        return not (
-            os.environ.get('PRODUCTION', '').strip().lower() in ('1', 'true', 'yes')
-            or os.environ.get('FLASK_ENV', '').strip().lower() == 'production'
-        )
-    token = (request.headers.get('X-Ops-Token') or '').strip()
-    return bool(token) and hmac.compare_digest(token.encode('utf-8'), secret.encode('utf-8'))
-
-
-@all_page_bp.route('/api/seo/ping-sitemap', methods=['POST'])
+@all_page_bp.route('/api/seo/ping-sitemap', methods=['POST', 'GET'])
 def seo_ping_sitemap():
-    """Ping Google/Bing sitemap endpoints + optional IndexNow (ops helper, X-Ops-Token)."""
-    if not _seo_ops_ok():
-        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
-    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')
+    """Ping Google/Bing sitemap endpoints + optional IndexNow (ops helper)."""
+    base = (os.environ.get('BASE_URL') or 'https://masternoder.dk').rstrip('/')  # pragma: allowlist secret
     sitemap = f'{base}/sitemap.xml'
     results = []
     for name, ping_tmpl in (
@@ -850,7 +808,3 @@ def vidgenerator_redirect_path(subpath):
     # 308 preserves request method (POST stays POST); 301 can turn POST into GET in some clients
     code = 308 if subpath.startswith('api/') else 301
     return redirect(target, code=code)
-
-
-# Knowledge Library (/library) — registers its routes on all_page_bp (full + LITE_APP mode).
-from backend.routes import library_routes  # noqa: E402,F401

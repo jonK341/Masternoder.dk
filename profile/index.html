@@ -1,11 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-agent-skill-sets="enriched">
 <head>
-    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
-    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
-    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
-
     <script>window._pageLoadStart = performance.now();</script>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,7 +8,7 @@
     <meta name="version" content="20260304">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MasterNoder Profile</title>
+    <title>User Profile - MasterNoder</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css?v=20260114110612">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
@@ -22,7 +17,6 @@
     <link rel="stylesheet" href="/static/css/shop.css?v=20261001">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
-    <link rel="stylesheet" href="/static/css/profile-v2.css?v=20261208a">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
     <link rel="stylesheet" href="/static/css/page-layout-metrics.css" media="print" onload="this.media='all'">
@@ -495,17 +489,6 @@
             min-width: 180px;
         }
         .account-status { font-size: 0.85rem; color: #00ff88; }
-        .account-action-banner {
-            margin: 0 0 12px 0;
-            padding: 10px 12px;
-            border-radius: 8px;
-            border: 1px solid rgba(255, 170, 0, 0.45);
-            background: rgba(255, 170, 0, 0.12);
-            color: #ffcc66;
-            font-size: 0.9rem;
-            line-height: 1.4;
-        }
-        .account-action-banner[hidden] { display: none !important; }
         .social-status { color: #00d4ff; }
         .social-login-label { font-size: 0.9rem; opacity: 0.9; }
         .social-btn {
@@ -777,14 +760,10 @@
     </style>
     <link rel="stylesheet" href="/static/css/agent-skill-sets.css">
 </head>
-<body class="layout-standard mn-no-hypnotic profile-frontpage-match profile-v2" data-page-length="unlimited" data-profile-theme="shop_gold">
+<body class="layout-standard mn-no-hypnotic profile-frontpage-match" data-page-length="unlimited">
     <div class="frontpage-bg" aria-hidden="true"></div>
     <div class="profile-page">
         <main class="profile-container profile-shell fp-main profile-fp-main">
-            <div class="profile-v2-banner" role="status">
-                <span><strong>MasterNoder Profile</strong> — data-first layout. All wallet, points, account, and play tools stay below.</span>
-                <a href="/profile/legacy">Open previous layout</a>
-            </div>
             <header class="fp-hero profile-fp-hero" aria-labelledby="profile-hero-title">
                 <div class="fp-hero-core profile-fp-core" aria-hidden="true">
                     <div class="fp-core-ring fp-core-ring-a"></div>
@@ -795,15 +774,15 @@
                     <div class="fp-core-node fp-core-node-c">XP</div>
                 </div>
                 <div class="fp-hero-copy">
-                    <p class="fp-kicker"><span>MasterNoder</span><span id="profile-hero-user-pill">Loading…</span></p>
-                    <h1 id="profile-hero-title">Profile</h1>
-                    <p class="fp-tagline">Balances, progress, and account tools in one place</p>
-                    <p class="fp-hero-text">Read your numbers first, then open Wallet, Account, Progress, or Play for the tools behind them.</p>
+                    <p class="fp-kicker"><span>Profile hub</span><span id="profile-hero-user-pill">Loading…</span></p>
+                    <h1 id="profile-hero-title">Your control room</h1>
+                    <p class="fp-tagline">Home · Wallet · Account · Progress · Play</p>
+                    <p class="fp-hero-text">One hub, five destinations. Numbers up top — pick a section for the tools that used to live in separate layouts.</p>
                     <div class="fp-hero-actions" aria-label="Profile actions">
                         <button type="button" class="fp-primary-action" id="profile-hero-refresh">Refresh data</button>
-                        <a class="fp-secondary-action" href="/shop#shop-mn2">MN2 shop</a>
-                        <a class="fp-secondary-action" href="/ops#aggregator">Ops / Aggregator</a>
-                        <a class="fp-secondary-action" href="/">Home</a>
+                        <a class="fp-secondary-action" href="/casino/?utm_source=profile&utm_medium=hero&utm_campaign=casino_traffic">Play Casino</a>
+                        <a class="fp-secondary-action" href="/shop#shop-profile">Shop profile</a>
+                        <a class="fp-secondary-action" href="/">Start page</a>
                     </div>
                 </div>
             </header>
@@ -843,8 +822,7 @@
             <!-- Account & Login first so it works even when profile is loading -->
             <div class="section-card account-card-top" id="profile-section-account" data-profile-route="account">
                 <h2 class="section-title">Account &amp; Login</h2>
-                <p class="profile-lede">Create makes a new ID. Login / Use this ID signs you in. Logout clears this browser and stays guest until you sign in again.</p>
-                <div id="account-action-banner" class="account-action-banner" hidden role="status" aria-live="polite"></div>
+                <p class="profile-lede">Create an account or sign in. Your user ID stays in this browser until you clear it.</p>
                 <div class="account-row">
                     <label style="font-weight: 600;">User ID:</label>
                     <input type="text" id="account-user-id" placeholder="default_user" class="account-input">
@@ -1073,9 +1051,8 @@
                     <!-- Points system: connected Game, Shop, Star Map 25, Points -->
                     <div class="section-card" id="profile-section-points" data-profile-route="points">
                         <h2 class="section-title">Points system</h2>
-                        <p style="color: rgba(255,255,255,0.8); margin-bottom: 14px;">Core counters first — secondary stats only when they carry progress. Earn in Game / Star Map 25; spend in Shop.</p>
-                        <div id="profile-points-panel" class="profile-points-panel" aria-label="Unified points">Loading useful stats…</div>
-                        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px;">
+                        <p style="color: rgba(255,255,255,0.8); margin-bottom: 14px;">All progress uses the same profile and unified points. Earn game_points in Hunter Game and Star Map 25; spend in Shop.</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
                             <a href="/game" class="stat-card" style="text-decoration: none; color: inherit; padding: 14px 18px; min-width: 140px;">
                                 <div class="stat-value" style="font-size: 1.4em;">🎮</div>
                                 <div class="stat-label">Hunter Game</div>
@@ -1277,7 +1254,7 @@
                             <p style="margin-top: 10px;"><a href="/shop#shop-mn2" style="color: #00ff88;">Shop v4 — MN2 wallet tab</a> · <a href="/explorer/" style="color:#00d4ff;">MN2 Explorer</a></p>
                         </div>
 
-                        <p class="mn2-disclaimer" data-wallet-panel="overview" style="margin-top: 14px; font-size: 0.75rem; opacity: 0.75; color: rgba(255,255,255,0.7); border-top: 1px solid rgba(0,212,255,0.2); padding-top: 10px;">MN2 value can be volatile. This is not financial advice. Transactions are final once confirmed. <a href="/legal/terms" style="color: #00d4ff;">Terms</a>.</p>
+                        <p class="mn2-disclaimer" data-wallet-panel="overview" style="margin-top: 14px; font-size: 0.75rem; opacity: 0.75; color: rgba(255,255,255,0.7); border-top: 1px solid rgba(0,212,255,0.2); padding-top: 10px;">MN2 value can be volatile. This is not financial advice. Transactions are final once confirmed. <a href="/terms" style="color: #00d4ff;">Terms</a>.</p>
                     </div>
                     <script>
                     (function () {
@@ -1473,7 +1450,7 @@
                             <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
                                 <input type="text" id="mn2-leaderboard-name" placeholder="Display name (opt-in)" maxlength="32" style="padding:5px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
                                 <a href="/api/mn2/staking/share-card" target="_blank" rel="noopener" style="color:#00d4ff;">Share card ↗</a>
-                                <a href="/explorer?tab=leaderboard" style="color:#00d4ff;">Leaderboard →</a>
+                                <a href="/staking-leaderboard" style="color:#00d4ff;">Leaderboard →</a>
                             </div>
                         </div>
 
@@ -1496,7 +1473,7 @@
                                 <button type="button" id="mn2-team-leave" style="margin-top:8px; padding:4px 10px; border-radius:6px; border:1px solid #ffaa44; background:transparent; color:#ffaa44; cursor:pointer; font-size:0.75rem;">Leave team</button>
                             </div>
                             <p id="mn2-team-msg" style="font-size:0.75rem; margin:6px 0 0; color:#ffaa44;"></p>
-                            <p style="margin:8px 0 0; font-size:0.72rem;"><a href="/explorer?tab=teams" style="color:#4fa8ff;">Team leaderboard →</a></p>
+                            <p style="margin:8px 0 0; font-size:0.72rem;"><a href="/staking-teams" style="color:#4fa8ff;">Team leaderboard →</a></p>
                         </div>
 
                         <!-- Reward dashboard charts (Top-10 #2) -->
@@ -1525,7 +1502,7 @@
                             <div id="mn2-staking-rewards-table" style="margin-top:6px; max-height:220px; overflow-y:auto; font-size:0.8rem; opacity:0.92;">No rewards yet.</div>
                         </div>
 
-                        <p style="margin-top:12px; font-size:0.75rem; opacity:0.75; border-top:1px solid rgba(0,255,136,0.2); padding-top:10px;">Rewards are variable, estimated, and not guaranteed. Staked MN2 is custodial and not insured. Not financial advice. <a href="/explorer?tab=staking" style="color:#00d4ff;">Live staking monitor →</a></p>
+                        <p style="margin-top:12px; font-size:0.75rem; opacity:0.75; border-top:1px solid rgba(0,255,136,0.2); padding-top:10px;">Rewards are variable, estimated, and not guaranteed. Staked MN2 is custodial and not insured. Not financial advice. <a href="/staking-monitor" style="color:#00d4ff;">Live staking monitor →</a></p> <!-- pragma: allowlist secret -->
                     </div>
 
                     <!-- Trader staking agents: follow for mirrored stake + reward share -->
@@ -1590,6 +1567,7 @@
                                 <span style="font-size:0.9rem;opacity:0.9;">Agent:</span>
                                 <select id="profile-agent-select" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#161b22;color:#fff;font-size:0.9rem;">
                                     <option value="content_generator_agent">Content Generator</option>
+                                    <option value="learning_agent">Learning Agent</option>
                                     <option value="analytics_agent">Analytics Agent</option>
                                     <option value="reporter_agent">Reporter Agent</option>
                                 </select>
@@ -1657,6 +1635,7 @@
                             <select id="monetization-25-lever-select" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#161b22;color:#fff;font-size:0.85rem;min-width:140px;"></select>
                             <select id="monetization-25-agent-select" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#161b22;color:#fff;font-size:0.85rem;">
                                 <option value="content_generator_agent">Content Generator</option>
+                                <option value="learning_agent">Learning Agent</option>
                                 <option value="analytics_agent">Analytics Agent</option>
                                 <option value="reporter_agent">Reporter Agent</option>
                             </select>
@@ -1819,17 +1798,16 @@
     </div>
 
         <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-        <script src="/static/js/user-id.js?v=20261213b"></script>
-        <script src="/static/js/user-auth-flow.js?v=20261213b"></script>
-        <script src="/static/js/mn2-wallet.js?v=20261213a"></script>
-        <script src="/static/js/profile-mn2-wallet.js?v=20261213a"></script>
+        <script src="/static/js/user-id.js?v=20261010b"></script>
+        <script src="/static/js/mn2-wallet.js?v=20261121"></script>
+        <script src="/static/js/profile-mn2-wallet.js?v=20261121c"></script>
         <script src="/static/js/mn2-withdrawal-security.js?v=20260618a"></script>
         <script src="/static/js/load-time-measurement.js?v=20260227100000" defer></script>
         <script src="/static/js/error-manager.js"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
-    <script src="/static/js/user-identification.js?v=20261213b"></script>
-    <script src="/static/js/backend-connector.js?v=20261213b"></script>
+    <script src="/static/js/user-identification.js?v=20260122020000"></script>
+    <script src="/static/js/backend-connector.js?v=20260122020000"></script>
     <!-- Core Template System Scripts -->
     <!-- P4: defer non-critical scripts for faster parse -->
     <script src="/static/js/image-support.js?v=20260304" defer></script>
@@ -1920,13 +1898,10 @@
                         body: JSON.stringify({ user_id: this.userId })
                     }).catch(function() {});
 
-                    // Wallet must not wait on the heavy aggregated profile call.
-                    this.loadProfileMn2Wallet();
-
                     var data = await Promise.race([
                         backendConnector.getUserProfileAggregated(this.userId),
                         new Promise(function(_, reject) {
-                            setTimeout(function() { reject(new Error('Profile load timeout (20s)')); }, 20000);
+                            setTimeout(function() { reject(new Error('Profile load timeout (45s)')); }, 45000); <!-- pragma: allowlist secret -->
                         })
                     ]).catch(function(err) {
                         if (err && err.message && err.message.indexOf('timeout') !== -1) {
@@ -2336,9 +2311,7 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Session revoke failed');
-                    if (status) {
-                        status.textContent = 'Other device revoked. You stay signed in here. Use Logout to sign out this browser.';
-                    }
+                    if (status) status.textContent = 'Session revoked.';
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Session revoke failed.';
@@ -2364,9 +2337,7 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Delete failed');
-                    if (status) {
-                        status.textContent = 'Account soft-deleted. Profile is private; data is retained (hard-delete not available yet).';
-                    }
+                    if (status) status.textContent = 'Account soft-deleted. Profile is now private.';
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Delete failed.';
@@ -2862,7 +2833,8 @@
                 return [
                     'content_generator_agent', 'analytics_agent', 'battle_strategy_agent',
                     'social_engagement_agent', 'security_agent', 'monitoring_agent',
-                    'research_agent', 'ai_intelligence_agent'
+                    'learning_agent', 'research_agent', 'communication_agent', 'ai_intelligence_agent',
+                    'master_dashboard_agent', 'workflow_agent', 'quality_assurance_agent', 'innovation_agent'
                 ].map(function(id) { return '/static/img/agents/' + id + '.svg'; });
             }
 
@@ -2940,41 +2912,19 @@
             async loadUserIdentity() {
                 const content = document.getElementById('user-identity-content');
                 const syncBtn = document.getElementById('sync-session-btn');
-                const actionBanner = document.getElementById('account-action-banner');
-                const browserUid = (window.MnUserId && typeof window.MnUserId.read === 'function')
-                    ? (window.MnUserId.read() || '')
-                    : (localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId() || '');
+                const syncStatus = document.getElementById('sync-session-status');
+                const browserUid = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId(); <!-- pragma: allowlist secret -->
+                if (!browserUid) return;
                 try {
-                    const url = browserUid
-                        ? `${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`
-                        : `${window.location.origin}/api/user/identity`;
-                    const r = await fetch(url, { credentials: 'same-origin' });
+                    const r = await fetch(`${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`);
                     const data = r.ok ? await r.json() : {};
                     if (!content) return;
                     if (!data.success) {
                         content.innerHTML = '<p class="info-message">Could not load identity. Progress is still stored under your user_id when you use the site.</p>';
                         return;
                     }
-                    const signedOut = data.signed_out === true || data.auth_state === 'guest';
-                    if (actionBanner) {
-                        if (signedOut) {
-                            actionBanner.hidden = false;
-                            actionBanner.textContent = 'Guest mode — logged out on this browser. Use this ID / Login / Create to sign in. Logout does not revoke other devices.';
-                        } else {
-                            actionBanner.hidden = true;
-                            actionBanner.textContent = '';
-                        }
-                    }
-                    if (signedOut) {
-                        content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
-                            '<div><strong>Auth</strong>: Guest (signed out)</div>' +
-                            '<div><strong>Browser</strong>: <code>(cleared)</code></div>' +
-                            '<div>Fingerprint will not auto-bind until you Use this ID, Login, or Create.</div>' +
-                            '</div>';
-                        return;
-                    }
                     const serverUid = data.user_id || '—';
-                    const match = browserUid && (serverUid === browserUid);
+                    const match = (serverUid === browserUid);
                     const sessionBound = data.session_bound === true;
                     const source = data.resolution_source || '—';
                     let storesHtml = '';
@@ -2994,7 +2944,7 @@
                     }
                     content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
                         '<div><strong>Server user_id</strong>: <code>' + profileEscapeHtml(serverUid) + '</code></div>' +
-                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid || '—') + '</code> ' +
+                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid) + '</code> ' +
                         (match ? '<span style="color:#00ff88;">✓ Match</span>' : '<span style="color:#ffa500;">Session not synced — click Sync session</span>') + '</div>' +
                         '<div><strong>Session bound</strong>: ' + (sessionBound ? 'Yes' : 'No') + ' &nbsp;|&nbsp; <strong>Resolution</strong>: ' + profileEscapeHtml(source) + '</div>' +
                         (idsHtml ? '<div><strong>Stored identifiers</strong>' + idsHtml + '</div>' : '') +
@@ -3101,13 +3051,8 @@
                     });
                     const data = r.ok ? await r.json() : {};
                     if (data.success) {
-                        if (window.MnUserId && typeof window.MnUserId.set === 'function') {
-                            window.MnUserId.set(uid);
-                        } else {
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            localStorage.setItem('mn_user_id', uid);
-                        }
+                        localStorage.setItem('game_user_id', uid); <!-- pragma: allowlist secret -->
+                        localStorage.setItem('user_id', uid); <!-- pragma: allowlist secret -->
                         if (input) input.value = uid;
                         if (syncStatus) syncStatus.textContent = 'Session synced. Reloading profile for this account...';
                         this.userId = uid;
@@ -3167,17 +3112,9 @@
                         if (!uid) return;
                         try {
                             const out = await bindSession(uid);
-                            if (out.ok) {
-                                if (window.MnUserId && typeof window.MnUserId.set === 'function') {
-                                    window.MnUserId.set(uid);
-                                } else {
-                                    localStorage.setItem('game_user_id', uid);
-                                    localStorage.setItem('user_id', uid);
-                                    localStorage.setItem('mn_user_id', uid);
-                                }
-                            }
-                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Could not bind session.';
-                            if (!out.ok) return;
+                            localStorage.setItem('game_user_id', uid); <!-- pragma: allowlist secret -->
+                            localStorage.setItem('user_id', uid); <!-- pragma: allowlist secret -->
+                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Saved locally. Reloading profile...'; <!-- pragma: allowlist secret -->
                             await this.loadUserIdentity();
                             this.userId = uid;
                             await this.loadProfile();
@@ -3188,32 +3125,16 @@
                 if (logoutBtn && !logoutBtn._bound) {
                     logoutBtn._bound = true;
                     logoutBtn.addEventListener('click', async () => {
-                        let message = 'Signed out. Browsing as guest — Login or Create to continue.';
-                        if (window.MnUserAuth) {
-                            const out = await window.MnUserAuth.logout();
-                            message = out.message || message;
-                        } else {
-                            try {
-                                await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
-                            } catch (e) { /* ignore */ }
-                            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
-                                window.MnUserId.clear();
-                            } else {
-                                localStorage.removeItem('game_user_id');
-                                localStorage.removeItem('user_id');
-                                localStorage.removeItem('mn_user_id');
-                                localStorage.removeItem('user_token');
-                            }
-                        }
-                        this.userId = null;
-                        this.currentProfile = null;
-                        if (input) input.value = '';
-                        if (displayNameInput) displayNameInput.value = '';
-                        if (status) status.textContent = message;
-                        // Stay on guest shell; do not re-resolve fingerprint identity into the form.
                         try {
-                            await this.loadUserIdentity();
-                        } catch (e2) { /* ignore */ }
+                            await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
+                        } catch (e) { /* ignore */ }
+                        localStorage.removeItem('game_user_id'); <!-- pragma: allowlist secret -->
+                        localStorage.removeItem('user_id'); <!-- pragma: allowlist secret -->
+                        if (status) status.textContent = 'Logged out on this device.';
+                        input.value = profileResolvedUserId();
+                        this.userId = profileResolvedUserId();
+                        await this.loadUserIdentity();
+                        await this.loadProfile();
                         if (typeof window.refreshProfileHubSummary === 'function') {
                             window.refreshProfileHubSummary('default_user', { animate: true });
                         }
@@ -3224,33 +3145,38 @@
                     createBtn._bound = true;
                     createBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
-                        if (!window.MnUserAuth) {
-                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
+                        if (!uid) {
+                            if (status) status.textContent = 'Enter a user ID first.';
                             return;
                         }
+                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
                         try {
-                            if (status) status.textContent = 'Creating account…';
-                            const result = await window.MnUserAuth.create(uid, {
-                                displayName: displayName,
-                                referralSource: 'profile',
-                                landingPage: '/profile'
+                            if (status) status.textContent = 'Creating account...';
+                            const payload = {
+                                user_id: uid,
+                                preferences: displayName ? { display_name: displayName } : {}
+                            };
+                            const res = await fetch('/api/user/create', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
                             });
-                            if (!result.ok) {
-                                if (status) status.textContent = result.message || 'Could not create the account.';
+                            const data = await res.json();
+                            if (!data.success) {
+                                if (status) status.textContent = data.error || 'Create failed';
                                 return;
                             }
-                            if (input) input.value = result.user_id || uid;
-                            if (displayNameInput && result.display_name) {
-                                displayNameInput.value = result.display_name;
-                            }
-                            this.userId = result.user_id || uid;
-                            if (status) {
-                                status.textContent = (result.message || 'Account ready.') + ' Reloading…';
-                            }
-                            setTimeout(() => location.reload(), 450);
+                            localStorage.setItem('game_user_id', uid); <!-- pragma: allowlist secret -->
+                            localStorage.setItem('user_id', uid); <!-- pragma: allowlist secret -->
+                            await fetch('/api/user/bind-session', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ user_id: uid })
+                            }).catch(() => {});
+                            if (status) status.textContent = 'Account created. Session synced. Reloading…';
+                            setTimeout(() => location.reload(), 500);
                         } catch (e) {
-                            if (status) status.textContent = 'Could not create the account right now. Please try again.';
+                            if (status) status.textContent = 'Create error: ' + (e.message || e);
                         }
                     });
                 }
@@ -3259,26 +3185,44 @@
                     loginBtn._bound = true;
                     loginBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        if (!window.MnUserAuth) {
-                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
+                        if (!uid) {
+                            if (status) status.textContent = 'Enter a user ID first.';
                             return;
                         }
                         try {
-                            if (status) status.textContent = 'Signing in…';
-                            const result = await window.MnUserAuth.login(uid, {});
-                            if (!result.ok) {
-                                if (status) status.textContent = result.message || 'Could not sign in.';
+                            if (status) status.textContent = 'Logging in...';
+                            var loginBody = { user_id: uid, auto_create: false }; <!-- pragma: allowlist secret -->
+                            var res = await fetch('/api/user/login', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(loginBody)
+                            });
+                            var data = await res.json();
+                            if (!data.success && data.requires_password) {
+                                var pwd = window.prompt('This account requires a password to log in:');
+                                if (!pwd) {
+                                    if (status) status.textContent = 'Password required to log in.';
+                                    return;
+                                }
+                                loginBody.password = pwd;
+                                res = await fetch('/api/user/login', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(loginBody)
+                                });
+                                data = await res.json();
+                            }
+                            if (!data.success) {
+                                if (status) status.textContent = data.error || 'Login failed';
                                 return;
                             }
-                            if (input) input.value = result.user_id || uid;
-                            if (displayNameInput && result.display_name) {
-                                displayNameInput.value = result.display_name;
-                            }
-                            this.userId = result.user_id || uid;
-                            if (status) status.textContent = (result.message || 'Signed in.') + ' Reloading…';
+                            localStorage.setItem('game_user_id', uid);
+                            localStorage.setItem('user_id', uid);
+                            await bindSession(uid, loginBody.password || undefined);
+                            if (status) status.textContent = 'Logged in. Session synced. Reloading…';
                             setTimeout(() => location.reload(), 400);
                         } catch (e) {
-                            if (status) status.textContent = 'Could not sign in right now. Please try again.';
+                            if (status) status.textContent = 'Login error: ' + (e.message || e);
                         }
                     });
                 }
@@ -3327,13 +3271,8 @@
                     const provider = params.get('provider');
                     if (ok !== '1' || !userId) return;
 
-                    if (window.MnUserId && typeof window.MnUserId.set === 'function') {
-                        window.MnUserId.set(userId);
-                    } else {
-                        localStorage.setItem('game_user_id', userId);
-                        localStorage.setItem('user_id', userId);
-                        localStorage.setItem('mn_user_id', userId);
-                    }
+                    localStorage.setItem('game_user_id', userId);
+                    localStorage.setItem('user_id', userId);
                     if (input) input.value = userId;
                     fetch('/api/user/bind-session', {
                         method: 'POST',
@@ -3858,7 +3797,7 @@
                     (events.length ? events.slice(0, 8).map(function(e) {
                         return '<div class="activity-item" style="border-left:3px solid #FFD700;padding-left:10px;"><strong>' + profileEscapeHtml(e.label || e.type || 'Lab') + '</strong> — ' + profileEscapeHtml(e.detail || '') + '<span class="activity-time">' + profileEscapeHtml(e.at ? formatDate(e.at) : '') + '</span></div>';
                     }).join('') : '<div class="info-message">No lab events yet.</div>') +
-                    '<p style="margin-top:12px;"><a href="/ops#research" style="color:#00ff88;">Open Ops / Lab research →</a></p>';
+                    '<p style="margin-top:12px;"><a href="/lab" style="color:#00ff88;">Open Lab research table →</a></p>';
             }
 
             async loadActivity() {
@@ -4330,7 +4269,7 @@
             }
         }
     </script>
-    <script src="/static/js/profile-hub.js?v=20261213a"></script>
+    <script src="/static/js/profile-hub.js?v=20261121sync"></script>
     <script src="/static/js/profile-profiler-pictures.js?v=20261029a"></script>
 
     <script>
@@ -4449,8 +4388,5 @@
     })();
     </script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="profile" defer></script>
-    <script src="/static/js/mobile-install.js?v=20261207pwa" defer></script>
-    <script src="/static/js/mn-app-shell.js?v=20261207pwa" defer></script>
-<script src="/static/js/mn2-wallet-core.js?v=20261213a" defer></script>
 </body>
 </html>

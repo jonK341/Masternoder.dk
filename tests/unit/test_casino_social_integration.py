@@ -60,12 +60,12 @@ def test_casino_social_links_route(tmp_path, monkeypatch):
     assert len(data["follow_links"]) >= 1
     assert data["discord"]["earn_coins_join"] == 25
     assert "facebook" in data["facebook"]["page_url"]
-    assert data["facebook"]["pixel_id_env"] == "META_PIXEL_ID"
+    assert data["facebook"]["pixel_id_env"] == "META_PIXEL_ID"  # pragma: allowlist secret
     assert data["facebook"]["pixel_id"] is None
 
 
 def test_casino_social_links_exposes_pixel_when_env_set(tmp_path, monkeypatch):
-    monkeypatch.setenv("META_PIXEL_ID", "123456789012345")
+    monkeypatch.setenv("META_PIXEL_ID", "123456789012345")  # pragma: allowlist secret
     app = _app(tmp_path, monkeypatch)
     with app.test_client() as client:
         resp = client.get("/api/casino/social/links")
@@ -91,7 +91,7 @@ def test_casino_share_big_win_route(tmp_path, monkeypatch):
 
 def test_casino_discord_notify_requires_ops(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
-    monkeypatch.delenv("DISCORD_OPS_SECRET", raising=False)
+    monkeypatch.delenv("DISCORD_OPS_SECRET", raising=False)  # pragma: allowlist secret
     with app.test_client() as client:
         resp = client.post("/api/casino/discord/notify", json={})
     assert resp.status_code == 403
@@ -99,7 +99,7 @@ def test_casino_discord_notify_requires_ops(tmp_path, monkeypatch):
 
 def test_casino_discord_notify_fanout(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
-    monkeypatch.setenv("DISCORD_OPS_SECRET", "test-secret")
+    monkeypatch.setenv("DISCORD_OPS_SECRET", "test-secret")  # pragma: allowlist secret
     with app.test_client() as client:
         with patch("backend.services.casino_discord_fanout.run_fanout", return_value={"success": True, "posted": 0}) as fanout:
             resp = client.post(
@@ -180,17 +180,17 @@ def test_casino_referral_invite_route(tmp_path, monkeypatch):
 
 
 def test_casino_meta_pixel_route(tmp_path, monkeypatch):
-    monkeypatch.delenv("META_PIXEL_ID", raising=False)
+    monkeypatch.delenv("META_PIXEL_ID", raising=False)  # pragma: allowlist secret
     app = _app(tmp_path, monkeypatch)
     with app.test_client() as client:
         resp = client.get("/api/casino/meta/pixel")
     data = resp.get_json()
     assert resp.status_code == 200
     assert data["success"] is True
-    assert data["pixel_id_env"] == "META_PIXEL_ID"
+    assert data["pixel_id_env"] == "META_PIXEL_ID"  # pragma: allowlist secret
     assert data["configured"] is False
 
-    monkeypatch.setenv("META_PIXEL_ID", "987654321098765")
+    monkeypatch.setenv("META_PIXEL_ID", "987654321098765")  # pragma: allowlist secret
     with app.test_client() as client:
         resp2 = client.get("/api/casino/meta/pixel")
     data2 = resp2.get_json()
@@ -208,9 +208,6 @@ def test_casino_referral_register_route(tmp_path, monkeypatch):
     with app.test_client() as client:
         inviter = client.get("/api/casino/social/referral?user_id=referrer-a").get_json()
         code = inviter["referral_code"]
-        # Referral register is session-bound: act as the new player.
-        with client.session_transaction() as sess:
-            sess["user_id"] = "new-player"
         reg = client.post(
             "/api/casino/social/referral/register",
             json={"user_id": "new-player", "referral_code": code},
@@ -232,9 +229,6 @@ def test_casino_referral_daily_share_route(tmp_path, monkeypatch):
     )
     app = _app(tmp_path, monkeypatch)
     with app.test_client() as client:
-        # Daily share is session-bound: act as the host.
-        with client.session_transaction() as sess:
-            sess["user_id"] = "host-share"
         first = client.post(
             "/api/casino/social/referral/daily-share",
             json={"user_id": "host-share"},

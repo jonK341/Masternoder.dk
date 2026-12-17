@@ -570,8 +570,7 @@ def _validate_bet(user_id: str, bet: float, currency: str = "coins") -> Optional
             if not ok:
                 return f"Casino real-money bets paused ({reason.replace('_', ' ')})"
         except Exception:
-            # Fail closed: pause real-money bets when the spork check itself errors.
-            return "Casino real-money bets paused (spork check unavailable)"
+            pass
         try:
             from flask import has_request_context, request
             from backend.services.account_security_service import check_real_money_action
@@ -584,8 +583,7 @@ def _validate_bet(user_id: str, bet: float, currency: str = "coins") -> Optional
             if sec_err:
                 return sec_err
         except Exception:
-            # Fail closed: a broken security check must not let real-money bets through.
-            return "Security verification unavailable; real-money bets are paused. Try again shortly."
+            pass
     cfg = get_public_config()
     pay = _payment_config()
     if currency in ("mn2", "usd"):
@@ -659,12 +657,11 @@ def _apply_balance_delta(
     currency: str,
     game: str,
     meta: Dict[str, Any],
-) -> Optional[Dict[str, Any]]:
-    """Apply a balance change; returns the ledger result so reward paths can fail closed."""
+) -> None:
     from backend.services.unified_points_database import unified_points_db
 
     if delta == 0:
-        return None
+        return
     if currency == "mn2":
         point_type = "mn2_balance"
         source = "casino_mn2"
@@ -684,8 +681,8 @@ def _apply_balance_delta(
             source="casino_exchange",
             meta={"game": game, "currency": currency, **meta},
         )
-        return None
-    return unified_points_db.add_points(
+        return
+    unified_points_db.add_points(
         user_id=user_id,
         point_type=point_type,
         amount=float(delta),
@@ -694,8 +691,8 @@ def _apply_balance_delta(
     )
 
 
-def _apply_coin_delta(user_id: str, delta: int, game: str, meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    return _apply_balance_delta(user_id, float(delta), "coins", game, meta)
+def _apply_coin_delta(user_id: str, delta: int, game: str, meta: Dict[str, Any]) -> None:
+    _apply_balance_delta(user_id, float(delta), "coins", game, meta)
 
 
 def _finalize_bet(
@@ -2656,37 +2653,25 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
 
     cfg = _load_config()
     lounge = cfg.get("vip_lounge") if isinstance(cfg.get("vip_lounge"), dict) else {}
-    # Lounge disabled: cosmetics stay locked, but the XP gate is off so the daily wheel
-    # remains available (see casino_progression._vip_lounge_gate / test_lounge_disabled_*).
     if lounge.get("enabled") is False:
-        wheel = casino_progression.daily_wheel_eligibility(user_id)
-        return {
-            "success": True,
-            "enabled": False,
-            "unlocked": False,
-            "user_id": user_id,
-            "daily_wheel": {
-                "href": lounge.get("daily_wheel_href") or "/casino/?tab=home",
-                "available": bool(wheel["available"]),
-                "spun_today": bool(wheel["spun_today"]),
-                "note": "VIP lounge is disabled — daily wheel uses no XP gate.",
-            },
-        }
+        return {"success": True, "enabled": False, "unlocked": False}  # pragma: allowlist secret
 
-    frames = lounge.get("frame_previews") if isinstance(lounge.get("frame_previews"), list) else []
+    min_xp = float(lounge.get("min_xp") or 5000)  # pragma: allowlist secret
     profile = casino_progression.get_profile(user_id)
-    wheel = casino_progression.daily_wheel_eligibility(user_id, profile=profile)
-    unlocked = bool(wheel["unlocked"])
     xp_block = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
+    user_xp = float(xp_block.get("xp") or 0)
+    unlocked = user_xp >= min_xp
+    frames = lounge.get("frame_previews") if isinstance(lounge.get("frame_previews"), list) else []
+    wheel_spun = bool(profile.get("daily_wheel_spun_today"))
 
     return {
         "success": True,
         "enabled": True,
         "user_id": user_id,
         "unlocked": unlocked,
-        "min_xp": wheel["min_xp"],
-        "user_xp": wheel["user_xp"],
-        "xp_to_unlock": wheel["xp_to_unlock"],
+        "min_xp": min_xp,
+        "user_xp": round(user_xp, 2),
+        "xp_to_unlock": max(0, round(min_xp - user_xp, 2)),
         "level": xp_block.get("level"),
         "level_title": xp_block.get("title"),
         "vip_tier": profile.get("vip"),
@@ -2696,8 +2681,8 @@ def get_vip_lounge(user_id: str) -> Dict[str, Any]:
         "frame_previews_locked": [] if unlocked else frames[:2],
         "daily_wheel": {
             "href": lounge.get("daily_wheel_href") or "/casino/?tab=home",
-            "available": bool(wheel["available"]),
-            "spun_today": bool(wheel["spun_today"]),
+            "available": unlocked and not wheel_spun,
+            "spun_today": wheel_spun,
             "note": "Same wheel odds for all players — VIP unlocks lounge access only.",
         },
         "shop_frames_href": lounge.get("shop_frames_href") or "/casino/?tab=compete",
@@ -3429,12 +3414,7 @@ def request_fiat_withdraw(
         if sec_err:
             return {"success": False, "error": sec_err, "code": "SECURITY_VERIFICATION_REQUIRED"}
     except Exception:
-        # Fail closed: never pay out when the security check itself errors.
-        return {
-            "success": False,
-            "error": "Security verification unavailable; withdraw not processed.",
-            "code": "SECURITY_CHECK_UNAVAILABLE",
-        }
+        pass
 
     withdrawn_today = _user_withdrawn_today(uid)
     if withdrawn_today + amount > float(pay["withdraw_daily_cap_usd"]) + 1e-9:
@@ -6786,11 +6766,6 @@ def get_achievements(user_id: str) -> Dict[str, Any]:
 def spin_daily_wheel(user_id: str) -> Dict[str, Any]:
     from backend.services import casino_progression
     return casino_progression.spin_daily_wheel(user_id)
-
-
-def get_daily_wheel_status(user_id: str) -> Dict[str, Any]:
-    from backend.services import casino_progression
-    return casino_progression.get_daily_wheel_status(user_id)
 
 
 def get_shop_catalog(user_id: Optional[str] = None) -> Dict[str, Any]:

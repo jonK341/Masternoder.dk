@@ -1,0 +1,11 @@
+[Unit]
+Description=Timer for MN2 RPC watchdog every 2 minutes
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=120
+AccuracySec=30
+Unit=mn2-rpc-watchdog.service
+
+[Install]
+WantedBy=timers.target

@@ -1,12 +1,7 @@
 (function () {
     'use strict';
 
-    function getUserId() {
-        return (window.MnUserId ? window.MnUserId.read() : '') || localStorage.getItem('game_user_id') || '';
-    }
-
-    // Not a constant: login, "Use this ID" and logout in this or another tab change the active player.
-    let userId = getUserId();
+    const userId = localStorage.getItem('game_user_id') || (window.MnUserId ? window.MnUserId.read() : '');  // pragma: allowlist secret
     const baseUrl = window.location.origin;
     let leaderboardPeriod = 'today';
     let leaderboardScope = 'local';
@@ -423,47 +418,12 @@
         return document.getElementById(id);
     }
 
-    // Re-read the player id (MnUserId / game_user_id). Returns true when it changed.
-    function refreshUserId() {
-        var next = getUserId();
-        if (next === userId) return false;
-        userId = next;
-        return true;
-    }
-
-    function onUserIdChanged() {
-        safeRefresh('balance', refreshBalance);
-        safeRefresh('progression', refreshProgression);
-        safeRefresh('vipLounge', refreshVipLounge);
-        safeRefresh('dailyWheel', refreshDailyWheelStatus);
-        safeRefresh('quests', refreshQuests);
-        safeRefresh('history', refreshHistory);
-        if (activeMainTab === 'compete') safeRefresh('competeTab', refreshCompeteTab);
-    }
-
-    function bindUserIdRefresh() {
-        function check() { if (refreshUserId()) onUserIdChanged(); }
-        window.addEventListener('mn:logout', check);
-        window.addEventListener('mn:login', check);
-        window.addEventListener('storage', function (ev) {
-            if (!ev || !ev.key || ['game_user_id', 'user_id', 'mn_user_id'].indexOf(ev.key) >= 0) check();
-        });
-        window.addEventListener('focus', check);
-        window.addEventListener('pageshow', check);
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) check();
-        });
-    }
-
     async function api(path, options, timeoutMs) {
-        refreshUserId();
-        // Callers often bake user_id into the path; drop it so the refreshed id is the only one sent.
-        const cleanPath = path.replace(/([?&])user_id=[^&#]*&?/g, '$1').replace(/[?&]$/, '');
-        const url = baseUrl + cleanPath + (cleanPath.includes('?') ? '&' : '?') + 'user_id=' + encodeURIComponent(userId);
+        const url = baseUrl + path + (path.includes('?') ? '&' : '?') + 'user_id=' + encodeURIComponent(userId);
         const ms = timeoutMs || 20000;
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         let timer = null;
-        const fetchOpts = Object.assign({ credentials: 'same-origin' }, options || {});
+        const fetchOpts = Object.assign({}, options || {});
         if (controller) {
             fetchOpts.signal = controller.signal;
             timer = setTimeout(function () { controller.abort(); }, ms);
@@ -692,7 +652,6 @@
             safeRefresh('hallOfFame', refreshHallOfFame);
             safeRefresh('bigWinHof', refreshBigWinHallOfFame);
             safeRefresh('vipLounge', refreshVipLounge);
-            safeRefresh('dailyWheel', refreshDailyWheelStatus);
             safeRefresh('homeAchievements', refreshHomeAchievements);
             safeRefresh('socialBoard', refreshSocialBoard);
             safeRefresh('newsTicker', refreshNewsTicker);
@@ -702,9 +661,6 @@
             }
         } else if (activeMainTab === 'all-games' || activeMainTab === 'free-play') {
             renderCatalogGrids();
-        } else if (activeMainTab === 'slots') {
-            safeRefresh('slotLobby', loadSlotMachines);
-            safeRefresh('slotHighscores', refreshSlotHighscores);
         }
         try {
             if (history.replaceState) {
@@ -891,7 +847,7 @@
                 var hint = document.createElement('p');
                 hint.className = 'casino-game-strip-hint';
                 hint.textContent = room === 'slots'
-                    ? 'Slots lobby — pick a cabinet, then play on its stage.'
+                    ? 'Slots room — swipe cabinets sideways.'
                     : (room === 'tables'
                         ? 'Tables room — blackjack, baccarat, video poker, roulette.'
                         : (room === 'small'
@@ -910,12 +866,8 @@
                 var category = card.getAttribute('data-casino-category') || 'money';
                 var room = card.getAttribute('data-casino-room') || roomForGame(gameId, card);
                 catalog.push({ id: gameId, label: label, category: category, room: room });
-                // Slots lobby owns its own dashboard — keep the floor teaser card, skip strip dump.
-                if (room === 'slots' || gameId === 'slots') {
-                    return;
-                }
                 var frame = document.createElement('div');
-                frame.className = 'casino-game-frame' + (room === 'tables' ? ' casino-game-frame--slots' : '');
+                frame.className = 'casino-game-frame' + (room === 'slots' || room === 'tables' ? ' casino-game-frame--slots' : '');
                 frame.id = 'casino-frame-' + gameId;
                 frame.setAttribute('data-casino-game', gameId);
                 frame.setAttribute('data-casino-room', room);
@@ -927,7 +879,12 @@
                 var meta = strips[room];
                 if (!meta.panel || !meta.strip.childNodes.length) return;
                 if (room === 'slots') {
-                    return;
+                    var slotsHost = $('casino-slots-room-host');
+                    if (slotsHost) {
+                        slotsHost.appendChild(meta.hint);
+                        slotsHost.appendChild(meta.strip);
+                        return;
+                    }
                 }
                 if (room === 'tables') {
                     var tablesHost = $('casino-tables-room-host');
@@ -1104,7 +1061,7 @@
     }
 
     function formatNet(value) {
-        if (activeCurrency === 'mn2') return window.MnWallet ? window.MnWallet.fmt.mn2(value) : Number(value).toFixed(4);
+        if (activeCurrency === 'mn2') return Number(value).toFixed(4);
         if (activeCurrency === 'usd') return Number(value).toFixed(2);
         return Math.round(value);
     }
@@ -1115,8 +1072,8 @@
         const coins = wrap.querySelector('[data-fund="coins"]');
         const mn2 = wrap.querySelector('[data-fund="mn2"]');
         const usd = wrap.querySelector('[data-fund="usd"]');
-        if (coins) coins.textContent = 'Coins ' + (window.MnWallet ? window.MnWallet.fmt.coins(data.balance) : Math.round(data.balance || 0));
-        if (mn2) mn2.textContent = 'MN2 ' + (window.MnWallet ? window.MnWallet.fmt.mn2(data.mn2_balance) : Number(data.mn2_balance || 0).toFixed(4));
+        if (coins) coins.textContent = 'Coins ' + Math.round(data.balance || 0);
+        if (mn2) mn2.textContent = 'MN2 ' + Number(data.mn2_balance || 0).toFixed(4);
         if (usd) usd.textContent = 'USD $' + Number(data.fiat_balance || 0).toFixed(2);
     }
 
@@ -1467,12 +1424,11 @@
         }
         if (data.games) {
             try {
-                // Lobby uses the lite slots catalog — avoid mounting every cabinet from settings.
-                loadSlotMachines();
+                renderSlotMachinesFromGames(data.games);
             } catch (slotErr) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(slotErr instanceof Error ? slotErr : new Error(String(slotErr)), { source: 'casino.js', context: 'catch' }); }
                 console.warn('[casino] slot render failed:', slotErr);
-                var picker = $('casino-slots-picker');
-                if (picker) picker.textContent = 'Slot machines failed to render.';
+                var grid = $('casino-slots-grid');
+                if (grid) grid.textContent = 'Slot machines failed to render.';
             }
             if (data.games.plinko) {
                 try {
@@ -2648,9 +2604,6 @@
     }
 
     async function refreshCompeteTab() {
-        safeRefresh('casinoShop', refreshCasinoShop);
-        safeRefresh('rtpAudit', refreshRtpAudit);
-        safeRefresh('casinoTrophies', refreshCasinoTrophies);
         var crewEl = $('casino-crew-board');
         if (crewEl) {
             var crew = await api('/api/casino/crew/leaderboard?user_id=' + encodeURIComponent(userId) +
@@ -2669,17 +2622,14 @@
         }
         var rivalsEl = $('casino-rivals');
         if (rivalsEl) {
-            var rivals = await api('/api/casino/rivals?user_id=' + encodeURIComponent(userId) +
+            var rivals = await api('/api/casino/rival-board?user_id=' + encodeURIComponent(userId) +
                 '&period=week&currency=' + encodeURIComponent(activeCurrency));
-            var rivalRows = rivals.leaderboard || rivals.board || [];
-            if (!rivals.success || !rivalRows.length) {
-                rivalsEl.textContent = rivals.success
-                    ? 'Rival board loads after you and friends place bets.'
-                    : (rivals.error || 'Rival board unavailable.');
+            if (!rivals.success || !(rivals.board || []).length) {
+                rivalsEl.textContent = 'Rival board loads after you and friends place bets.';
             } else {
-                rivalsEl.innerHTML = rivalRows.slice(0, 8).map(function (r, idx) {
-                    return '<div class="casino-rival-row' + (r.is_you ? ' is-you' : '') + '">#' + (r.rank || (idx + 1)) + ' ' +
-                        shortUser(r.user_id) + (r.is_you ? ' (you)' : '') + ' · net ' + r.net + '</div>';
+                rivalsEl.innerHTML = (rivals.board || []).slice(0, 8).map(function (r) {
+                    return '<div>#' + (r.rank || '?') + ' ' + shortUser(r.user_id) +
+                        (r.is_you ? ' (you)' : '') + ' · net ' + r.net + '</div>';
                 }).join('');
             }
         }
@@ -3256,9 +3206,6 @@
         safeRefresh('activityFeed', refreshActivityFeed);
         safeRefresh('jackpotMeter', refreshJackpotMeter);
         safeRefresh('rgBanner', refreshResponsibleGamingBanner);
-        if (activeMainTab === 'slots') {
-            safeRefresh('slotHighscores', refreshSlotHighscores);
-        }
     }
 
     async function playCoinFlip() {
@@ -3365,22 +3312,8 @@
     }
 
     let slotCatalog = [];
-    let slotLobbyFilter = 'all';
-    let slotLobbyQuery = '';
-    let activeSlotId = null;
-    let slotDetailCache = {};
 
     var SLOT_FLICKER_DEFAULT = ['🍒', '7️⃣', '💎', '⭐', '🔔', '🎰', '⚡', '🌟'];
-    var SLOT_LOBBY_FILTERS = [
-        { id: 'all', label: 'All' },
-        { id: 'v2', label: 'v2' },
-        { id: 'classic', label: 'Classic' },
-        { id: 'hold', label: 'Hold' },
-        { id: 'cascade', label: 'Cascade' },
-        { id: 'mystery', label: 'Mystery' },
-        { id: 'buy', label: 'Buy' },
-        { id: 'seasonal', label: 'Seasonal' },
-    ];
 
     function displaySymbol(sym, symbolDisplay) {
         if (symbolDisplay && symbolDisplay[sym]) return symbolDisplay[sym];
@@ -3410,38 +3343,12 @@
         return { id: slotId, reels: 3 };
     }
 
-    function slotArtThemeKey(slotId) {
-        var sid = String(slotId || '');
-        return sid.slice(-3) === '_v2' ? sid.slice(0, -3) : sid;
-    }
-
-    function slotArtPack(meta) {
-        if (meta && meta.art_pack && meta.art_pack.bg) return meta.art_pack;
-        var theme = slotArtThemeKey(meta && meta.id);
-        return {
-            theme: theme,
-            bg: '/static/img/casino/slots/' + theme + '/bg.svg',
-            symbols: {}
-        };
-    }
-
-    function slotSymbolArtUrl(meta, sym) {
-        var pack = slotArtPack(meta);
-        if (pack.symbols && pack.symbols[sym]) return pack.symbols[sym];
-        var safe = String(sym || 'sym').replace(/[^a-zA-Z0-9_-]+/g, '_');
-        return (pack.symbols_dir || ('/static/img/casino/slots/' + (pack.theme || 'slot_classic') + '/symbols')) + '/' + safe + '.svg';
-    }
-
     function slotThemeStyle(slot) {
         if (!slot) return '';
         var parts = [];
         if (slot.theme_color) parts.push('--slot-theme:' + slot.theme_color);
         if (slot.accent) parts.push('--slot-accent:' + slot.accent);
         if (slot.glow_color) parts.push('--slot-glow:' + slot.glow_color);
-        var pack = slotArtPack(slot);
-        if (pack && pack.bg) {
-            parts.push('--slot-bg-image:url(' + pack.bg + ')');
-        }
         return parts.length ? ' style="' + parts.join(';') + '"' : '';
     }
 
@@ -3475,33 +3382,7 @@
         return pool;
     }
 
-    function fillReelCell(cell, sym, symbolDisplay, meta) {
-        var label = sym === '?' ? '❓' : displaySymbol(sym, symbolDisplay);
-        cell.setAttribute('data-sym', sym || '?');
-        cell.setAttribute('aria-label', label);
-        cell.innerHTML = '';
-        var artUrl = slotSymbolArtUrl(meta, sym === '?' ? 'mystery' : sym);
-        if (artUrl) {
-            var img = document.createElement('img');
-            img.className = 'casino-slot-reel-art';
-            img.alt = label;
-            img.decoding = 'async';
-            img.loading = 'lazy';
-            img.src = artUrl;
-            img.onerror = function () {
-                cell.textContent = label;
-            };
-            cell.appendChild(img);
-            var sr = document.createElement('span');
-            sr.className = 'casino-slot-reel-fallback';
-            sr.textContent = label;
-            cell.appendChild(sr);
-        } else {
-            cell.textContent = label;
-        }
-    }
-
-    function buildReelStrip(symbols, symbolDisplay, finalSym, scrollLen, meta) {
+    function buildReelStrip(symbols, symbolDisplay, finalSym, scrollLen) {
         var strip = document.createElement('div');
         strip.className = 'casino-slot-reel-strip';
         var len = Math.max(12, scrollLen || 16);
@@ -3510,12 +3391,14 @@
             var cell = document.createElement('span');
             cell.className = 'casino-slot-reel-cell';
             var sym = symbols[i % symbols.length];
-            fillReelCell(cell, sym, symbolDisplay, meta);
+            cell.textContent = displaySymbol(sym, symbolDisplay);
+            cell.setAttribute('data-sym', sym);
             strip.appendChild(cell);
         }
         var finalCell = document.createElement('span');
         finalCell.className = 'casino-slot-reel-cell is-final';
-        fillReelCell(finalCell, finalSym || '?', symbolDisplay, meta);
+        finalCell.textContent = finalSym === '?' ? '❓' : displaySymbol(finalSym, symbolDisplay);
+        finalCell.setAttribute('data-sym', finalSym || '?');
         strip.appendChild(finalCell);
         return strip;
     }
@@ -3532,9 +3415,6 @@
         var meta = opts.meta || (machineEl ? getSlotMeta(machineEl.getAttribute('data-slot-id')) : {});
         var strips = opts.strips || meta.strips || null;
         var multPositions = opts.multPositions || [];
-        var display = symbolDisplay && Object.keys(symbolDisplay).length
-            ? symbolDisplay
-            : (meta.symbol_display || {});
         el.classList.remove('reels-3', 'reels-4', 'reels-5');
         el.classList.add('reels-' + Math.min(5, Math.max(3, count)));
         el.innerHTML = '';
@@ -3544,8 +3424,17 @@
             if (wins.indexOf(idx) >= 0) reel.classList.add('win');
             if (near.indexOf(idx) >= 0) reel.classList.add('near-miss');
             if (scat.indexOf(idx) >= 0) reel.classList.add('scatter-hit');
-            var pool = reelSymbolPool(meta, display, strips, idx);
-            var strip = buildReelStrip(pool, display, sym, 14, meta);
+            var pool = reelSymbolPool(meta, symbolDisplay, strips, idx);
+            var strip = buildReelStrip(pool, symbolDisplay, sym, 14);
+            // Park strip so final cell is centered in the window
+            var cellH = 4.4;
+            try {
+                var cs = getComputedStyle(reel);
+                var raw = cs.getPropertyValue('--reel-cell') || '4.4rem';
+                cellH = parseFloat(raw) || 4.4;
+            } catch (e) { /* keep default */ }
+            var cells = strip.children.length;
+            strip.style.transform = 'translate3d(0, ' + (-(cells - 1) * cellH) + 'rem, 0)';
             reel.appendChild(strip);
             multPositions.forEach(function (mp) {
                 if (mp && Number(mp.reel) === idx && Number(mp.value) > 1) {
@@ -3556,56 +3445,14 @@
                 }
             });
             el.appendChild(reel);
-            // Park after attach so cell height matches real layout (rem/px + borders).
-            parkReelStrip(reel, strip);
         });
     }
 
-    function parkReelStrip(reel, strip) {
-        if (!reel || !strip || !strip.children.length) return;
-        var finalCell = strip.querySelector('.casino-slot-reel-cell.is-final') || strip.lastElementChild;
-        if (!finalCell) return;
-        // Prefer measured offset so borders/gaps don't leave the tile clipped.
-        var y = finalCell.offsetTop || 0;
-        if (!y) {
-            var cellH = finalCell.offsetHeight || 0;
-            if (!cellH) {
-                try {
-                    var raw = getComputedStyle(reel).getPropertyValue('--reel-cell') || '4.4rem';
-                    cellH = (parseFloat(raw) || 4.4) * (
-                        /rem$/i.test(String(raw).trim())
-                            ? (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)
-                            : 1
-                    );
-                } catch (e) {
-                    cellH = 70;
-                }
-            }
-            y = Math.max(0, strip.children.length - 1) * cellH;
-        }
-        strip.style.transform = 'translate3d(0, ' + (-y) + 'px, 0)';
-    }
-
-    function idleReelSymbols(meta, reelCount) {
-        var n = reelCount || meta.reels || 3;
-        var pool = [];
-        if (meta && meta.strips && meta.strips[0] && meta.strips[0].length) {
-            pool = meta.strips[0].slice();
-        } else if (meta && meta.symbol_display) {
-            pool = Object.keys(meta.symbol_display);
-        }
-        if (!pool.length) pool = ['7', 'bar', 'cherry', 'bell', 'lemon'];
-        var out = [];
-        for (var i = 0; i < n; i++) out.push(pool[i % pool.length]);
-        return out;
-    }
-
-    function spinPlaceholder(containerId, reelCount, meta) {
-        var m = meta || {};
-        var machineEl = ($(containerId) || {}).closest ? $(containerId).closest('.casino-slot-machine') : null;
-        if ((!m || !m.id) && machineEl) m = getSlotMeta(machineEl.getAttribute('data-slot-id'));
-        var symbols = idleReelSymbols(m, reelCount || m.reels || 3);
-        renderSlotReels(containerId, symbols, m.symbol_display || {}, [], [], [], { meta: m });
+    function spinPlaceholder(containerId, reelCount) {
+        var n = reelCount || 3;
+        var blanks = [];
+        for (var i = 0; i < n; i++) blanks.push('?');
+        renderSlotReels(containerId, blanks, {}, [], [], []);
     }
 
     function delay(ms) {
@@ -3991,23 +3838,11 @@
                 theme_color: g.theme_color,
                 accent: g.accent,
                 glow_color: g.glow_color,
-                art_pack: g.art_pack || null,
-                platform: g.platform,
-                has_buy_bonus: !!(g.has_buy_bonus || (g.buy_bonus && g.buy_bonus.enabled)),
-                has_cascades: !!(g.has_cascades || (g.cascades && g.cascades.enabled)),
-                has_hold_spin: !!(g.has_hold_spin || (g.hold_spin && g.hold_spin.enabled)),
-                has_expanding_wilds: !!(g.has_expanding_wilds || (g.expanding_wilds && g.expanding_wilds.enabled)),
-                has_mystery: !!(g.has_mystery || (g.mystery && g.mystery.enabled)),
-                has_jackpot_ladder: !!(g.has_jackpot_ladder || (g.jackpot_ladder && g.jackpot_ladder.enabled)),
-                buy_bonus_cost_mult: g.buy_bonus_cost_mult,
-                skin_pack: g.skin_pack || null,
-                payline_count: g.payline_count || 1,
             };
         });
     }
 
     function bindSlotSpinButtons(grid) {
-        if (!grid) return;
         grid.querySelectorAll('.casino-slot-spin-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 playSlot(btn.getAttribute('data-slot-id'));
@@ -4020,238 +3855,35 @@
         });
     }
 
-    function slotMatchesLobbyFilter(slot) {
-        var f = slotLobbyFilter || 'all';
-        if (f === 'all') return true;
-        if (f === 'v2') return slot.platform === 'v2' || String(slot.id).indexOf('_v2') > 0;
-        if (f === 'classic') return !(slot.platform === 'v2' || String(slot.id).indexOf('_v2') > 0);
-        if (f === 'hold') return !!slot.has_hold_spin;
-        if (f === 'cascade') return !!slot.has_cascades;
-        if (f === 'mystery') return !!slot.has_mystery;
-        if (f === 'buy') return !!slot.has_buy_bonus;
-        if (f === 'seasonal') return !!slot.seasonal || !!slot.skin_pack;
-        return true;
-    }
-
-    function filteredSlotCatalog() {
-        var q = String(slotLobbyQuery || '').trim().toLowerCase();
-        return (slotCatalog || []).filter(function (slot) {
-            if (!slotMatchesLobbyFilter(slot)) return false;
-            if (!q) return true;
-            var hay = ((slot.label || '') + ' ' + (slot.id || '') + ' ' + (slot.volatility || '')).toLowerCase();
-            return hay.indexOf(q) >= 0;
-        });
-    }
-
-    function buildSlotPickerCard(slot) {
-        var sid = slot.id;
-        var tags = [];
-        if (slot.platform === 'v2' || String(sid).indexOf('_v2') > 0) tags.push('v2');
-        if (slot.has_hold_spin) tags.push('HOLD');
-        if (slot.has_cascades) tags.push('CASCADE');
-        if (slot.has_mystery) tags.push('MYSTERY');
-        if (slot.has_buy_bonus) tags.push('BUY');
-        if (slot.seasonal || slot.skin_pack) tags.push('SKIN');
-        var bg = (slot.art_pack && slot.art_pack.bg) ? slot.art_pack.bg : '';
-        return '<button type="button" class="casino-slot-pick' + (activeSlotId === sid ? ' is-active' : '') + '" data-slot-pick="' + sid + '"' + slotThemeStyle(slot) + '>' +
-            (bg ? '<span class="casino-slot-pick-bg" style="background-image:url(' + bg + ')" aria-hidden="true"></span>' : '') +
-            '<span class="casino-slot-pick-icon">' + (slot.icon || '🎰') + '</span>' +
-            '<span class="casino-slot-pick-body">' +
-            '<span class="casino-slot-pick-title">' + (slot.label || sid) + '</span>' +
-            '<span class="casino-slot-pick-meta">' +
-            '<span class="' + volatilityClass(slot.volatility) + '">' + (slot.volatility || 'medium') + '</span>' +
-            (slot.rtp_estimate ? '<span>RTP ~' + slot.rtp_estimate + '%</span>' : '') +
-            '</span>' +
-            (tags.length ? '<span class="casino-slot-pick-tags">' + tags.map(function (t) {
-                return '<span class="casino-slot-tag">' + t + '</span>';
-            }).join('') + '</span>' : '') +
-            '</span></button>';
-    }
-
-    function renderSlotLobbyFilters() {
-        var host = $('casino-slots-filters');
-        if (!host) return;
-        host.innerHTML = SLOT_LOBBY_FILTERS.map(function (f) {
-            return '<button type="button" class="casino-slots-filter-btn' + (slotLobbyFilter === f.id ? ' is-active' : '') + '" data-slot-filter="' + f.id + '">' + f.label + '</button>';
-        }).join('');
-        host.querySelectorAll('[data-slot-filter]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                slotLobbyFilter = btn.getAttribute('data-slot-filter') || 'all';
-                renderSlotLobbyFilters();
-                renderSlotPicker();
-            });
-        });
-    }
-
-    function renderSlotPicker() {
-        var picker = $('casino-slots-picker');
-        if (!picker) return;
-        var rows = filteredSlotCatalog();
-        if (!rows.length) {
-            picker.innerHTML = '<p class="casino-slots-empty">No machines match this filter.</p>';
+    function renderSlotMachinesFromGames(games) {
+        const grid = $('casino-slots-grid');
+        if (!grid) return;
+        var catalog = gamesToSlotCatalog(games);
+        if (!catalog.length) {
+            grid.textContent = 'No slot machines configured.';
             return;
         }
-        picker.innerHTML = rows.map(buildSlotPickerCard).join('');
-        picker.querySelectorAll('[data-slot-pick]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                openSlotStage(btn.getAttribute('data-slot-pick'));
-            });
+        slotCatalog = catalog;
+        grid.innerHTML = catalog.map(buildSlotMachineCard).join('');
+        catalog.forEach(function (slot) {
+            spinPlaceholder('slot-reels-' + slotDomId(slot.id), slot.reels || 3);
         });
-    }
-
-    function showSlotLobby() {
-        var picker = $('casino-slots-picker');
-        var stage = $('casino-slots-stage');
-        var mount = $('casino-slots-stage-mount');
-        if (picker) picker.hidden = false;
-        if (stage) stage.hidden = true;
-        if (mount) mount.innerHTML = '';
-        activeSlotId = null;
-        try { sessionStorage.removeItem('casino_active_slot'); } catch (e) { /* optional */ }
-        renderSlotPicker();
-    }
-
-    function restoreSlotStageIfNeeded() {
-        if (!activeSlotId) {
-            try { activeSlotId = sessionStorage.getItem('casino_active_slot') || null; } catch (e) { activeSlotId = null; }
-        }
-        if (!activeSlotId) return false;
-        var stage = $('casino-slots-stage');
-        var mount = $('casino-slots-stage-mount');
-        var picker = $('casino-slots-picker');
-        if (stage && mount && mount.querySelector('.casino-slot-machine[data-slot-id="' + activeSlotId + '"]')) {
-            if (picker) picker.hidden = true;
-            stage.hidden = false;
-            return true;
-        }
-        openSlotStage(activeSlotId);
-        return true;
-    }
-
-    async function ensureSlotDetail(slotId) {
-        if (slotDetailCache[slotId] && slotDetailCache[slotId].strips) {
-            return slotDetailCache[slotId];
-        }
-        var data = await api('/api/casino/slots/' + encodeURIComponent(slotId), null, 8000);
-        if (data && data.success && data.slot) {
-            slotDetailCache[slotId] = data.slot;
-            // Keep catalog entry hydrated for play helpers.
-            for (var i = 0; i < slotCatalog.length; i++) {
-                if (slotCatalog[i].id === slotId) {
-                    slotCatalog[i] = Object.assign({}, slotCatalog[i], data.slot);
-                    break;
-                }
-            }
-            return data.slot;
-        }
-        return getSlotMeta(slotId);
-    }
-
-    async function openSlotStage(slotId) {
-        if (!slotId) return;
-        var stage = $('casino-slots-stage');
-        var mount = $('casino-slots-stage-mount');
-        var picker = $('casino-slots-picker');
-        var title = $('casino-slots-stage-title');
-        if (!stage || !mount) return;
-        activeSlotId = slotId;
-        try { sessionStorage.setItem('casino_active_slot', slotId); } catch (e) { /* optional */ }
-        if (picker) picker.hidden = true;
-        stage.hidden = false;
-        mount.innerHTML = '<p class="casino-slots-stage-loading">Loading cabinet…</p>';
-        if (title) title.textContent = 'Loading…';
-        try {
-            var slot = await ensureSlotDetail(slotId);
-            // Ignore stale async results if the player already changed machines / went back.
-            if (activeSlotId !== slotId) return;
-            if (title) title.textContent = (slot.icon || '🎰') + ' ' + (slot.label || slotId);
-            mount.innerHTML = buildSlotMachineCard(slot);
-            spinPlaceholder('slot-reels-' + slotDomId(slotId), slot.reels || 3, slot);
-            bindSlotSpinButtons(mount);
-            try { mount.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* ignore */ }
-        } catch (e) {
-            if (window.ErrorManager && window.ErrorManager.logJSError) {
-                window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'openSlotStage' });
-            }
-            if (activeSlotId === slotId) {
-                mount.innerHTML = '<p class="casino-slots-empty">Could not open this cabinet. Try another machine.</p>';
-            }
-        }
-    }
-
-    async function refreshSlotHighscores() {
-        var el = $('casino-slots-highscores');
-        if (!el) return;
-        try {
-            var data = await api('/api/casino/slots/highscores?limit=12&days=7', null, 8000);
-            var rows = (data && data.highscores) || [];
-            if (!rows.length) {
-                el.innerHTML = '<li class="casino-slots-highscores-empty">No slot highscores yet — be the first.</li>';
-                return;
-            }
-            el.innerHTML = rows.map(function (row, idx) {
-                var who = String(row.user_id || 'player');
-                if (who.length > 14) who = who.slice(0, 12) + '…';
-                return '<li>' +
-                    '<span class="hs-rank">#' + (idx + 1) + '</span>' +
-                    '<span class="hs-game">' + (row.icon || '🎰') + ' ' + (row.label || row.game || 'Slot') + '</span>' +
-                    '<span class="hs-player">' + who + '</span>' +
-                    '<span class="hs-mult">' + (row.multiplier || 0) + '×</span>' +
-                    '</li>';
-            }).join('');
-        } catch (e) {
-            el.innerHTML = '<li class="casino-slots-highscores-empty">Highscores unavailable.</li>';
-        }
-    }
-
-    function bindSlotLobbyChrome() {
-        var search = $('casino-slots-search');
-        if (search && !search._slotLobbyBound) {
-            search._slotLobbyBound = true;
-            search.addEventListener('input', function () {
-                slotLobbyQuery = search.value || '';
-                renderSlotPicker();
-            });
-        }
-        var back = $('casino-slots-back');
-        if (back && !back._slotLobbyBound) {
-            back._slotLobbyBound = true;
-            back.addEventListener('click', function () { showSlotLobby(); });
-        }
-        renderSlotLobbyFilters();
-    }
-
-    function renderSlotMachinesFromGames(games) {
-        slotCatalog = gamesToSlotCatalog(games);
-        bindSlotLobbyChrome();
-        if (!restoreSlotStageIfNeeded()) showSlotLobby();
-        refreshSlotHighscores();
+        bindSlotSpinButtons(grid);
     }
 
     async function loadSlotMachines() {
-        var picker = $('casino-slots-picker');
-        if (!picker && !$('casino-slots-grid')) return;
-        if (slotCatalog.length) {
-            bindSlotLobbyChrome();
-            // Never kick the player out of an open cabinet on refresh / tab re-entry.
-            if (restoreSlotStageIfNeeded()) {
-                refreshSlotHighscores();
-                return;
-            }
-            showSlotLobby();
-            return;
-        }
+        const grid = $('casino-slots-grid');
+        if (!grid) return;
+        if (slotCatalog.length) return;
         try {
-            var data = await api('/api/casino/slots?lite=1', null, 8000);
+            var data = await api('/api/casino/slots', null, 8000);
             if (data.success && (data.slots || []).length) {
                 slotCatalog = data.slots;
-                bindSlotLobbyChrome();
-                if (restoreSlotStageIfNeeded()) {
-                    refreshSlotHighscores();
-                    return;
-                }
-                showSlotLobby();
-                refreshSlotHighscores();
+                grid.innerHTML = slotCatalog.map(buildSlotMachineCard).join('');
+                slotCatalog.forEach(function (slot) {
+                    spinPlaceholder('slot-reels-' + slotDomId(slot.id), slot.reels || 3);
+                });
+                bindSlotSpinButtons(grid);
                 return;
             }
             var settings = await api('/api/casino/settings', null, 8000);
@@ -4259,12 +3891,9 @@
                 renderSlotMachinesFromGames(settings.games);
                 return;
             }
-            if (picker) picker.textContent = 'Slot machines unavailable — refresh the page.';
-        } catch (e) {
-            if (window.ErrorManager && window.ErrorManager.logJSError) {
-                window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'loadSlotMachines' });
-            }
-            if (picker) picker.textContent = 'Slot machines unavailable.';
+            grid.textContent = 'Slot machines unavailable — refresh the page.';
+        } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'casino.js', context: 'catch' }); }
+            grid.textContent = 'Slot machines unavailable.';
         }
     }
 
@@ -4284,7 +3913,7 @@
             btn.classList.add('spinning');
         }
         if (buyBtn) buyBtn.disabled = true;
-        spinPlaceholder(reelsId, meta.reels || 3, meta);
+        spinPlaceholder(reelsId, meta.reels || 3);
         var reelEl = $(reelsId);
         if (reelEl && !prefersReducedMotion()) {
             reelEl.querySelectorAll('.casino-slot-reel').forEach(function (c) { c.classList.add('spinning'); });
@@ -5910,270 +5539,16 @@
             (xp.next_level_xp ? ' / ' + xp.next_level_xp : '') + '</div>';
     }
 
-    // -- Daily lucky wheel: status, canvas, result and fairness proof -------------
-    var dailyWheel = { slices: [], rotation: 0, spinning: false };
-
-    // `box` is the <details> wrapper; the proof renders into its `-body` child (or the box itself).
-    function renderFairnessProof(box, fairness) {
-        if (!box) return;
-        var body = document.getElementById(box.id + '-body') || box;
-        body.textContent = '';
-        if (!fairness) {
-            box.hidden = true;
-            return;
-        }
-        [
-            ['Server seed hash', String(fairness.server_seed_hash || '')],
-            ['Client seed', String(fairness.client_seed || '')],
-            ['Nonce', String(fairness.nonce == null ? '' : fairness.nonce)],
-        ].forEach(function (row) {
-            var line = document.createElement('div');
-            line.appendChild(document.createTextNode(row[0] + ': '));
-            var code = document.createElement('code');
-            code.textContent = row[1];
-            line.appendChild(code);
-            body.appendChild(line);
-        });
-        box.hidden = false;
-    }
-
-    // Player-facing text for the wheel's error codes; falls back to the server message.
-    function dailyWheelErrorMessage(data) {
-        switch (data && data.code) {
-            case 'DAILY_WHEEL_LOCKED':
-                return 'Daily wheel is locked — reach ' + Math.round(data.min_xp || 0) + ' XP to unlock it' +
-                    (data.xp_to_unlock != null ? ' (' + Math.round(data.xp_to_unlock) + ' XP to go).' : '.');
-            case 'DAILY_WHEEL_USED':
-                return 'You already spun the daily wheel today — come back tomorrow.';
-            case 'DAILY_WHEEL_CREDIT_FAILED':
-                return 'Your prize could not be credited, so this spin was not used. Please try again.';
-            default:
-                return (data && data.error) || 'Wheel unavailable';
-        }
-    }
-
-    function drawDailyWheel(highlightIndex) {
-        var canvas = $('daily-wheel-canvas');
-        if (!canvas || !canvas.getContext) return;
-        var ctx = canvas.getContext('2d');
-        var W = canvas.width;
-        var H = canvas.height;
-        var cx = W / 2;
-        var cy = H / 2;
-        var radius = Math.min(cx, cy) - 10;
-        ctx.clearRect(0, 0, W, H);
-        var n = dailyWheel.slices.length;
-        if (!n) return;
-        var size = Math.PI * 2 / n;
-        ctx.save();
-        ctx.translate(cx, cy);
-        for (var i = 0; i < n; i++) {
-            var start = dailyWheel.rotation + i * size;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.arc(0, 0, radius, start, start + size);
-            ctx.closePath();
-            ctx.fillStyle = i === highlightIndex ? '#ffffff' : 'hsl(' + Math.round(360 * i / n) + ', 55%, 42%)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            ctx.save();
-            ctx.rotate(start + size / 2);
-            ctx.translate(radius * 0.62, 0);
-            ctx.fillStyle = i === highlightIndex ? '#0c0f0b' : '#ffffff';
-            ctx.font = 'bold 12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(String(dailyWheel.slices[i].coins), 0, 0);
-            ctx.restore();
-        }
-        ctx.restore();
-        // Pointer at the top (angle -PI/2): slices land under it.
-        ctx.beginPath();
-        ctx.moveTo(cx - 9, 2);
-        ctx.lineTo(cx + 9, 2);
-        ctx.lineTo(cx, 22);
-        ctx.closePath();
-        ctx.fillStyle = '#ffd700';
-        ctx.fill();
-    }
-
-    function animateDailyWheel(index) {
-        return new Promise(function (resolve) {
-            var n = dailyWheel.slices.length;
-            if (!n || index < 0 || index >= n) { resolve(); return; }
-            var size = Math.PI * 2 / n;
-            var turn = Math.PI * 2;
-            var target = -Math.PI / 2 - (index + 0.5) * size;
-            var from = dailyWheel.rotation;
-            var to = target + turn * Math.ceil((from + 4 * turn - target) / turn);
-            var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            var duration = reduced ? 0 : 2600;
-            var began = null;
-            function frame(now) {
-                if (began === null) began = now;
-                var t = duration ? Math.min(1, (now - began) / duration) : 1;
-                dailyWheel.rotation = from + (to - from) * (1 - Math.pow(1 - t, 3));
-                drawDailyWheel(-1);
-                if (t < 1) requestAnimationFrame(frame);
-                else resolve();
-            }
-            requestAnimationFrame(frame);
-        });
-    }
-
-    async function refreshDailyWheelStatus() {
-        var btn = $('casino-daily-wheel');
-        var statusEl = $('casino-daily-wheel-status');
-        var data = await api('/api/casino/daily-wheel');
-        if (!data.success) {
-            if (statusEl) statusEl.textContent = data.error || 'Daily wheel unavailable.';
-            if (btn) btn.disabled = true;
-            return;
-        }
-        dailyWheel.slices = data.slices || [];
-        if (!dailyWheel.spinning) drawDailyWheel(-1);
-        if (statusEl) {
-            if (!data.unlocked) {
-                statusEl.textContent = '🔒 Unlocks in the VIP lounge at ' + Math.round(data.min_xp) + ' XP — you have ' +
-                    Math.round(data.user_xp || 0) + ' (' + Math.round(data.xp_to_unlock || 0) + ' to go).';
-            } else if (data.spun_today) {
-                statusEl.textContent = 'Already spun today — come back tomorrow.';
-            } else {
-                statusEl.textContent = 'Your free daily spin is ready — same odds for everyone.';
-            }
-        }
-        if (btn) btn.disabled = !data.available || dailyWheel.spinning;
-    }
-
     async function spinDailyWheel() {
-        if (dailyWheel.spinning) return;
-        var btn = $('casino-daily-wheel');
-        var resultEl = $('casino-daily-wheel-result');
-        var fairEl = $('daily-wheel-fairness');
-        dailyWheel.spinning = true;
-        if (btn) btn.disabled = true;
-        if (resultEl) { resultEl.classList.remove('win', 'loss'); resultEl.textContent = 'Spinning…'; }
-        renderFairnessProof(fairEl, null);
-        try {
-            var data = await api('/api/casino/daily-wheel/spin', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_id: userId }),
-            });
-            if (!data.success) {
-                var failure = dailyWheelErrorMessage(data);
-                if (resultEl) { resultEl.textContent = failure; resultEl.classList.add('loss'); }
-                showToast(failure);
-                return;
-            }
-            await animateDailyWheel(Number(data.slice_index));
-            drawDailyWheel(Number(data.slice_index));
-            var won = (data.label || (data.coins_awarded + ' coins')) + ' (+' + data.coins_awarded + ' coins)';
-            if (resultEl) { resultEl.classList.add('win'); resultEl.textContent = '🎉 ' + won; }
-            renderFairnessProof(fairEl, data.fairness);
-            showToast('Daily wheel: ' + won);
-            safeRefresh('progression', refreshProgression);
-            safeRefresh('afterPlay', afterPlay);
-        } finally {
-            dailyWheel.spinning = false;
-            safeRefresh('dailyWheel', refreshDailyWheelStatus);
-            safeRefresh('vipLounge', refreshVipLounge);
-        }
-    }
-
-    // -- Casino shop (catalog / owned / purchase) and RTP audit --------------------
-    async function refreshCasinoShop() {
-        var host = $('casino-shop');
-        if (!host) return;
-        var catalog = await api('/api/casino/shop/catalog');
-        if (!catalog.success) {
-            host.textContent = catalog.error || 'Shop unavailable.';
-            return;
-        }
-        var items = catalog.items || [];
-        if (!items.length) {
-            host.textContent = 'The shop catalog is empty right now.';
-            return;
-        }
-        host.textContent = '';
-        items.forEach(function (item) {
-            var row = document.createElement('div');
-            row.className = 'casino-shop-item' + (item.owned ? ' owned' : '');
-            var icon = document.createElement('span');
-            icon.textContent = item.icon || '🎁';
-            var name = document.createElement('span');
-            name.textContent = item.name || item.id;
-            if (item.description) name.title = item.description;
-            var base = item.price_coins;
-            var shown = item.discounted_price != null ? item.discounted_price : base;
-            var price = document.createElement('span');
-            price.textContent = shown == null ? '' :
-                (shown + ' coins' + (base != null && shown < base ? ' (was ' + base + ')' : ''));
-            var locked = item.purchasable === false && !item.owned;
-            var buy = document.createElement('button');
-            buy.type = 'button';
-            buy.className = 'casino-shop-buy';
-            buy.textContent = item.owned ? 'Owned' : (locked ? 'Locked' : 'Buy');
-            if (locked && item.min_level) buy.title = 'Requires casino level ' + item.min_level;
-            buy.disabled = !!item.owned || locked || shown == null;
-            buy.addEventListener('click', function () { purchaseShopItem(item, buy); });
-            [icon, name, price, buy].forEach(function (cell) { row.appendChild(cell); });
-            host.appendChild(row);
-        });
-    }
-
-    async function purchaseShopItem(item, button) {
-        if (button) button.disabled = true;
-        var data = await api('/api/casino/shop/purchase', {
+        var data = await api('/api/casino/daily-wheel/spin', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ item_id: item.id, currency: 'coins' }),
+            body: JSON.stringify({ user_id: userId }),
         });
-        showToast(data.success ? ('Purchased ' + (item.name || item.id)) : (data.error || 'Purchase failed'));
-        if (data.success) safeRefresh('balance', refreshBalance);
-        safeRefresh('casinoShop', refreshCasinoShop);
-    }
-
-    async function refreshRtpAudit() {
-        var el = $('casino-rtp-audit');
-        if (!el) return;
-        var data = await api('/api/casino/shop/rtp-audit');
-        el.classList.remove('ok', 'violations');
-        if (!data.success) {
-            el.textContent = data.error || 'RTP audit unavailable.';
-            return;
-        }
-        var count = (data.violations || []).length;
-        el.classList.add(data.ok ? 'ok' : 'violations');
-        el.textContent = (data.ok ? '✓ ' : '⚠ ') + (data.item_count || 0) + ' shop items audited — ' +
-            (data.ok ? 'all cosmetic-only.' : count + ' violation(s): ' +
-                data.violations.map(function (v) { return v.id; }).join(', ') + '.') +
-            ' ' + (data.policy || '');
-    }
-
-    async function refreshCasinoTrophies() {
-        var el = $('casino-trophies');
-        if (!el) return;
-        var data = await api('/api/casino/trophies');
-        if (!data.success) {
-            el.textContent = data.error || 'Trophies unavailable.';
-            return;
-        }
-        var rows = data.trophies || [];
-        if (!rows.length) {
-            el.textContent = 'No trophies defined yet.';
-            return;
-        }
-        el.textContent = '';
-        rows.forEach(function (t) {
-            var card = document.createElement('div');
-            card.className = 'casino-trophy-item ' + (t.unlocked ? 'unlocked' : 'locked');
-            card.textContent = (t.icon || '🏆') + ' ' + (t.name || t.id) + (t.unlocked ? ' ✓' : '');
-            if (t.description) card.title = t.description;
-            el.appendChild(card);
-        });
+        if (data.success) showToast('Daily wheel: ' + (data.label || data.coins_awarded + ' coins'));
+        else showToast(data.error || 'Wheel unavailable');
+        await refreshProgression();
+        await afterPlay();
     }
 
     // -- Tournaments --------------------------------------------------------
@@ -6270,7 +5645,6 @@
     }
 
     async function initCasino() {
-        try { bindUserIdRefresh(); } catch (e) { console.warn('[casino] user id refresh hook failed:', e); }
         bindClick('coin-flip-play', playCoinFlip);
         bindClick('dice-play', playDice);
         bindClick('rps-play', playRps);
@@ -6421,9 +5795,6 @@
         safeRefresh('slotOfDay', refreshSlotOfTheDay);
         safeRefresh('seasonalBadge', refreshSeasonalBadge);
         safeRefresh('vipLounge', refreshVipLounge);
-        safeRefresh('dailyWheel', refreshDailyWheelStatus);
-        safeRefresh('casinoShop', refreshCasinoShop);
-        safeRefresh('rtpAudit', refreshRtpAudit);
         safeRefresh('homeAchievements', refreshHomeAchievements);
         safeRefresh('agentSpectator', refreshAgentSpectator);
         safeRefresh('newsTicker', refreshNewsTicker);

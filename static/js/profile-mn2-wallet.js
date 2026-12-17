@@ -62,17 +62,11 @@
     tg.checked = localStorage.getItem('mn2_fiat_display') === '1';
     tg.addEventListener('change', function () {
       localStorage.setItem('mn2_fiat_display', tg.checked ? '1' : '0');
-      fetchJson(base() + '/api/mn2/balance?lite=1&user_id=' + encodeURIComponent(uid())).then(function (res) {
+      fetchJson(base() + '/api/mn2/balance?user_id=' + encodeURIComponent(uid())).then(function (res) {
         renderBalance(res.data);
-      });
-      fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + encodeURIComponent(uid()), { timeout: 10000 }).then(function (res) {
-        if (res && res.data && res.data.success) renderBalance(res.data);
       });
     });
   }
-
-  // Same MN2 string as every other widget (grouped, 4 decimals) via the shared MnWallet module.
-  function wfmt(n) { return global.MnWallet ? global.MnWallet.fmt.mn2(n) : Number(n || 0).toFixed(4); }
 
   function renderBalance(balData) {
     var balanceEl = document.getElementById('profile-mn2-balance');
@@ -84,19 +78,12 @@
       return;
     }
     var balNum = Number(balData.mn2_balance) || 0;
-    if (balanceEl) balanceEl.textContent = global.MnWallet ? global.MnWallet.fmt.mn2Full(balNum) : balNum.toFixed(8);
+    if (balanceEl) balanceEl.textContent = balNum.toFixed(8);
     if (global.Mn2Wallet) {
       global.Mn2Wallet.renderOnchain(document.getElementById('profile-mn2-onchain'), balData);
     }
     var showcase = document.getElementById('profile-mn2-showcase-balance');
-    var chainBal = balData.onchain && balData.onchain.available ? Number(balData.onchain.confirmed_mn2) : NaN;
-    if (showcase) {
-      if (isFinite(chainBal) && chainBal > balNum + 0.00000001) {
-        showcase.textContent = wfmt(balNum) + ' MN2 spendable · ' + wfmt(chainBal) + ' on-chain';
-      } else {
-        showcase.textContent = wfmt(balNum) + ' MN2';
-      }
-    }
+    if (showcase) showcase.textContent = balNum.toFixed(4) + ' MN2';
     if (fiatEl && localStorage.getItem('mn2_fiat_display') === '1') {
       var usd = balData.mn2_usd_price;
       if (usd != null) {
@@ -573,19 +560,11 @@
 
   function load() {
     var user = uid();
+    var q = encodeURIComponent(user);
     var chartEl = document.getElementById('profile-mn2-5d-chart');
     var balanceEl = document.getElementById('profile-mn2-balance');
     var txList = document.getElementById('profile-mn2-transactions');
-    var showcase = document.getElementById('profile-mn2-showcase-balance');
-    if (!user) {
-      if (balanceEl) balanceEl.textContent = '—';
-      if (showcase) showcase.textContent = 'Sign in to load wallet';
-      if (txList) txList.innerHTML = '<p style="margin:0;opacity:0.7;">Sign in to see transactions.</p>';
-      return;
-    }
-    var q = encodeURIComponent(user);
-    if (balanceEl && (balanceEl.textContent === '--' || balanceEl.textContent === '—')) balanceEl.textContent = '…';
-    if (showcase && (showcase.textContent === '—' || !showcase.textContent)) showcase.textContent = 'Loading…';
+    if (balanceEl && balanceEl.textContent === '--') balanceEl.textContent = '…';
     if (chartEl && chartEl.textContent.indexOf('Loading') >= 0) {
       chartEl.innerHTML = '<span style="opacity:0.6;font-size:0.85rem;">Loading activity…</span>';
     }
@@ -597,47 +576,22 @@
     wireFiatToggle();
     initWalletSubTabs();
 
-    // Fast first paint: ledger only, then enrich on-chain/price in the background.
-    fetchJson(base() + '/api/mn2/balance?lite=1&user_id=' + q, { timeout: 6000 }).then(function (res) {
+    fetchJson(base() + '/api/mn2/balance?user_id=' + q).then(function (res) {
       renderBalance(res.data);
     });
-    fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + q, { timeout: 10000 }).then(function (res) {
-      if (res && res.data && res.data.success) renderBalance(res.data);
-    });
-    // Re-render when any other widget, tab or spend changes the wallet (MnWallet publishes a new version).
-    if (!global.__profileWalletSub) {
-      global.__profileWalletSub = true;
-      var seenVersion = null;
-      var subscribeWallet = function (n) {
-        if (!global.MnWallet) { if ((n || 0) < 10) setTimeout(function () { subscribeWallet((n || 0) + 1); }, 500); return; }
-        global.MnWallet.subscribe(function (s) {
-          if (!s || !s.success) return;
-          if (seenVersion === null) { seenVersion = s.version; return; }
-          if (s.version === seenVersion) return;
-          seenVersion = s.version;
-          fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + encodeURIComponent(uid()), { timeout: 10000 }).then(function (res) {
-            if (res && res.data && res.data.success) renderBalance(res.data);
-          });
-        });
-      };
-      subscribeWallet(0);
-    }
-    fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + q, { timeout: 12000 }).then(function (res) {
+    fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + q, { timeout: 18000 }).then(function (res) {
       renderDeposit(res.data);
     });
-    fetchJson(base() + '/api/mn2/transactions?user_id=' + q + '&limit=20', { timeout: 8000 }).then(function (res) {
+    fetchJson(base() + '/api/mn2/transactions?user_id=' + q + '&limit=20').then(function (res) {
       renderTransactions(res.data);
     });
-    fetchJson(base() + '/api/mn2/wallet-activity?user_id=' + q + '&days=5', { timeout: 8000 }).then(function (res) {
+    fetchJson(base() + '/api/mn2/wallet-activity?user_id=' + q + '&days=5').then(function (res) {
       renderActivity(res.data);
     });
-    fetchJson(base() + '/api/nft/wallet?user_id=' + q, { timeout: 8000 }).then(function (res) {
+    fetchJson(base() + '/api/nft/wallet?user_id=' + q).then(function (res) {
       renderNftWallet(res.data);
     });
-    // Defer exchange multi-wallet grid so MN2 balance wins the network queue.
-    setTimeout(function () {
-      loadExchangeWallets();
-    }, 250);
+    loadExchangeWallets();
   }
 
   global.ProfileMn2Wallet = { load: load, requestDepositAddress: requestDepositAddress };

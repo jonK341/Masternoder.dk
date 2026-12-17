@@ -18,32 +18,6 @@
 
   function q(id) { return document.getElementById(id); }
 
-  function esc(v) {
-    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
-  var API_MESSAGES = {
-    SESSION_REQUIRED: 'Sign in to trade, deposit or claim.',
-    USER_MISMATCH: 'The page is using a different account than the one you are signed in as. Reload the page.',
-    price_feed_stale: 'Prices are stale right now, so trading this asset is paused. Try again shortly.',
-    no_open_deposit_intent: 'Create a deposit intent for this asset and amount first, then deposit and confirm.',
-    deposit_amount_mismatch: 'The deposit amount does not match any of your open deposit intents.',
-    deposit_predates_intent: 'That deposit arrived before your deposit intent was created.',
-    ambiguous_deposit: 'Another open intent has the same amount; this deposit needs manual review.',
-    deposit_verification_unavailable: 'Deposits cannot be verified right now; nothing was credited.',
-    too_many_open_orders: 'You have too many open orders. Cancel some first.',
-    too_many_open_intents: 'You have too many open deposit intents.',
-    amount_too_small: 'That amount is too small to trade.',
-    invalid_amount: 'Enter a valid amount greater than zero.'
-  };
-
-  function friendly(res, fallback) {
-    if (!res) return fallback;
-    return API_MESSAGES[res.code] || API_MESSAGES[res.error] || res.message || res.error || fallback;
-  }
-
   function msg(t, kind) {
     var el = q('cex-msg');
     if (!el) return;
@@ -74,13 +48,7 @@
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).then(function (r) { return r.json(); }).then(function (res) {
-      if (res && res.success === false) {
-        var mapped = API_MESSAGES[res.code] || API_MESSAGES[res.error];
-        if (mapped) { res.error_code = res.error; res.error = mapped; }
-      }
-      return res;
-    });
+    }).then(function (r) { return r.json(); });
   }
 
   function renderAssets(assets) {
@@ -94,8 +62,8 @@
     });
     list.innerHTML = rows.map(function (a) {
       var cls = a.symbol === selected ? 'cex-asset-row active' : 'cex-asset-row';
-      return '<div class="' + cls + '" data-sym="' + esc(a.symbol) + '">' +
-        '<span><span class="sym">' + esc(a.symbol) + '</span> ' + esc(a.name) + '</span>' +
+      return '<div class="' + cls + '" data-sym="' + a.symbol + '">' +
+        '<span><span class="sym">' + a.symbol + '</span> ' + a.name + '</span>' +
         '<span class="price">$' + fmt(a.price_usd, a.price_usd < 1 ? 6 : 2) + '</span></div>';
     }).join('');
     list.querySelectorAll('[data-sym]').forEach(function (row) {
@@ -149,8 +117,6 @@
       if (el) el.textContent = fmt(n, n != null && Math.abs(n) < 1 ? 4 : 2);
     }
     setBal('cex-swap-bal-mn2', w.mn2_balance);
-    var mn2Bal = q('cex-swap-bal-mn2');
-    if (mn2Bal && window.MnWallet) mn2Bal.textContent = window.MnWallet.fmt.mn2(w.mn2_balance);
     setBal('cex-swap-bal-coins', w.coins_balance);
     setBal('cex-swap-bal-usdc', assets.USDC);
     setBal('cex-swap-bal-usdt', assets.USDT);
@@ -230,15 +196,15 @@
       var box = q('cex-dep-info');
       if (!box) return;
       if (!res || !res.success) {
-        box.innerHTML = '<span class="cex-quote-meta">' + esc(friendly(res, 'Failed')) + '</span>';
+        box.innerHTML = '<span class="cex-quote-meta">' + ((res && (res.message || res.error)) || 'Failed') + '</span>';
         return;
       }
       box.innerHTML =
-        '<div><strong>' + esc(res.asset) + '</strong> on ' + esc(res.network || '—') +
-        ' · rail ' + esc(res.rail || '') + '</div>' +
-        '<div style="word-break:break-all;margin-top:6px"><code>' + esc(res.address || '—') + '</code></div>' +
-        (res.tag ? '<div>Memo/tag: <code>' + esc(res.tag) + '</code></div>' : '') +
-        '<div class="cex-quote-meta" style="margin-top:6px">' + esc(res.message || '') + '</div>';
+        '<div><strong>' + res.asset + '</strong> on ' + (res.network || '—') +
+        ' · rail ' + (res.rail || '') + '</div>' +
+        '<div style="word-break:break-all;margin-top:6px"><code>' + (res.address || '—') + '</code></div>' +
+        (res.tag ? '<div>Memo/tag: <code>' + res.tag + '</code></div>' : '') +
+        '<div class="cex-quote-meta" style="margin-top:6px">' + (res.message || '') + '</div>';
       if (res.network && q('cex-wd-network') && asset === ((q('cex-wd-asset') || {}).value || '')) {
         q('cex-wd-network').value = res.network;
       }
@@ -255,7 +221,7 @@
         msg('Deposit intent ' + (res.intent && res.intent.intent_id) + ' created for ' + amount + ' ' + asset, 'is-ok');
         doDepositAddress();
       } else {
-        msg(friendly(res, 'Intent failed'), 'is-err');
+        msg((res && (res.message || res.error)) || 'Intent failed', 'is-err');
       }
     });
   }
@@ -274,44 +240,8 @@
         if (res.wallet) renderWallet(res.wallet);
         else refresh();
       } else {
-        msg(friendly(res, 'Confirm failed'), 'is-err');
+        msg((res && (res.message || res.error)) || 'Confirm failed', 'is-err');
       }
-    });
-  }
-
-  // Real-money verification — same flow and storage as casino.js (POST /api/user/security/verify,
-  // token in localStorage casino_security_token / casino_security_expires, sent as verification_token).
-  function storedSecurityToken() {
-    try {
-      var tok = localStorage.getItem('casino_security_token') || '';
-      var exp = localStorage.getItem('casino_security_expires') || '';
-      if (!tok || !exp) return '';
-      return (new Date(exp).getTime() > Date.now() + 5000) ? tok : '';
-    } catch (e) { return ''; }
-  }
-
-  function ensureSecurityToken() {
-    var tok = storedSecurityToken();
-    if (tok) return Promise.resolve(tok);
-    var pwdEl = q('cex-wd-password');
-    var pwd = (pwdEl || {}).value || '';
-    if (!pwd) return Promise.reject(new Error('Enter your account password to verify this withdraw.'));
-    var user = uid();
-    return fetch('/api/user/security/verify?user_id=' + encodeURIComponent(user), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: user, password: pwd }),
-    }).then(function (r) { return r.json(); }).then(function (data) {
-      if (pwdEl) pwdEl.value = '';
-      if (data && data.success && data.verification_token) {
-        try {
-          localStorage.setItem('casino_security_token', data.verification_token);
-          localStorage.setItem('casino_security_expires', data.expires_at || '');
-        } catch (e) { /* storage unavailable: token still used for this request */ }
-        return data.verification_token;
-      }
-      throw new Error((data && data.error) || 'Password verification failed');
     });
   }
 
@@ -330,24 +260,13 @@
       msg('Enter a destination address and amount.', 'is-err');
       return;
     }
-    msg('Verifying…', 'is-info');
-    ensureSecurityToken().then(function (token) {
-      msg('Submitting ' + asset + ' withdraw…', 'is-info');
-      return postJson('/api/exchange/withdraw', {
-        asset: asset,
-        amount: amount,
-        address: address,
-        network: network || undefined,
-        verification_token: token
-      });
-    }, function (err) {
-      msg(err.message, 'is-err');
-      return null;
+    msg('Submitting ' + asset + ' withdraw…', 'is-info');
+    postJson('/api/exchange/withdraw', {
+      asset: asset,
+      amount: amount,
+      address: address,
+      network: network || undefined
     }).then(function (res) {
-      if (res === null) return;
-      if (res && res.requires_verification) {
-        try { localStorage.removeItem('casino_security_token'); } catch (e) { /* ignore */ }
-      }
       if (res && res.success) {
         msg('Withdrawn ' + fmt(res.withdrawn && res.withdrawn.send_amount, 6) + ' ' + asset +
           ' (id ' + ((res.withdrawn && res.withdrawn.withdraw_id) || 'pending') + ').', 'is-ok');
@@ -430,7 +349,7 @@
     if (!rows.length) { el.textContent = 'No trades yet.'; return; }
     el.innerHTML = rows.slice(0, 8).map(function (t) {
       var ts = (t.ts || '').slice(0, 19).replace('T', ' ');
-      return '<div>' + esc(ts) + ' · ' + esc(t.symbol || '?') + ' ' + esc(t.side || t.type || '') + ' ' + fmt(t.amount, 6) + (t.mine ? ' · you' : '') + '</div>';
+      return '<div>' + ts + ' · ' + (t.symbol || '?') + ' ' + (t.side || t.type || '') + ' ' + fmt(t.amount, 6) + '</div>';
     }).join('');
   }
 
@@ -438,15 +357,15 @@
     var el = q('cex-open-orders');
     if (!el) return;
     var rows = (orders && orders.orders) || [];
-    if (!rows.length) { el.innerHTML = '<p class="cex-muted">You have no open limit orders.</p>'; return; }
+    if (!rows.length) { el.innerHTML = '<p class="cex-muted">No open limit orders.</p>'; return; }
     el.innerHTML = rows.map(function (o) {
-      return '<div class="cex-wallet-row">' + esc(o.symbol) + ' ' + esc(o.side) + ' ' + fmt(o.remaining, 6) + ' @ ' + fmt(o.limit_price, 4) + ' ' + esc(o.quote || '') +
-        ' <button type="button" class="cex-btn cex-btn--ghost" data-cancel="' + esc(o.order_id) + '">Cancel</button></div>';
+      return '<div class="cex-wallet-row">' + o.symbol + ' ' + o.side + ' ' + fmt(o.remaining, 6) + ' @ ' + fmt(o.limit_price, 4) +
+        ' <button type="button" class="cex-btn cex-btn--ghost" data-cancel="' + o.order_id + '">Cancel</button></div>';
     }).join('');
     el.querySelectorAll('[data-cancel]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         postJson('/api/exchange/orders/cancel', { order_id: btn.getAttribute('data-cancel') }).then(function (res) {
-          msg(res.success ? 'Order cancelled' : friendly(res, 'Failed'), res.success ? 'is-ok' : 'is-err');
+          msg(res.success ? 'Order cancelled' : (res.error || 'Failed'));
           refresh();
         });
       });
@@ -608,9 +527,6 @@
       getJson('/api/exchange/trades?limit=10'),
     ]).then(function (res) {
       catalog = res[0];
-      if (catalog && catalog.price_feed && catalog.price_feed.stale) {
-        msg(API_MESSAGES.price_feed_stale, 'is-err');
-      }
       if (catalog && catalog.success) {
         q('cex-asset-count').textContent = String(catalog.asset_count || 25);
         q('cex-legal-notice').textContent = catalog.legal_notice || '';
@@ -650,7 +566,7 @@
 
   function refreshTradeExtras() {
     return Promise.all([
-      getJson('/api/exchange/orders?limit=20&mine=1').catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'crypto-exchange.js', context: 'catch' }); } return { orders: [] }; }),
+      getJson('/api/exchange/orders?limit=20').catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'crypto-exchange.js', context: 'catch' }); } return { orders: [] }; }),
       loadMn2Packs(),
     ]).then(function (res) {
       renderOrders(res[0]);
@@ -713,7 +629,7 @@
     }).then(function (res) {
       if (!res.success) {
         lastQuote = null;
-        msg(friendly(res, 'Quote failed'), 'is-err');
+        msg(res.error || 'Quote failed', 'is-err');
         return;
       }
       lastQuote = res;
@@ -750,7 +666,7 @@
         refresh();
       } else {
         setConfirmEnabled(true);
-        msg(friendly(res, 'Swap failed'), 'is-err');
+        msg(res.error || 'Swap failed', 'is-err');
       }
     }).catch(function () {
       setConfirmEnabled(true);

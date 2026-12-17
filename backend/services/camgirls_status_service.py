@@ -5,25 +5,14 @@ from __future__ import annotations
 
 import json
 import os
-import threading
-import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from backend.services.camgirls_agents_service import agent_for_performer
 from backend.services.camgirls_livekit_service import public_status as livekit_status
 from backend.services.camgirls_media_service import get_performer_media_meta
 from backend.services.camgirls_payout_service import list_payout_addresses
-from backend.services.mn2_explorer_urls import (
-    explorer_address_url,
-    explorer_base_url,
-    explorer_fallback_base_url,
-    explorer_kind,
-    explorer_tx_url,
-    load_explorer_config,
-)
+from backend.services.mn2_explorer_urls import explorer_base_url
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _NEXT_TODOS_FILE = os.path.join(_ROOT, "data", "camgirls_next_todos.json")
@@ -47,78 +36,10 @@ STUDIO_TECH_FEATURES = [
 ]
 
 
-_EXPLORER_PROBE_TTL_S = 120.0
-_explorer_probe_lock = threading.Lock()
-_explorer_probe_cache: Dict[str, Any] = {"at": 0.0, "url": "", "ok": None}
-
-
-def _probe_explorer(base_url: str) -> Optional[bool]:
-    """True/False when the explorer host answers or not, None when not probed.
-
-    A 502 from nginx (upstream down) or a refused connection counts as down; any other
-    HTTP answer counts as up. The result is cached for two minutes per worker so the
-    status call never waits on a dead host more than once in a while.
-    """
-    if (os.environ.get("CAMGIRLS_EXPLORER_PROBE") or "1").strip().lower() in ("0", "false", "no", "off"):
-        return None
-    if not base_url.lower().startswith(("http://", "https://")):
-        return None
-    now = time.time()
-    with _explorer_probe_lock:
-        cached = _explorer_probe_cache
-        if cached["url"] == base_url and now - float(cached["at"]) < _EXPLORER_PROBE_TTL_S:
-            return cached["ok"]
-    ok: Optional[bool]
-    try:
-        req = urllib.request.Request(base_url, method="HEAD", headers={"User-Agent": "mn-camgirls-status/1"})
-        with urllib.request.urlopen(req, timeout=2.0) as resp:  # nosec - fixed operator-configured URL
-            ok = int(resp.status) < 500
-    except urllib.error.HTTPError as exc:
-        ok = int(exc.code) < 500
-    except Exception:
-        ok = False
-    with _explorer_probe_lock:
-        _explorer_probe_cache.update({"at": now, "url": base_url, "ok": ok})
-    return ok
-
-
-def explorer_info() -> Dict[str, Any]:
-    """Explorer links for the studio bridge, falling back when the self-hosted one is down.
-
-    camgirls.masternoder.dk proxies to an eiquidus on 127.0.0.1:3000. When that process is
-    down every explorer link on the studio opens a 502, so the studio uses the configured
-    fallback (chainz) until the host answers again.
-    """
-    cfg = load_explorer_config()
-    base = explorer_base_url(cfg)
-    fallback = explorer_fallback_base_url(cfg)
-    kind = explorer_kind(cfg)
-    healthy = _probe_explorer(base) if kind == "iquidus" else None
-    use_fallback = healthy is False and fallback.rstrip("/") != base.rstrip("/")
-    active = fallback if use_fallback else base
-    active_cfg = {
-        "explorer_base_url": active,
-        "explorer_kind": "chainz" if "chainz.cryptoid" in active.lower() else "iquidus",
-    }
-    return {
-        "url": active,
-        "configured_url": base,
-        "fallback_url": fallback,
-        "healthy": healthy,
-        "degraded": bool(use_fallback),
-        "kind": active_cfg["explorer_kind"],
-        "address_url": explorer_address_url("{q}", active_cfg),
-        "tx_url": explorer_tx_url("{q}", active_cfg),
-        "studio_path": "/camgirls/",
-        "app_mirror_path": "/app/",
-        "nginx_required": False,
-    }
-
-
 def paypal_configured() -> bool:
     return bool(
-        (os.environ.get("PAYPAL_CLIENT_ID") or "").strip()
-        and (os.environ.get("PAYPAL_CLIENT_SECRET") or "").strip()
+        (os.environ.get("PAYPAL_CLIENT_ID") or "").strip()  # pragma: allowlist secret
+        and (os.environ.get("PAYPAL_CLIENT_SECRET") or "").strip()  # pragma: allowlist secret
     )
 
 
@@ -269,7 +190,7 @@ def roster_milestone(minimum: int) -> Dict[str, Any]:
     }
 
 
-def platform_status(compact: bool = False) -> Dict[str, Any]:
+def platform_status() -> Dict[str, Any]:
     """
     AI performers are always available for chat/studio; voice is live only when LiveKit is configured.
     """
@@ -331,7 +252,12 @@ def platform_status(compact: bool = False) -> Dict[str, Any]:
         "success": True,
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "catalog_source": catalog_source,
-        "explorer": explorer_info(),
+        "explorer": {
+            "url": explorer_base_url(),
+            "studio_path": "/camgirls/",
+            "app_mirror_path": "/app/",
+            "nginx_required": False,
+        },
         "studio_mode": "ai_always_on",
         "performers_count": len(roster),
         "performers_online": len(roster),
@@ -346,10 +272,9 @@ def platform_status(compact: bool = False) -> Dict[str, Any]:
             "agent_tools": "/api/camgirls/agent-tools",
             "agent_action": "/api/camgirls/agent-action",
         },
-        "performers": [] if compact else roster,
-        "next_todos": [] if (compact and next_todos_by_category) else next_todos,
+        "performers": roster,
+        "next_todos": next_todos,
         "next_todos_by_category": next_todos_by_category,
-        "compact": bool(compact),
         "note": (
             "Performers are AI studio personas — chat, gifts, and dances work 24/7. "
             + (

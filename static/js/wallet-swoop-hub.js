@@ -7,14 +7,9 @@
   function uid() {
     if (global.Mn2SiteBridge && global.Mn2SiteBridge.uid) return global.Mn2SiteBridge.uid();
     try {
-      if (global.MnUserId && typeof global.MnUserId.read === 'function') {
-        return global.MnUserId.read() || '';
-      }
-      var raw = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || '';
-      if (!raw || String(raw).toLowerCase() === 'default_user') return '';
-      return String(raw).trim();
+      return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || 'default_user';  // pragma: allowlist secret
     } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'wallet-swoop-hub.js', context: 'catch' }); }
-      return '';
+      return 'default_user';
     }
   }
 
@@ -30,18 +25,7 @@
     if (global.Mn2SiteBridge && global.Mn2SiteBridge.loadWalletHub) {
       return global.Mn2SiteBridge.loadWalletHub();
     }
-    var id = uid();
-    // Guests: no fingerprint/default_user wallet lookups — balances stay empty until bind/login.
-    if (!id) {
-      return Promise.all([
-        Promise.resolve({ success: false, guest: true, balances: {} }),
-        fetch('/api/exchange/mn2-pool/status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
-        fetch('/api/exchange/swoop/assets', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
-      ]).then(function (res) {
-        return { wallet: res[0], pool: res[1], swoop: res[2], success: false, guest: true };
-      });
-    }
-    var u = encodeURIComponent(id);
+    var u = encodeURIComponent(uid());
     return Promise.all([
       fetch('/api/exchange/wallet?user_id=' + u, { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
       fetch('/api/exchange/mn2-pool/status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
@@ -87,7 +71,7 @@
       (wallet.wallet_count || rows.length) + ' coin wallets · ~$' + fmt(wallet.total_usd, 2) +
       '</p>' + rows.map(function (row) {
       return '<div class="wallet-balance-row"><span>' + (row.symbol || row.sym) +
-        '</span><strong>' + ((row.symbol || row.sym) === 'MN2' && window.MnWallet ? window.MnWallet.fmt.mn2(row.balance != null ? row.balance : row.val) : fmt(row.balance != null ? row.balance : row.val, 6)) + '</strong></div>';
+        '</span><strong>' + fmt(row.balance != null ? row.balance : row.val, 6) + '</strong></div>';
     }).join('');
   }
 

@@ -10,7 +10,7 @@ fi
 
 export DAEMON_QUIET=1
 export LITE_APP=1
-export EXCHANGE_FORCE_IPV4=1
+export EXCHANGE_FORCE_IPV4=1  # pragma: allowlist secret
 
 exec flock -n /var/run/masternoder-price-battle.lock \
   "$PYTHON_BIN" scripts/exchange_price_battle_daemon.py --once >> logs/price_battle_daemon.log 2>&1
