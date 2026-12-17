@@ -18,6 +18,7 @@ Goal: grow from ~15 live performers toward **250** using **waves** of 15–50 st
 | `--milestone 50` / `100` / `250` | PASS (250 performers, agents + media ready) |
 | `list_performers_catalog(lite=True)` @100 | **~101 ms** cold | <!-- pragma: allowlist secret -->
 | Phase-2 `gallery-1.webp` | **250/250** slugs |
+
 - CSV is also supported (`display_name` required; optional `slug`, `initials`, `c1`, `c2`, prices).
 
 Each stub needs at least `display_name`. IDs default to `{id_prefix}{slug}` (prefix from `wave` / `--batch` / `id_prefix` field).
