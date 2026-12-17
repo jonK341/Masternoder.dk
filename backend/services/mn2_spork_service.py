@@ -499,3 +499,80 @@ def spork_catalog_snapshot(*, now: Optional[int] = None, force_refresh: bool = T
         "gates": gate_status(now=ts),
         "as_of": ts,
     }
+
+
+def unused_and_new_spork_recap() -> Dict[str, Any]:
+    """Inventory for ops: unused-by-app, fixed holds, gaps, and new wallet gates."""
+    app_gated = {
+        name
+        for name, wire_id in SPORK_IDS.items()
+        if wire_id >= 10112
+    }
+    # Fixed: previously unused-by-app but now advisory on the exchange wallet surface.
+    fixed_advisory = {
+        "SPORK_101_SERVICES_ENFORCEMENT": {
+            "role": "advisory_ops_mesh",
+            "maps_to": "X-09",
+            "note": "Surfaced on mesh health; does not move money.",
+        },
+    }
+    intentional_hold = {
+        name: "default_off_until_ops"
+        for name, wire_id in SPORK_IDS.items()
+        if wire_id in (10112, 10114)
+    }
+    unused = sorted(
+        name for name in SPORK_IDS if name not in app_gated and name not in fixed_advisory
+    )
+    default_off = sorted(name for name, val in SPORK_DEFAULTS.items() if val >= SPORK_OFF)
+    gaps = [i for i in range(10101, 10116) if i not in SPORK_IDS.values()]
+    return {
+        "success": True,
+        "defined_count": len(SPORK_IDS),
+        "app_gated": sorted(app_gated),
+        "fixed_advisory": fixed_advisory,
+        "intentional_hold": intentional_hold,
+        "unused_by_app": unused,
+        "unused_by_app_count": len(unused),
+        "default_off": default_off,
+        "id_gaps_10101_10115": gaps,
+        "new_wallet_gates": [
+            {
+                "name": "SPORK_116_WALLET_ONCHAIN_WITHDRAW",
+                "id": 10116,
+                "default": "OFF",
+                "maps_to": "X-40 / X-38",
+            },
+            {
+                "name": "SPORK_117_EXCHANGE_VENUE_FAILOVER",
+                "id": 10117,
+                "default": "OFF",
+                "maps_to": "X-08",
+            },
+            {
+                "name": "SPORK_118_ANOMALY_HARD_ENFORCE",
+                "id": 10118,
+                "default": "ON",
+                "maps_to": "X-46",
+            },
+            {
+                "name": "SPORK_119_POR_PUBLIC_EXPORT",
+                "id": 10119,
+                "default": "OFF",
+                "maps_to": "X-03",
+            },
+            {
+                "name": "SPORK_120_GUIDED_TRADE_EXECUTE",
+                "id": 10120,
+                "default": "OFF",
+                "maps_to": "X-40",
+            },
+            {
+                "name": "SPORK_121_WITHDRAW_WHITELIST_REQUIRED",
+                "id": 10121,
+                "default": "OFF",
+                "maps_to": "X-38",
+            },
+        ],
+        "doc": "docs/plans/2026-11-11-mn2-sporks-recap-and-new-gates.md",
+    }

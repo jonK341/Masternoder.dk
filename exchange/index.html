@@ -32,7 +32,7 @@
                 <div class="fp-core-node fp-core-node-c">API</div>
             </div>
             <div class="fp-hero-copy">
-                <p class="fp-kicker"><span>MasterNoder finance</span><span id="cex-hero-user-pill">Guest trader</span></p>
+                <p class="fp-kicker"><span>MasterNoder finance</span><span id="cex-hero-user-pill">Guest trader</span><span id="cex-mega-badge" hidden>mega</span></p>
                 <h1 id="cex-hero-title">Exchange</h1>
                 <p class="fp-tagline">Swap coins · MN2 · live transferable USDC/USDT · 25 markets</p>
                 <p class="fp-hero-text">Pick a market, choose what you pay with, get a live quote, confirm the swap. Same balances as Profile and Shop.</p>
@@ -853,5 +853,23 @@
       }
     </script>
 <script src="/static/js/mn2-wallet-core.js?v=20261213a" defer></script>
+
+    <script>
+    (function () {
+        var el = document.getElementById('cex-mega-badge');
+        if (!el) return;
+        el.style.cssText = 'margin-left:8px;padding:2px 10px;border-radius:999px;border:1px solid rgba(0,212,255,0.4);background:rgba(0,212,255,0.12);font-size:0.75rem;font-weight:700;';
+        fetch('/api/exchange/wallet-mega/version')
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d || !d.success) return;
+                el.hidden = false;
+                el.textContent = d.mega_target || 'v32.6.6.0';
+                el.title = d.badge_label || 'Exchange mega draft channel';
+            })
+            .catch(function () {});
+    })();
+    </script>
+
 </body>
 </html>
