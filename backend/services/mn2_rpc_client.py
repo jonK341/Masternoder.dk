@@ -751,6 +751,11 @@ def walletpassphrase(passphrase: str, timeout_sec: int = 120, staking_only: bool
     return _call("walletpassphrase", [passphrase, int(timeout_sec), bool(staking_only)])
 
 
+def encryptwallet(passphrase: str) -> Dict[str, Any]:
+    """Encrypt wallet.dat at rest. Daemon typically shuts down after success — restart required."""
+    return _call("encryptwallet", [str(passphrase)])
+
+
 def getbestblockhash() -> Dict[str, Any]:
     """Hash of the current chain tip."""
     return _call("getbestblockhash")

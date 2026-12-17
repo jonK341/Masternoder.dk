@@ -117,18 +117,34 @@ def _extract_rpc_address(result: Any) -> Optional[str]:
     return None
 
 
+def _mn2_wallet_passphrase() -> str:
+    """Resolve wallet passphrase from env, then encrypted secrets vault."""
+    passphrase = (os.environ.get("MN2_WALLET_PASSPHRASE") or "").strip()
+    if passphrase:
+        return passphrase
+    try:
+        from backend.services.exchange_secrets_vault_service import get_secret
+
+        return (get_secret("mn2_wallet_passphrase") or "").strip()
+    except Exception:
+        return ""
+
+
 def _unlock_daemon_wallet_for_keys() -> Dict[str, Any]:
     """Full unlock (not staking-only) so getnewaddress can refill the keypool."""
-    passphrase = (os.environ.get("MN2_WALLET_PASSPHRASE") or "").strip()
+    passphrase = _mn2_wallet_passphrase()
     if not passphrase:
         return {
             "success": False,
             "code": "wallet_unlock_needed",
-            "error": "Wallet is locked. Set MN2_WALLET_PASSPHRASE so a new address can be created.",
+            "error": (
+                "Wallet is locked. Set MN2_WALLET_PASSPHRASE or vault secret "
+                "mn2_wallet_passphrase so a new address can be created."
+            ),
         }
     from backend.services.mn2_rpc_client import walletpassphrase
 
-    unlocked = walletpassphrase(passphrase, 120, False)
+    unlocked = walletpassphrase(passphrase, 120, staking_only=0)
     if unlocked.get("error"):
         return {"success": False, "code": "wallet_unlock_failed", "error": unlocked["error"]}
     return {"success": True}
