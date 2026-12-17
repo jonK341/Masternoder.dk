@@ -29,7 +29,7 @@
     <link rel="stylesheet" href="/static/css/modern-design-system.css?v=20260304154115">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
-    <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20261208econ4">
+    <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20261217land179">
     <link rel="stylesheet" href="/static/css/ptc-ad-rotator.css?v=20260429a">
     <script src="/static/js/meta-pixel.js?v=20261122pixel2"></script>
 </head>
@@ -200,37 +200,7 @@
                 </div>
             </section>
         </div>
-
-        <section class="fp-game-hub fp-section-compact" id="fp-game-hub" aria-labelledby="fp-gh-title">
-            <div class="fp-game-hub-head">
-                <p class="fp-kicker"><span>Game hub</span><span id="gh-status">Loading…</span></p>
-                <h2 id="fp-gh-title">Collector · Quests · Battle</h2>
-            </div>
-            <div class="gh-tabs gh-tabs--compact" role="tablist" aria-label="Game hub sections">
-                <button type="button" class="gh-tab is-active" data-gh-tab="trophies" role="tab" aria-selected="true" title="Trophies"><span class="gh-tab-icon" aria-hidden="true">🏆</span><span class="gh-tab-label">Trophies</span></button>
-                <button type="button" class="gh-tab" data-gh-tab="quests" role="tab" aria-selected="false" title="Quests"><span class="gh-tab-icon" aria-hidden="true">📋</span><span class="gh-tab-label">Quests</span></button>
-                <button type="button" class="gh-tab" data-gh-tab="game" role="tab" aria-selected="false" title="Game"><span class="gh-tab-icon" aria-hidden="true">🎮</span><span class="gh-tab-label">Game</span></button>
-                <button type="button" class="gh-tab" data-gh-tab="battle" role="tab" aria-selected="false" title="Battle"><span class="gh-tab-icon" aria-hidden="true">⚔️</span><span class="gh-tab-label">Battle</span></button>
-                <button type="button" class="gh-tab" data-gh-tab="story" role="tab" aria-selected="false" title="Story"><span class="gh-tab-icon" aria-hidden="true">📖</span><span class="gh-tab-label">Story</span></button>
-            </div>
-            <div class="gh-panel" id="gh-panel" role="tabpanel">
-                <p class="gh-empty">Loading game hub…</p>
-            </div>
-        </section>
-
-        <section class="fp-v20-upgrade fp-section-compact" aria-labelledby="fp-upgrade-title">
-            <div class="fp-upgrade-head">
-                <p class="fp-kicker"><span>v2.0</span><span>patch</span></p>
-                <h2 id="fp-upgrade-title">Live surface</h2>
-            </div>
-            <div class="fp-upgrade-grid fp-upgrade-grid--compact">
-                <article><strong>Sonic</strong><span>30-min music-biz doc + Neonparagraffen + shop sound upgrades.</span></article>
-                <article><strong>Control</strong><span>Generator, game hub og agenter samlet.</span></article>
-                <article><strong>Dashboard</strong><span>Stats, links og nyheder i ét flow.</span></article>
-            </div>
-        </section>
-
-        <section class="fp-smartlinks" aria-labelledby="fp-smart-title">
+<section class="fp-smartlinks" aria-labelledby="fp-smart-title">
             <h2 id="fp-smart-title" class="fp-section-title">Smart links</h2>
             <div id="fp-smart-links"></div>
             <div data-ptc-placement="home_smartlinks" data-ptc-limit="2"></div>
@@ -245,29 +215,31 @@
                 <label for="fp-starmap-w">Tidsled <em>w</em>
                     <input type="range" id="fp-starmap-w" min="0" max="100" value="42" aria-valuetext="tid">
                 </label>
-                <a class="fp-starmap-open" href="/starmap25/">Åbn Star Map 25 monitor →</a>
+                <a class="fp-starmap-open" href="/starmap25/?tab=ideas">Åbn Star Map 25 ideas →</a>
             </div>
             <canvas id="fp-starmap4d" width="900" height="380" aria-label="Stjernekort 4D projektion"></canvas>
         </section>
-
-        <div class="fp-split">
+        <div class="fp-split fp-split--news-podcast">
             <section class="fp-panel fp-news" aria-labelledby="fp-news-title">
-                <h2 id="fp-news-title">News updates</h2>
+                <div class="fp-panel-head">
+                    <h2 id="fp-news-title">News updates</h2>
+                    <a class="fp-panel-more" href="/news">Alle nyheder →</a>
+                </div>
                 <ul id="fp-news-list" class="fp-news-list"></ul>
             </section>
-            <section class="fp-panel fp-agents" aria-labelledby="fp-agent-title">
-                <h2 id="fp-agent-title">Agent void</h2>
-                <p class="fp-muted">Orkestrér AIs, tickets og værktøj ét sted.</p>
-                <div class="fp-agent-grid">
-                    <a class="fp-agent-card" href="/agents"><span>🤖</span>AI Agents</a>
-                    <a class="fp-agent-card" href="/agent_support"><span>🛠️</span>Agent support</a>
-                    <a class="fp-agent-card" href="/ops"><span>🎛️</span>Ops / Lab</a>
-                    <a class="fp-agent-card" href="/news"><span>📰</span>News</a>
-                    <a class="fp-agent-card" href="/economy/"><span>💹</span>Economy</a>
-                    <a class="fp-agent-card" href="/wallets"><span>💾</span>Wallets</a>
-                    <a class="fp-agent-card" href="/podcast"><span>🎙️</span>Podcast</a>
-                    <a class="fp-agent-card" href="/create-app/"><span>📱</span>Create App</a>
-                    <a class="fp-agent-card" href="/explorer?tab=leaderboard"><span>🌱</span>Staking</a>
+            <section class="fp-panel fp-podcast" aria-labelledby="fp-podcast-title">
+                <div class="fp-panel-head">
+                    <h2 id="fp-podcast-title">Podcast</h2>
+                    <a class="fp-panel-more" href="/podcast">Åbn portal →</a>
+                </div>
+                <div id="fp-podcast-latest" class="fp-podcast-latest" aria-live="polite">
+                    <p class="fp-muted">Verified sound, episode drops og MN2-kommentarer — samme feed som News &amp; Changes.</p>
+                </div>
+                <div class="fp-podcast-actions">
+                    <a class="fp-podcast-card" href="/podcast#news"><span>📰</span>News &amp; Changes</a>
+                    <a class="fp-podcast-card" href="/podcast#episodes"><span>🎧</span>Episodes</a>
+                    <a class="fp-podcast-card" href="/podcast#social"><span>💬</span>Social</a>
+                    <a class="fp-podcast-card" href="/podcast#sound"><span>🎚️</span>Sound check</a>
                 </div>
             </section>
         </div>
@@ -405,12 +377,11 @@
     <script src="/static/js/error-manager.js?v=20261010a" defer></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
-    <script src="/static/js/frontpage-home.js?v=20261213lib" defer></script>
+    <script src="/static/js/frontpage-home.js?v=20261217land179" defer></script>
     <script src="/static/js/frontpage-film-monitor.js?v=20261113w" defer></script>
-    <script src="/static/js/game-hub-panel.js?v=20261010a" defer></script>
     <script src="/static/js/mn2-site-bridge.js?v=20261010a" defer></script>
     <script src="/static/js/ptc-ad-rotator.js?v=20260429a" defer></script>
-    <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="home" defer></script>
+    <script src="/static/js/podcast-portal-lines.js?v=20261113b" data-site="home" defer></script>
     <link rel="stylesheet" href="/static/css/mobile-install.css?v=20260704a">
     <script src="/static/js/mobile-install.js?v=20260704a" defer></script>
     <script>
