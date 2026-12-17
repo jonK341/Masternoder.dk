@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from mn2_limb_daemon.json_file import atomic_write_json, load_json_object
 
 
 JOB_STATUSES = (
@@ -29,17 +30,19 @@ class PlaceStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.is_file():
             self._write({"jobs": {}})
+        else:
+            # Heal concatenated / corrupt dumps at configure time so head UI can boot.
+            self._read()
 
     def _read(self) -> dict[str, Any]:
-        with self.path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
+        data = load_json_object(self.path, default={"jobs": {}})
+        data.setdefault("jobs", {})
+        if not isinstance(data["jobs"], dict):
+            data["jobs"] = {}
+        return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
-        tmp.replace(self.path)
+        atomic_write_json(self.path, data)
 
     def list_jobs(self) -> list[dict[str, Any]]:
         with self.lock:
