@@ -1,5 +1,5 @@
 /**
- * Home: smart links, 4D starmap projection, intelligence news
+ * Home: smart links, intelligence news
  */
 (function () {
     'use strict';
