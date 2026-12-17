@@ -42,16 +42,14 @@ echo "[2/7] Purging nginx cache..."
 rm -rf /var/cache/nginx/* 2>/dev/null || true
 echo "  done"
 
-echo "[3/7] Ensuring uwsgi pythonpath..."
-for cfg in /etc/uwsgi/apps-enabled/vidgenerator.ini /etc/uwsgi/apps-available/vidgenerator.ini "$REMOTE_BASE/vidgenerator/uwsgi.ini"; do
-    if [ -f "$cfg" ]; then
-        if ! grep -q "pythonpath = $REMOTE_BASE" "$cfg" 2>/dev/null; then
-            sed -i.bak "s|pythonpath = .*|pythonpath = $REMOTE_BASE|" "$cfg" 2>/dev/null || true
-            echo "  Updated $cfg"
-        fi
-        break
-    fi
+echo "[3/7] Ensuring Gunicorn units + PYTHONPATH..."
+for unit in gunicorn-masternoder.service gunicorn-masternoder-5001.service; do
+  if [ -f "$REMOTE_BASE/systemd/$unit" ]; then
+    cp "$REMOTE_BASE/systemd/$unit" /etc/systemd/system/ 2>/dev/null || true
+  fi
 done
+systemctl daemon-reload 2>/dev/null || true
+echo "  done"
 
 echo "[4/7] Ensuring python-proxy PYTHONPATH..."
 mkdir -p /etc/systemd/system/python-proxy.service.d
@@ -62,15 +60,18 @@ EOF
 systemctl daemon-reload 2>/dev/null || true
 echo "  done"
 
-echo "[5/7] Restarting services (order: python-proxy -> uwsgi-vidgenerator -> uwsgi -> nginx)..."
+echo "[5/7] Restarting services (Gunicorn primary; keep uWSGI disabled)..."
 systemctl restart python-proxy 2>/dev/null || systemctl restart python-proxy.service 2>/dev/null || true
-sleep 4
-systemctl stop uwsgi-vidgenerator 2>/dev/null || true
 sleep 2
-systemctl start uwsgi-vidgenerator 2>/dev/null || true
+# uWSGI is rollback-only — stop/disable so it cannot steal :5000/:5001 from Gunicorn
+for uwsgi_unit in uwsgi-vidgenerator uwsgi-vidgenerator-5001 uwsgi; do
+  systemctl stop "$uwsgi_unit" 2>/dev/null || true
+  systemctl disable "$uwsgi_unit" 2>/dev/null || true
+done
+systemctl restart gunicorn-masternoder 2>/dev/null || true
 sleep 5
-systemctl restart uwsgi 2>/dev/null || true
-sleep 2
+systemctl restart gunicorn-masternoder-5001 2>/dev/null || true
+sleep 5
 systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true
 echo "  done"
 

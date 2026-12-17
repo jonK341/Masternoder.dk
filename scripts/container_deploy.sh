@@ -32,43 +32,18 @@ git pull --ff-only origin main
 echo "  HEAD: $(git log -1 --oneline)"
 echo
 
-echo "[2/6] Python dependencies (.venv; never system pip — PEP 668)..."
-VENV="$REMOTE_BASE/.venv"
-PY="python3"
-PIP=""
-if [[ -x "$VENV/bin/python" ]]; then
-  PY="$VENV/bin/python"
-  PIP="$VENV/bin/pip"
-elif [[ ! -d "$VENV" ]]; then
-  echo "  Creating $VENV ..."
-  if python3 -m venv "$VENV" 2>/dev/null; then
-    PY="$VENV/bin/python"
-    PIP="$VENV/bin/pip"
-  else
-    echo "  [WARN] could not create venv — pip step skipped"
-  fi
-fi
+echo "[2/6] Python dependencies (if requirements changed)..."
 REQ=""
-for candidate in requirements-production.txt requirements.txt; do # pragma: allowlist secret # pragma: allowlist secret
-  if [[ -f "$REMOTE_BASE/$candidate" ]]; then
+for candidate in requirements.txt; do
+  if [[ -f "$candidate" ]]; then
     REQ="$candidate"
     break
   fi
 done
-if [[ -n "$PIP" && -n "$REQ" ]]; then
-  "$PIP" install --upgrade pip wheel setuptools >/dev/null 2>&1 || true
-  if "$PIP" install --no-cache-dir -r "$REQ"; then
-    echo "  [OK] $PIP install -r $REQ"
-  else
-    echo "  [WARN] pip install failed — try: $PIP install -r $REQ"
-  fi
-  if [[ -n "$(command -v www-data 2>/dev/null || true)" ]] || id www-data >/dev/null 2>&1; then
-    chown -R www-data:www-data "$VENV" 2>/dev/null || true
-  fi
-elif [[ -z "$REQ" ]]; then
-  echo "  No requirements file — skipped"
+if [[ -n "$REQ" ]]; then
+  python3 -m pip install --no-cache-dir -r "$REQ" || echo "  [WARN] pip install failed — check manually"
 else
-  echo "  No .venv pip — skipped (run python3 -m venv $VENV)"
+  echo "  No requirements file — skipped"
 fi
 echo
 
@@ -125,16 +100,7 @@ else
 fi
 echo
 
-echo "[4b/6] MN2 hosting cron (executable + provision tick)..."
-chmod +x "$REMOTE_BASE/cron/mn2_masternode_provision.sh" "$REMOTE_BASE/cron/mn2_ops_watchdog.sh" 2>/dev/null || true
-if [[ -f "$REMOTE_BASE/cron/mn2_read_ops_secret.sh" ]]; then
-  bash "$REMOTE_BASE/cron/mn2_masternode_provision.sh" >/dev/null 2>&1 && echo "  [OK] provision-pending tick" || echo "  [WARN] provision tick failed (see logs/mn2_masternode_provision.log)"
-else
-  echo "  skipped (mn2_read_ops_secret.sh missing)"
-fi
-echo
-
-echo "[5/6] Apply routes / restart uwsgi stack..."
+echo "[5/6] Apply routes / restart Gunicorn stack..."
 bash "$REMOTE_BASE/scripts/production_apply_routes.sh"  # pragma: allowlist secret
 echo
 

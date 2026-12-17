@@ -788,6 +788,20 @@ MANIFESTS = {
         "backend/routes/agent_staking_routes.py",
         "backend/routes/agent_treasury_routes.py",
         "backend/routes/agent_trader_staking_routes.py",
+        "backend/routes/agent_controller_routes.py",
+        "backend/routes/system_logbook_routes.py",
+        "backend/routes/gap_fix_routes.py",
+        "backend/routes/lab_routes.py",
+        "backend/routes/bonus_template_store.py",
+        "backend/services/system_logbook.py",
+        "backend/services/game_level_crypto_service.py",
+        "backend/services/trophy_level_service.py",
+        "backend/services/compendium_access_service.py",
+        "backend/services/mn2_explorer_status.py",
+        "data/game_level_crypto.json",
+        "scripts/system_log_check.py",
+        "cron/system_log_check.sh",
+        "cron/masternoder-system-log-check.cron.d",
         "backend/routes/p2p_market_routes.py",
         "backend/routes/agent_cron_routes.py",
         "backend/services/agent_cron_service.py",
@@ -834,9 +848,6 @@ MANIFESTS = {
         "scripts/mn2_test_ping_live.py",
         "scripts/mn2_hotfix_alias_provision_server.sh",
         "scripts/fix_explorer_subdomains_remote.py",
-        "scripts/install_mongod_glibc_rseq.sh",
-        "scripts/start_explorer_stack.sh",
-        "systemd/mongod-glibc-rseq.conf.example",
         "systemd/mn2-fleet-autostart.service.example",
         "scripts/treasury_signoff.py",
         "scripts/treasury_signoff_post.py",
@@ -908,12 +919,6 @@ MANIFESTS = {
         "static/img/nft/license-plate.svg",
         "static/img/nft/block-smile.svg",
         "static/img/nft/vault-holo.svg",
-        "static/img/nft/comet-chip.svg",
-        "static/img/nft/hosting-beacon.svg",
-        "static/img/nft/casino-die.svg",
-        "static/img/nft/explorer-compass.svg",
-        "static/img/nft/discord-wave.svg",
-        "static/img/nft/spider-sigil.svg",
         "scripts/nft_market_smoke.py",
     ],
     "camgirls": [
@@ -930,11 +935,6 @@ MANIFESTS = {
         "backend/services/camgirls_media_paths.py",
         "backend/services/camgirls_media_render.py",
         "backend/services/camgirls_resell_shop_service.py",
-        "backend/services/studio_floor_service.py",
-        "backend/services/discord_spiderbot_service.py",
-        "backend/services/discord_controller_service.py",
-        "backend/services/discord_customer_ingest_service.py",
-        "backend/services/discord_service.py",
         "backend/services/monetization_config_service.py",
         "backend/routes/shop_routes.py",
         "backend/services/mn2_wallet_service.py",
@@ -995,9 +995,8 @@ MANIFESTS = {
         "data/camgirls_performer_media_meta.json",
         "docs/CAMGIRLS_SCALE_250.md",
         "backend/services/camgirls_wave_ops.py",
-        "backend/services/camgirls_store.py",
         "camgirls/index.html",
-        "backend/templates/camgirls/performer.html",
+        "camgirls/performer.html",
         "shop/index.html",
         "static/js/camgirls.js",
         "static/js/camgirls-studio.js",
@@ -1119,8 +1118,9 @@ MANIFESTS = {
 MANIFESTS["static_pages"] = _static_pages_manifest()
 
 
-# When using this manifest, restart both vidgenerator uwsgi units (nginx upstream uses :5000 + :5001).
-RESTART_VIDGENERATOR_ONLY_FOR = frozenset({
+# When using this manifest, restart both Gunicorn units (nginx upstream uses :5000 + :5001).
+# uWSGI units are rollback-only and must stay disabled while Gunicorn is primary.
+RESTART_APP_FOR = frozenset({
     "generator_recent",
     "monitor",
     "mn2_env",
@@ -1137,7 +1137,13 @@ RESTART_VIDGENERATOR_ONLY_FOR = frozenset({
     "agent_daemon_env",
     "service_check_backend",
 })
-# HTML/CSS/JS under /var/www/html — clear nginx cache + reload nginx only (no uwsgi/python-proxy)
+# Back-compat alias for older call sites / docs that still say "vidgenerator".
+RESTART_VIDGENERATOR_ONLY_FOR = RESTART_APP_FOR
+GUNICORN_UNITS = (
+    "gunicorn-masternoder",
+    "gunicorn-masternoder-5001",
+)
+# HTML/CSS/JS under /var/www/html — clear nginx cache + reload nginx only (no app restart)
 RESTART_NGINX_ONLY_FOR = frozenset({"static_pages", "well_known", "camgirls_media"})
 
 _WELL_KNOWN_PREFIX = "static/.well-known/"
@@ -1446,13 +1452,30 @@ def run_camgirls_media(*, server_pass=None, upload_only: bool = False) -> bool:
 
 def _resolve_restart_services(manifest_names, upload_only):
     names = set(manifest_names)
-    if names & RESTART_VIDGENERATOR_ONLY_FOR:
-        print("(Restart: uwsgi-vidgenerator + uwsgi-vidgenerator-5001)")
-        return ["uwsgi-vidgenerator", "uwsgi-vidgenerator-5001"]
+    if names & RESTART_APP_FOR:
+        print("(Restart: gunicorn-masternoder + gunicorn-masternoder-5001)")
+        return list(GUNICORN_UNITS)
     if names & RESTART_NGINX_ONLY_FOR and not upload_only:
         print("(Restart: nginx reload only — static HTML/CSS/JS)")
         return ["__nginx_static__"]
     return None
+
+
+def _restart_gunicorn_stack(ssh, wait_s=8):
+    """Restart Gunicorn primaries; keep uWSGI stopped so it cannot steal :5000/:5001."""
+    for uwsgi_unit in (
+        "uwsgi-vidgenerator",
+        "uwsgi-vidgenerator-5001",
+        "uwsgi",
+    ):
+        ssh.exec_command(
+            f"systemctl stop {uwsgi_unit} 2>/dev/null || true; "
+            f"systemctl disable {uwsgi_unit} 2>/dev/null || true",
+            timeout=15,
+        )
+    for svc in GUNICORN_UNITS:
+        ssh.exec_command(f"systemctl restart {svc} 2>&1 || true", timeout=30)
+        time.sleep(wait_s)
 
 
 def run(files, upload_only=False, restart_services=None, manifest_name=None, manifest_names=None, server_pass=None):
@@ -1555,7 +1578,12 @@ def run(files, upload_only=False, restart_services=None, manifest_name=None, man
         systemd_units = [f for f in files if f.replace("\\", "/").startswith("systemd/") and f.endswith(".service")]
         if systemd_units and not upload_only:
             print("[2b] Installing systemd units...")
-            for unit in ("uwsgi-vidgenerator.service", "uwsgi-vidgenerator-5001.service"):
+            for unit in (
+                "gunicorn-masternoder.service",
+                "gunicorn-masternoder-5001.service",
+                "uwsgi-vidgenerator.service",
+                "uwsgi-vidgenerator-5001.service",
+            ):
                 ssh.exec_command(f"cp {REMOTE_BASE}/systemd/{unit} /etc/systemd/system/ 2>/dev/null && echo OK", timeout=5)
                 time.sleep(0.5)
             ssh.exec_command("systemctl daemon-reload", timeout=10)
@@ -1592,6 +1620,28 @@ def run(files, upload_only=False, restart_services=None, manifest_name=None, man
             print()
 
         if "mn2_staking" in _manifests and not upload_only:
+            print("[2e] System logbook cron...")
+            ssh.exec_command(f"chmod +x {REMOTE_BASE}/cron/system_log_check.sh 2>/dev/null || true", timeout=5)
+            ssh.exec_command(
+                f"cp {REMOTE_BASE}/cron/masternoder-system-log-check.cron.d "
+                f"/etc/cron.d/masternoder-system-log-check 2>/dev/null && "
+                f"chmod 644 /etc/cron.d/masternoder-system-log-check 2>/dev/null || true",
+                timeout=10,
+            )
+            ssh.exec_command(
+                f"mkdir -p {REMOTE_BASE}/logs/system && "
+                f"chown -R www-data:www-data {REMOTE_BASE}/logs/system && "
+                f"chmod -R u+rwX,g+rwX {REMOTE_BASE}/logs/system",
+                timeout=10,
+            )
+            time.sleep(0.2)
+            stdin, stdout, stderr = ssh.exec_command(
+                "test -f /etc/cron.d/masternoder-system-log-check && echo OK", timeout=5
+            )
+            out_log = (stdout.read() or b"").decode().strip()
+            print("  [OK] /etc/cron.d/masternoder-system-log-check (every 5 min)" if out_log == "OK"
+                  else "  [WARN] system logbook cron.d install may have failed")
+
             print("[2f] MN2 masternode hosting post-deploy...")
             ssh.exec_command(f"chmod +x {REMOTE_BASE}/cron/mn2_masternode_provision.sh 2>/dev/null || true", timeout=5)
             ssh.exec_command(
@@ -1821,21 +1871,26 @@ def run(files, upload_only=False, restart_services=None, manifest_name=None, man
         if restart_services is not None and restart_services == ["__nginx_static__"]:
             ssh.exec_command("nginx -t 2>&1 || true", timeout=10)
             ssh.exec_command("systemctl reload nginx 2>&1 || systemctl restart nginx 2>&1 || true", timeout=15)
-            print("  [OK] Nginx reloaded (static_pages deploy; uwsgi not restarted)")
+            print("  [OK] Nginx reloaded (static_pages deploy; gunicorn not restarted)")
         elif restart_services is not None:
-            for svc in restart_services:
-                ssh.exec_command(f"systemctl restart {svc} 2>&1 || true", timeout=20)
-                time.sleep(wait_s)
-        else:
-            ssh.exec_command("systemctl restart python-proxy 2>&1 || true", timeout=20)
-            time.sleep(wait_s)
+            # Explicit app-unit list (usually GUNICORN_UNITS) — still keep uWSGI off ports.
             for uwsgi_unit in (
                 "uwsgi-vidgenerator",
                 "uwsgi-vidgenerator-5001",
                 "uwsgi",
             ):
-                ssh.exec_command(f"systemctl restart {uwsgi_unit} 2>&1 || true", timeout=20)
+                ssh.exec_command(
+                    f"systemctl stop {uwsgi_unit} 2>/dev/null || true; "
+                    f"systemctl disable {uwsgi_unit} 2>/dev/null || true",
+                    timeout=15,
+                )
+            for svc in restart_services:
+                ssh.exec_command(f"systemctl restart {svc} 2>&1 || true", timeout=30)
                 time.sleep(wait_s)
+        else:
+            ssh.exec_command("systemctl restart python-proxy 2>&1 || true", timeout=20)
+            time.sleep(2)
+            _restart_gunicorn_stack(ssh, wait_s=wait_s)
         for port in (5000, 5001):
             for _ in range(6):
                 try:
