@@ -126,3 +126,6 @@ masternode.conf
 .env.*
 !.env.example
 data/crypto_exchange/profit_daemon_jon_tech.json
+
+# Star Map / JSON state flock sidecars (Top 25 #24)
+data/*.json.lock
