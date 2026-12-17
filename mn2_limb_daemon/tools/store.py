@@ -2,31 +2,30 @@
 
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 from typing import Any
+
+from mn2_limb_daemon.json_file import atomic_write_json, load_json_object
 
 
 class JsonStore:
     def __init__(self, path: Path, default: dict[str, Any] | None = None) -> None:
         self.path = path
         self.lock = threading.RLock()
+        self._default = dict(default or {})
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.is_file():
-            self._write(dict(default or {}))
+            self._write(dict(self._default))
+        else:
+            self._read()
 
     def _read(self) -> dict[str, Any]:
-        with self.path.open("r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        return data if isinstance(data, dict) else {}
+        data = load_json_object(self.path, default=dict(self._default))
+        return data if isinstance(data, dict) else dict(self._default)
 
     def _write(self, data: dict[str, Any]) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
-        tmp.replace(self.path)
+        atomic_write_json(self.path, data)
 
     def get(self) -> dict[str, Any]:
         with self.lock:
