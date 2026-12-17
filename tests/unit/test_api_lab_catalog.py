@@ -149,9 +149,9 @@ def test_api_lab_page_links_out_and_supports_deep_link_markup(lite_app_client):
 
 
 def test_hub_pages_link_to_api_lab(lite_app_client):
-    home = lite_app_client.get("/")
-    assert home.status_code == 200
-    assert b'href="/api-lab/"' in home.data
+    # Frontpage no longer hosts the agent-void grid (#240); API Lab lives in the shared portal topnav.
+    topnav = open("static/html/mn-portal-topnav.html", encoding="utf-8").read()
+    assert 'href="/api-lab/"' in topnav and 'data-page-id="api_lab"' in topnav
     lab = lite_app_client.get("/lab/")
     assert lab.status_code in (200, 301, 302, 308)
     if lab.status_code == 200:
