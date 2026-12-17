@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from mn2_limb_daemon.json_file import atomic_write_json, load_json_object
 
 
 class MeshStore:
@@ -17,17 +18,18 @@ class MeshStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.is_file():
             self._write({"calls": {}})
+        else:
+            self._read()
 
     def _read(self) -> dict[str, Any]:
-        with self.path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
+        data = load_json_object(self.path, default={"calls": {}})
+        data.setdefault("calls", {})
+        if not isinstance(data["calls"], dict):
+            data["calls"] = {}
+        return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
-        tmp.replace(self.path)
+        atomic_write_json(self.path, data)
 
     def list_calls(self) -> list[dict[str, Any]]:
         with self.lock:

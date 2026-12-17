@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from mn2_limb_daemon.contracts.onchain import canonical_terms_hash, proof_kind_for_txid
+from mn2_limb_daemon.json_file import atomic_write_json, load_json_object
 
 
 CONTRACT_KINDS = ("job", "service", "bond", "commission", "sink_terms")
@@ -40,17 +40,18 @@ class ContractStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.is_file():
             self._write({"contracts": {}})
+        else:
+            self._read()
 
     def _read(self) -> dict[str, Any]:
-        with self.path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
+        data = load_json_object(self.path, default={"contracts": {}})
+        data.setdefault("contracts", {})
+        if not isinstance(data["contracts"], dict):
+            data["contracts"] = {}
+        return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
-        tmp.replace(self.path)
+        atomic_write_json(self.path, data)
 
     def list_contracts(self, *, status: str | None = None, limb: str | None = None) -> list[dict[str, Any]]:
         with self.lock:

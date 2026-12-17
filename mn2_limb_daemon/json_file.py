@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 
-def _merge_job_maps(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
-    """Merge job-like maps; keep the entry with the newest updated_at/created_at."""
+def _merge_entity_maps(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """Merge entity maps; keep the entry with the newest updated_at/created_at."""
     out = dict(base)
     for key, val in extra.items():
         if key not in out:
@@ -27,25 +27,29 @@ def _merge_job_maps(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, An
     return out
 
 
-def _merge_documents(docs: list[Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = {}
+_ENTITY_MAP_KEYS = frozenset(
+    {"jobs", "calls", "referrals", "stakes", "sinks", "contracts"}
+)
+
+
+def _merge_documents(docs: list[Any], *, seed: dict[str, Any] | None = None) -> dict[str, Any]:
+    merged: dict[str, Any] = dict(seed or {})
     for doc in docs:
         if not isinstance(doc, dict):
             continue
         for key, val in doc.items():
-            if key == "jobs" and isinstance(val, dict):
-                existing = merged.get("jobs")
+            if isinstance(val, dict) and (
+                key in _ENTITY_MAP_KEYS
+                or (key.endswith("s") and isinstance(merged.get(key), dict))
+            ):
+                existing = merged.get(key)
                 if isinstance(existing, dict):
-                    merged["jobs"] = _merge_job_maps(existing, val)
+                    merged[key] = _merge_entity_maps(existing, val)
                 else:
-                    merged["jobs"] = dict(val)
-            elif key not in merged:
+                    merged[key] = dict(val)
+            else:
+                # Later document wins for scalars / nested tool state.
                 merged[key] = val
-            elif isinstance(merged[key], dict) and isinstance(val, dict) and key.endswith("s"):
-                # Generic map merge for sibling stores (calls, etc.)
-                merged[key] = _merge_job_maps(merged[key], val)
-    if "jobs" not in merged:
-        merged.setdefault("jobs", {})
     return merged
 
 
@@ -53,8 +57,8 @@ def load_json_object(path: Path, *, default: dict[str, Any] | None = None) -> di
     """Load a JSON object from *path*.
 
     If the file contains concatenated JSON documents (``Extra data``), recover by
-    decoding every complete top-level value, merging ``jobs`` maps, rewriting a
-    clean file, and keeping ``*.corrupt.bak`` of the original bytes.
+    decoding every complete top-level value, merging known entity maps, rewriting a
+    clean file, and keeping ``*.corrupt.*.bak`` of the original bytes.
     """
     fallback = dict(default or {})
     if not path.is_file():
@@ -87,7 +91,7 @@ def load_json_object(path: Path, *, default: dict[str, Any] | None = None) -> di
             # Unrecoverable: quarantine and start fresh.
             _quarantine(path, raw)
             return fallback
-        merged = _merge_documents(docs)
+        merged = _merge_documents(docs, seed=fallback)
         _quarantine(path, raw)
         atomic_write_json(path, merged)
         # Surface soft signal for operators / tests.
