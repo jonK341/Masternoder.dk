@@ -416,7 +416,7 @@ def test_unlock_requirement_blocks_and_allows_investigate(tmp_path, monkeypatch)
     assert ok.get_json().get("point_id") == "mars_sol"
 
 
-def test_starmap25_ai_context_and_frontpage_monitor_removed():
+def test_starmap25_ai_context_and_frontpage_4d_canvas():
     from backend.routes.star_map_routes import starmap25_ai_context
 
     ctx = starmap25_ai_context("default_user")
@@ -426,9 +426,9 @@ def test_starmap25_ai_context_and_frontpage_monitor_removed():
 
     index = (ROOT / "index.html").read_text(encoding="utf-8")
     frontpage = (ROOT / "static" / "js" / "frontpage-home.js").read_text(encoding="utf-8")
-    assert "fp-starmap4d" not in index
-    assert "class StarMap4D" not in frontpage
-    assert "/starmap25/" in frontpage
+    assert 'id="fp-starmap4d"' in index
+    assert "class StarMap4D" in frontpage
+    assert "/starmap25/?tab=monitor" in index
 
 
 def test_agent_strategy_includes_starmap_context(tmp_path, monkeypatch):

@@ -175,32 +175,28 @@ def test_check_youtube_live_uses_injected_fetch(level_env):
 def test_level_route_round_trip(level_env):
     from flask import Flask
 
-    from backend.routes.profit_daemon_routes import profit_daemon_bp
+    from backend.routes.star_map_routes import star_map_bp
+    from backend.services import profit_daemon_leveling_service as lvl
 
     app = Flask(__name__)
-    app.register_blueprint(profit_daemon_bp)
+    app.register_blueprint(star_map_bp)
     client = app.test_client()
-    empty = client.get("/api/profit-daemon/level")
+    empty = client.get("/api/star-map/25/monitor/daemon-jon")
     assert empty.status_code == 200
     assert empty.get_json()["level"] == 0
     assert len(empty.get_json()["slots"]) == 20
 
-    saved = client.post(
-        "/api/profit-daemon/level",
-        json={
-            "vision": "Show the book",
-            "next_profit_move": "Quote DOGE tighter",
-            "assignments": _board(),
-        },
+    body = lvl.assign_level(
+        "Show the book",
+        "Quote DOGE tighter",
+        _board(),
     )
-    assert saved.status_code == 200
-    body = saved.get_json()
     assert body["earned"] is True
     assert body["level"] == 1
 
-    short = client.post(
-        "/api/profit-daemon/level",
-        json={"vision": "x", "next_profit_move": "y", "assignments": _board()[:3]},
-    )
-    assert short.status_code == 400
-    assert short.get_json()["error"] == "assignments_must_be_20"
+    try:
+        lvl.assign_level("x", "y", _board()[:3])
+    except lvl.LevelInputError as exc:
+        assert exc.code == "assignments_must_be_20"
+    else:
+        raise AssertionError("expected LevelInputError for short board")
