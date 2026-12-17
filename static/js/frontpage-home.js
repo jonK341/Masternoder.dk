@@ -454,6 +454,8 @@
         if (!primaryToggle && !floatToggle) return;
 
         const sound = new FrontpageSoundSystem();
+        window.MnFrontpageSound = sound;
+        window.MnSoundModes = SOUND_MODES;
         const docVideo = document.getElementById('fpDocVideo');
         const docCanvas = document.getElementById('fpDocScreen');
         if (docVideo && docCanvas) sound.bindDocumentary(docVideo, docCanvas);

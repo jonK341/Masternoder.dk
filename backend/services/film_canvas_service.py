@@ -24,9 +24,11 @@ ComfyUI's own websocket example).
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -116,7 +118,8 @@ _fal_skip_until = 0.0
 _FAL_SKIP_SECONDS = 6 * 3600
 _FAL_SKIP_FILE = os.path.join(_REPO_ROOT, "instance", "film_canvas_fal_skip.json")
 
-# External clip backends used when film canvases cannot render (e.g. fal balance gone).
+# External clip backends — credit-blocked ones are deactivated via ai_provider_gate.
+# Prefer story_gif_line / Pollinations stills over these wallets.
 _EXTERNAL_CLIP_BACKENDS = (
     "runway",
     "modelslab",
@@ -1094,6 +1097,13 @@ def _external_backend_module(backend: str):
 
 
 def _external_backend_available(backend: str) -> bool:
+    try:
+        from backend.services import ai_provider_gate as gate
+        gate.ensure_defaults()
+        if gate.is_blocked(backend):
+            return False
+    except Exception:
+        pass
     mod = _external_backend_module(backend)
     if mod is None or not hasattr(mod, "is_available"):
         return False
@@ -1136,6 +1146,12 @@ def _generate_external_clip(
         return {"success": False, "error": "%s returned no result" % backend, "canvas": backend}
     out = dict(out)
     out["canvas"] = backend
+    if not out.get("success"):
+        try:
+            from backend.services import ai_provider_gate as gate
+            gate.note_error(backend, out.get("error"))
+        except Exception:
+            pass
     if out.get("success") and out.get("local_path"):
         return out
     # Some backends return only a remote URL — download when possible.
@@ -1196,19 +1212,186 @@ _SHOT_TYPES = (
 
 
 def _beat_count_for_duration(duration: float) -> int:
-    """Always multiple distinct beats — never a single still pan for a whole movie."""
+    """Always many distinct beats — denser storyboard for better motion/FX visuals."""
     seconds = max(2.0, float(duration or 8.0))
     if seconds <= 4:
-        return 2
-    if seconds <= 8:
-        return 3
-    if seconds <= 16:
         return 4
-    if seconds <= 30:
-        return 5
-    if seconds <= 60:
+    if seconds <= 8:
         return 6
-    return min(8, max(6, int(round(seconds / 12.0))))
+    if seconds <= 16:
+        return 8
+    if seconds <= 30:
+        return 10
+    if seconds <= 60:
+        return 12
+    return min(14, max(10, int(round(seconds / 8.0))))
+
+
+# Story-supportive ambient pack — fewer meaningful FX, less color noise.
+# (Previously 107 glitch/plasma overlays drowned the prompt picture.)
+_FX_BACKGROUNDS = (
+    "fog", "ocean", "rain", "ember", "chrome", "aurora",
+)
+_FX_SOUNDS = (
+    "harbour", "storm", "rain", "ocean", "fog", "focus",
+    "voice_soft", "voice_bright", "voice_deep", "drone", "stars", "market",
+)
+_FX_EFFECT_FAMILIES = (
+    "mist", "dust", "bloom", "ripple", "wave", "drift",
+    "beam", "veil", "frost", "heat", "echo", "trail",
+)
+_LIVE_FX_COUNT = 12
+
+
+def _build_fx_effect_catalog(count: int = _LIVE_FX_COUNT) -> tuple:
+    """Build a small catalog of story-supportive live effects."""
+    names: List[str] = []
+    index = 0
+    while len(names) < max(1, int(count)):
+        family = _FX_EFFECT_FAMILIES[index % len(_FX_EFFECT_FAMILIES)]
+        generation = (index // len(_FX_EFFECT_FAMILIES)) + 1
+        names.append("%s_%02d" % (family, generation))
+        index += 1
+    return tuple(names)
+
+
+_FX_EFFECTS = _build_fx_effect_catalog(_LIVE_FX_COUNT)
+_FX_PALETTES = (
+    ("#94a3b8", "#38bdf8", "#e2e8f0"),
+    ("#f97316", "#22d3ee", "#fde68a"),
+    ("#34d399", "#818cf8", "#fda4af"),
+    ("#7cf5ff", "#3d7cff", "#c8ff6a"),
+    ("#ff9a3c", "#ff5e7a", "#ffe08a"),
+    ("#67e8f9", "#a78bfa", "#fb7185"),
+)
+
+
+def _build_fx_pack(run_id: str, style: str = "", mood: str = "") -> Dict[str, Any]:
+    """Invent a light story-supportive FX pack — picture and story stay dominant."""
+    salt = int(
+        hashlib.sha1(
+            ("%s|%s|%s|%s" % (run_id, style, mood, secrets.token_hex(4))).encode("utf-8")
+        ).hexdigest()[:8],
+        16,
+    )
+    background = _FX_BACKGROUNDS[salt % len(_FX_BACKGROUNDS)]
+    sound = _FX_SOUNDS[(salt // 3) % len(_FX_SOUNDS)]
+    palette = list(_FX_PALETTES[(salt // 11) % len(_FX_PALETTES)])
+    rotated = list(_FX_EFFECTS)
+    start = salt % len(rotated)
+    effects = rotated[start:] + rotated[:start]
+    return {
+        "background": background,
+        "sound": sound,
+        "effects": effects[:_LIVE_FX_COUNT],
+        "live_count": min(len(effects), _LIVE_FX_COUNT),
+        "palette": palette,
+        # Soft ambient only — never overpower story picture.
+        "intensity": round(0.22 + (salt % 12) / 100.0, 2),
+        "run_id": run_id,
+        "sfx_bank": "shop",
+        "voice_profile": (
+            "performer_nova", "performer_luna", "performer_ember", "performer_storm",
+            "performer_velvet", "performer_jade", "performer_rio", "performer_mist",
+        )[salt % 8],
+        "story_first": True,
+    }
+
+
+def _normalize_fx_pack(raw: Any, run_id: str, style: str = "", mood: str = "") -> Dict[str, Any]:
+    """Validate AI fx_pack or fall back to a light story-supportive pack."""
+    base = _build_fx_pack(run_id, style=style, mood=mood)
+    if not isinstance(raw, dict):
+        return base
+    bg = str(raw.get("background") or "").strip().lower()
+    if bg in _FX_BACKGROUNDS:
+        base["background"] = bg
+    snd = str(raw.get("sound") or "").strip().lower()
+    if snd in _FX_SOUNDS:
+        base["sound"] = snd
+    voice = str(raw.get("voice_profile") or "").strip()
+    if voice.startswith("performer_"):
+        base["voice_profile"] = voice
+    effects = raw.get("effects") if isinstance(raw.get("effects"), list) else []
+    cleaned = []
+    for item in effects:
+        name = str(item or "").strip().lower()
+        if name in _FX_EFFECTS and name not in cleaned:
+            cleaned.append(name)
+    for name in _FX_EFFECTS:
+        if name not in cleaned:
+            cleaned.append(name)
+    base["effects"] = cleaned[:_LIVE_FX_COUNT]
+    base["live_count"] = len(base["effects"])
+    base["story_first"] = True
+    palette = raw.get("palette") if isinstance(raw.get("palette"), list) else []
+    colors = [str(c).strip()[:9] for c in palette if str(c).strip().startswith("#")]
+    if len(colors) >= 2:
+        while len(colors) < 3:
+            colors.append(base["palette"][len(colors) % len(base["palette"])])
+        base["palette"] = colors[:3]
+    try:
+        intensity = float(raw.get("intensity"))
+        if 0.1 <= intensity <= 1.2:
+            # Clamp soft — overlays must not wash out the story picture.
+            base["intensity"] = round(max(0.18, min(0.38, intensity)), 2)
+    except (TypeError, ValueError):
+        pass
+    return base
+
+
+def _scene_bible(brief: str) -> str:
+    """Locked continuity line so every still stays on the user prompt."""
+    core = (brief or "").split("[face reference")[0].strip()
+    core = core.split("\n\nStoryboard direction:")[0].strip()[:180]
+    if not core:
+        core = "cinematic real-world scene"
+    return (
+        "LOCKED REAL SCENE (must match exactly): %s. "
+        "Photoreal photograph, real people, real clothing, natural skin, "
+        "same location and lighting in every frame, documentary realism, "
+        "no cartoon, no text, no watermark."
+    ) % core
+
+
+def _build_story_bundle(
+    brief: str,
+    beats: List[Dict[str, Any]],
+    style: str,
+    mood: str,
+    run_id: str,
+) -> Dict[str, Any]:
+    """Mix a short coherent story + narration lines for voice playback."""
+    core = (brief or "").split("[face reference")[0].strip()[:160] or "the scene"
+    titles = [str(b.get("title") or ("Beat %s" % (i + 1))) for i, b in enumerate(beats)]
+    story = (
+        "In %s, a %s story unfolds in %s light: first %s, then %s, "
+        "and finally %s — people move and act inside the same real place."
+        % (
+            core,
+            mood or "vivid",
+            style or "cinematic",
+            titles[0] if titles else "the opening",
+            titles[len(titles) // 2] if len(titles) > 2 else (titles[-1] if titles else "the turn"),
+            titles[-1] if titles else "the close",
+        )
+    )[:420]
+    narration: List[str] = []
+    for index, beat in enumerate(beats):
+        line = str(
+            beat.get("narration")
+            or beat.get("description")
+            or beat.get("title")
+            or ("Moment %s of %s" % (index + 1, core))
+        ).strip()
+        narration.append(
+            ("Scene %s. %s. Stay with %s." % (index + 1, line[:140], core[:80]))[:220]
+        )
+    return {
+        "story": story,
+        "narration": narration,
+        "run_id": run_id,
+    }
 
 
 def _parse_direction_beats(direction: str, want: int) -> List[Dict[str, str]]:
@@ -1432,17 +1615,24 @@ def _write_beat_scene_image(
 
 
 def _try_free_beat_image(prompt: str, dest_dir: str, seed: int, timeout: int = 12) -> Optional[str]:
-    """Best-effort prompt-matched AI still (never block the movie for long)."""
+    """Best-effort prompt-matched AI still via Pollinations free models."""
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, "ai_beat_%s_%s.jpg" % (seed, uuid.uuid4().hex[:6]))
+    models = ("flux", "z-image-turbo", "gptimage")
     try:
-        encoded = urllib.parse.quote((prompt or "cinematic film still")[:380], safe="")
+        from backend.services import ai_provider_gate as gate
+        models = tuple(gate.POLLINATIONS_IMAGE_MODELS) or models
+    except Exception:
+        pass
+    model = models[int(seed) % len(models)]
+    try:
+        encoded = urllib.parse.quote((prompt or "photoreal film still")[:420], safe="")
         url = (
             "https://image.pollinations.ai/prompt/%s"
-            "?width=1280&height=720&nologo=true&enhance=true&seed=%d"
-        ) % (encoded, int(seed) % 999999)
+            "?width=1280&height=720&nologo=true&enhance=true&model=%s&seed=%d"
+        ) % (encoded, urllib.parse.quote(str(model)), int(seed) % 999999)
         req = urllib.request.Request(url, headers={"User-Agent": "MasterNoder/1.0"})
-        with urllib.request.urlopen(req, timeout=max(6, int(timeout))) as resp:
+        with urllib.request.urlopen(req, timeout=max(8, int(timeout))) as resp:
             img_bytes = resp.read()
         if len(img_bytes) < 1000:
             return None
@@ -1457,44 +1647,50 @@ def _prompt_matched_still_prompt(beat: Dict[str, Any], base_prompt: str) -> str:
     """Build a still prompt that stays close to the user's scene and shows people acting."""
     shot = str(beat.get("shot_type") or "establishing")
     detail = str(beat.get("description") or beat.get("title") or "").strip()
-    scene = (base_prompt or "").split("\n\nStoryboard direction:")[0].strip()
-    scene = scene.split("[face reference")[0].strip() or scene
+    bible = _scene_bible(base_prompt)
     action = {
-        "establishing": "wide cinematic establishing shot, environment first, tiny figures moving in distance",
-        "character": "medium shot of a person acting in the scene, natural pose, expressive face, eye contact",
-        "action": "dynamic action shot, person mid-movement, walking or gesturing, motion implied",
-        "detail": "close insert of hands or props from the scene while a person acts nearby",
-        "reaction": "reaction close-up, person turns and reacts emotionally",
-        "closing": "closing wide, person walks away through the scene",
-    }.get(shot, "cinematic shot with people moving naturally")
+        "establishing": "wide photoreal establishing shot, real environment first, people walking naturally in distance",
+        "character": "medium photoreal shot of a real person acting in the locked scene, expressive face, eye contact",
+        "action": "dynamic photoreal action, person mid-stride walking or gesturing, clear body motion",
+        "detail": "close photoreal insert of hands or props from the locked scene while a person acts nearby",
+        "reaction": "reaction close-up, real person turns and reacts emotionally in the locked scene",
+        "closing": "closing wide photoreal shot, person walks away through the same locked place",
+    }.get(shot, "photoreal shot with people moving naturally in the locked scene")
     return (
-        "Photorealistic cinematic film still, exactly matching this scene: %s. "
-        "%s. Beat: %s. Same location, coherent lighting, detailed faces, "
-        "natural clothing, 16:9, no text, no watermark."
-    ) % (scene[:180], action, detail[:140])
+        "%s %s. Story beat: %s. Keep identity and place identical, 16:9."
+    ) % (bible, action, detail[:140])
 
 
 def _acting_pose_prompts(beat: Dict[str, Any], base_prompt: str) -> List[str]:
     """Three pose prompts so people appear to move/act across the beat."""
+    bible = _scene_bible(base_prompt)
     custom = beat.get("pose_prompts") if isinstance(beat.get("pose_prompts"), list) else []
     custom = [str(p).strip()[:420] for p in custom if str(p).strip()]
     if len(custom) >= 2:
-        while len(custom) < 3:
-            custom.append(custom[-1])
-        return custom[:3]
+        reinforced = []
+        for pose in custom[:3]:
+            if "LOCKED REAL SCENE" in pose:
+                reinforced.append(pose[:420])
+            else:
+                reinforced.append(("%s %s" % (bible, pose))[:420])
+        while len(reinforced) < 3:
+            reinforced.append(reinforced[-1])
+        return reinforced[:3]
     base = beat.get("image_prompt") or _prompt_matched_still_prompt(beat, base_prompt)
+    if "LOCKED REAL SCENE" not in str(base):
+        base = ("%s %s" % (bible, base))[:420]
     shot = str(beat.get("shot_type") or "action")
     if shot in ("establishing", "detail", "closing"):
         suffixes = (
-            "camera holds, ambient people shift slightly",
-            "stronger foreground motion, walkers crossing frame",
-            "final framing, figures farther into the scene",
+            "same place, ambient people shift slightly, photoreal",
+            "same place, stronger foreground walkers crossing, photoreal",
+            "same place, figures farther into the scene, photoreal",
         )
     else:
         suffixes = (
-            "person standing, facing camera, calm ready pose",
-            "same person mid-stride, body turned, arm gesturing",
-            "same person acting: turning head, expressive hands, stepping forward",
+            "same person standing ready, facing camera, photoreal skin",
+            "same person mid-stride, body turned, arm gesturing, photoreal",
+            "same person acting: turning head, expressive hands, stepping forward, photoreal",
         )
     return [("%s. %s." % (base, suffix))[:420] for suffix in suffixes]
 
@@ -1636,6 +1832,92 @@ def _ffmpeg_acting_clip(
         "duration_sec": seconds,
         "mode": "acting_morph",
         "poses": len(paths),
+    }
+
+
+def _ffmpeg_gif_strip_clip(
+    image_paths: List[str],
+    dest_path: str,
+    duration: float = 4.5,
+    motion: str = "zoom_in",
+) -> Dict[str, Any]:
+    """Side-by-side story GIF panels — sellable path feeds 4–5s per strip."""
+    seconds = max(1.2, min(60.0, float(duration or 4.5)))
+    paths = [p for p in image_paths if p and os.path.isfile(p)]
+    if not paths:
+        return {"success": False, "error": "no gif-strip poses"}
+    while len(paths) < 3:
+        paths.append(paths[-1])
+    paths = paths[:3]
+    panel_w, panel_h = 426, 720
+    frames = max(30, int(round(seconds * 25)))
+    zoom_map = {
+        "zoom_in": "min(1.0+0.08*(on/%d),1.12)" % max(1, frames),
+        "zoom_out": "max(1.12-0.08*(on/%d),1.0)" % max(1, frames),
+        "pan_left": "1.08",
+        "pan_right": "1.08",
+    }
+    zoom = zoom_map.get(str(motion or "zoom_in"), zoom_map["zoom_in"])
+    x_exprs = {
+        "pan_left": "'iw/2-(iw/zoom/2)-(on*0.35)'",
+        "pan_right": "'iw/2-(iw/zoom/2)+(on*0.35)'",
+        "zoom_in": "'iw/2-(iw/zoom/2)'",
+        "zoom_out": "'iw/2-(iw/zoom/2)'",
+    }
+    y_expr = "'ih/2-(ih/zoom/2)'"
+    cmd: List[str] = ["ffmpeg", "-y"]
+    for path in paths:
+        cmd.extend(["-loop", "1", "-t", ("%.3f" % seconds), "-i", path])
+    parts: List[str] = []
+    for i in range(3):
+        # Slight phase offset per panel so the strip feels like three GIFs.
+        phase = i * 7
+        z = zoom if i == 1 else ("min(1.0+0.06*((on+%d)/%d),1.1)" % (phase, max(1, frames)))
+        x_expr = x_exprs.get(str(motion or "zoom_in"), x_exprs["zoom_in"])
+        if i == 0:
+            x_expr = "'iw/2-(iw/zoom/2)-(8*sin(2*PI*(on+%d)/60))'" % phase
+        elif i == 2:
+            x_expr = "'iw/2-(iw/zoom/2)+(8*sin(2*PI*(on+%d)/55))'" % phase
+        parts.append(
+            "[%d:v]scale=%d:%d:force_original_aspect_ratio=increase,"
+            "crop=%d:%d,zoompan=z=%s:x=%s:y=%s:d=%d:s=%dx%d:fps=25[p%d]"
+            % (i, panel_w, panel_h, panel_w, panel_h, z, x_expr, y_expr, frames, panel_w, panel_h, i)
+        )
+    parts.append(
+        "[p0][p1][p2]hstack=inputs=3,"
+        "scale=1280:720,setsar=1,eq=contrast=1.05:saturation=1.08,format=yuv420p[vout]"
+    )
+    cmd.extend([
+        "-filter_complex", ";".join(parts),
+        "-map", "[vout]",
+        "-t", ("%.3f" % seconds),
+        "-r", "25",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        dest_path,
+    ])
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=max(60, int(seconds) + 50),
+            check=False,
+        )
+    except Exception as exc:
+        return {"success": False, "error": "gif-strip ffmpeg failed: %s" % exc}
+    if proc.returncode != 0 or not os.path.isfile(dest_path):
+        # Fall back to pose morph if zoompan/hstack fails on this host.
+        return _ffmpeg_acting_clip(paths, dest_path, duration=seconds, motion=motion)
+    return {
+        "success": True,
+        "local_path": dest_path,
+        "fps": 25,
+        "duration_sec": seconds,
+        "mode": "gif_strip",
+        "poses": len(paths),
+        "panels": 3,
     }
 
 
@@ -1949,16 +2231,41 @@ def _generate_free_still_movie(
 
     beat_paths: List[str] = []
     beat_meta: List[Dict[str, Any]] = []
+    # Primary still path per beat for adjacent GIF-strip panels.
+    beat_faces: List[str] = []
+    for still in stills:
+        poses = [p for p in (still.get("poses") or []) if p and os.path.isfile(p)]
+        face = poses[0] if poses else still.get("path")
+        if face and os.path.isfile(str(face)):
+            beat_faces.append(str(face))
+        elif still.get("path") and os.path.isfile(str(still.get("path"))):
+            beat_faces.append(str(still["path"]))
     for index, still in enumerate(stills):
         beat_sec = float(still.get("duration_sec") or (duration / max(1, len(stills))))
         part = os.path.join(dest_dir, "beat_%s_%s.mp4" % (uuid.uuid4().hex[:8], index))
         poses = list(still.get("poses") or [still.get("path")])
-        encoded = _ffmpeg_acting_clip(
-            poses,
+        # Adjacent story panels: previous / current / next moving like GIFs side by side.
+        left = beat_faces[index - 1] if index > 0 else (poses[0] if poses else beat_faces[0])
+        mid = beat_faces[index] if index < len(beat_faces) else (poses[0] if poses else left)
+        right = (
+            beat_faces[index + 1]
+            if index + 1 < len(beat_faces)
+            else (poses[-1] if poses else mid)
+        )
+        strip_paths = [p for p in (left, mid, right) if p and os.path.isfile(str(p))]
+        encoded = _ffmpeg_gif_strip_clip(
+            strip_paths or poses,
             part,
             duration=beat_sec,
             motion=str(still.get("motion") or "zoom_in"),
         )
+        if not (encoded.get("success") and encoded.get("local_path")):
+            encoded = _ffmpeg_acting_clip(
+                poses,
+                part,
+                duration=beat_sec,
+                motion=str(still.get("motion") or "zoom_in"),
+            )
         if not (encoded.get("success") and encoded.get("local_path")):
             encoded = _encode_image_to_mp4(
                 still["path"],
@@ -1976,8 +2283,11 @@ def _generate_free_still_movie(
                 "motion": still.get("motion"),
                 "duration_sec": beat_sec,
                 "description": still.get("description"),
+                "narration": still.get("narration") or still.get("description"),
                 "poses": len(poses),
                 "mode": encoded.get("mode"),
+                "panels": encoded.get("panels") or 1,
+                "seed": still.get("seed"),
             })
         else:
             errors.append(str(encoded.get("error") or "beat encode failed"))
@@ -2003,6 +2313,7 @@ def _generate_free_still_movie(
         "pipeline_mood": (ai_pipeline or {}).get("mood") if isinstance(ai_pipeline, dict) else None,
         "pipeline_provider": (ai_pipeline or {}).get("provider") if isinstance(ai_pipeline, dict) else None,
         "pipeline_title": (ai_pipeline or {}).get("title") if isinstance(ai_pipeline, dict) else None,
+        "fx_pack": (ai_pipeline or {}).get("fx_pack") if isinstance(ai_pipeline, dict) else None,
     }
     if merged.get("success") and merged.get("local_path"):
         xvid = _ffmpeg_encode_xvid(merged["local_path"])
@@ -2018,8 +2329,10 @@ def _generate_free_still_movie(
             "duration_sec": int(round(duration)),
             "beats": len(beat_paths),
             "beat_plan": beat_meta or storyboard,
-            "mode": "acting_storyboard",
+            "mode": "gif_storyboard",
             "ai_pipeline": ai_pipeline if isinstance(ai_pipeline, dict) else None,
+            "story": (ai_pipeline or {}).get("story") if isinstance(ai_pipeline, dict) else None,
+            "narration": (ai_pipeline or {}).get("narration") if isinstance(ai_pipeline, dict) else None,
         }
         out.update(pipeline_meta)
         return out
@@ -2036,9 +2349,11 @@ def _generate_free_still_movie(
             "duration_sec": int(round(duration)),
             "beats": len(beat_paths),
             "beat_plan": beat_meta,
-            "mode": "acting_storyboard",
+            "mode": "gif_storyboard",
             "concat_error": merged.get("error"),
             "ai_pipeline": ai_pipeline if isinstance(ai_pipeline, dict) else None,
+            "story": (ai_pipeline or {}).get("story") if isinstance(ai_pipeline, dict) else None,
+            "narration": (ai_pipeline or {}).get("narration") if isinstance(ai_pipeline, dict) else None,
         }
         out.update(pipeline_meta)
         return out
@@ -2117,39 +2432,215 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
     raw = (text or "").strip()
     if not raw:
         return None
-    if raw.startswith("```"):
-        raw = raw.strip("`")
-        if raw.lower().startswith("json"):
-            raw = raw[4:].strip()
+    if "```" in raw:
+        fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.DOTALL | re.IGNORECASE)
+        if fence:
+            raw = fence.group(1)
+        else:
+            raw = raw.replace("```json", "").replace("```", "").strip()
     start = raw.find("{")
     if start < 0:
         return None
     chunk = raw[start:]
-    try:
-        obj = json.loads(chunk)
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        pass
-    end = chunk.rfind("}")
-    if end > 0:
+    for candidate in (chunk, chunk[: chunk.rfind("}") + 1] if "}" in chunk else ""):
+        if not candidate:
+            continue
         try:
-            obj = json.loads(chunk[: end + 1])
-            return obj if isinstance(obj, dict) else None
+            obj = json.loads(candidate)
+            if isinstance(obj, dict):
+                return obj
         except Exception:
             pass
-    # Repair truncated JSON from creative models (close open strings/brackets).
+    # Keep only complete beat objects if the array was cut off.
+    beats_match = re.search(r'"beats"\s*:\s*\[(.*)', chunk, re.DOTALL)
+    title = re.search(r'"title"\s*:\s*"([^"]*)"', chunk)
+    style = re.search(r'"style"\s*:\s*"([^"]*)"', chunk)
+    mood = re.search(r'"mood"\s*:\s*"([^"]*)"', chunk)
+    beats: List[Dict[str, Any]] = []
+    if beats_match:
+        for obj_text in re.findall(r'\{[^{}]*\}', beats_match.group(1)):
+            try:
+                item = json.loads(obj_text)
+            except Exception:
+                continue
+            if isinstance(item, dict) and (item.get("description") or item.get("image_prompt")):
+                beats.append(item)
+    if title or style or beats:
+        return {
+            "title": title.group(1) if title else "AI pipeline",
+            "style": style.group(1) if style else "ai-directed",
+            "mood": mood.group(1) if mood else "fresh",
+            "color_grade": "",
+            "camera_language": "",
+            "people_direction": "people act differently each beat",
+            "beats": beats,
+        }
     repaired = chunk.rstrip()
     if repaired.count('"') % 2 == 1:
         repaired += '"'
-    open_curly = repaired.count("{") - repaired.count("}")
-    open_square = repaired.count("[") - repaired.count("]")
-    repaired += "]" * max(0, open_square)
-    repaired += "}" * max(0, open_curly)
+    repaired += "]" * max(0, repaired.count("[") - repaired.count("]"))
+    repaired += "}" * max(0, repaired.count("{") - repaired.count("}"))
     try:
         obj = json.loads(repaired)
         return obj if isinstance(obj, dict) else None
     except Exception:
         return None
+
+
+def _gemini_rest_complete(prompt: str, system: str = "", timeout: int = 25) -> Dict[str, Any]:
+    """Direct Gemini REST call — bypasses broken openai-compatible client paths."""
+    api_key = (
+        os.environ.get("GOOGLE_AI_API_KEY")
+        or os.environ.get("GEMINI_API_KEY")
+        or os.environ.get("GOOGLE_API_KEY")
+        or ""
+    ).strip()
+    if not api_key:
+        for env_path in _ENV_FILES:
+            if not os.path.isfile(env_path):
+                continue
+            try:
+                with open(env_path, encoding="utf-8") as handle:
+                    for line in handle:
+                        if line.startswith("GOOGLE_AI_API_KEY=") or line.startswith("GEMINI_API_KEY="):
+                            api_key = line.split("=", 1)[1].strip().strip("'\"")
+                            if api_key:
+                                break
+            except Exception:
+                continue
+            if api_key:
+                break
+    if not api_key:
+        return {"success": False, "error": "GOOGLE_AI_API_KEY missing"}
+
+    text = (("System:\n%s\n\n" % system) if system else "") + prompt
+    body = json.dumps({
+        "contents": [{"parts": [{"text": text[:6000]}]}],
+        "generationConfig": {
+            "temperature": 1.05,
+            "maxOutputTokens": 1400,
+            "responseMimeType": "application/json",
+        },
+    }).encode("utf-8")
+    last_err = ""
+    for model in (
+        "gemini-2.5-flash",
+        "gemini-flash-latest",
+        "gemini-2.5-flash-lite",
+        "gemini-3.8-flash",
+    ):
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+            % (model, urllib.parse.quote(api_key))
+        )
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "User-Agent": "MasterNoder/1.0"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=max(8, int(timeout))) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            last_err = str(exc)[:180]
+            continue
+        try:
+            content = payload["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception:
+            last_err = "gemini response missing text"
+            continue
+        if content and str(content).strip():
+            return {"success": True, "content": str(content).strip(), "provider": "gemini_rest", "model": model}
+    return {"success": False, "error": last_err or "gemini rest failed"}
+
+
+def _procedural_unique_pipeline(
+    brief: str,
+    duration_sec: int,
+    beat_count: int,
+    run_id: str,
+) -> Dict[str, Any]:
+    """Always-new local pipeline when remote LLMs throttle — still unique per clip."""
+    want = max(4, min(14, int(beat_count or 6)))
+    seconds = max(2, min(120, int(duration_sec or 8)))
+    salt = int(hashlib.sha1(("%s|%s|%s" % (run_id, brief, secrets.token_hex(4))).encode("utf-8")).hexdigest()[:8], 16)
+    styles = (
+        "neon noir", "wet chrome", "fog pastel", "amber documentary",
+        "cyber rain", "steel dawn", "violet night", "salt-spray realism",
+        "ember dusk", "signal green", "harbour steel", "plasma bloom",
+    )
+    moods = (
+        "urgent", "lonely", "hopeful", "tense", "dreamlike", "gritty", "serene", "chaotic",
+        "electric", "melancholy", "fierce", "quiet",
+    )
+    style = styles[salt % len(styles)]
+    mood = moods[(salt // 7) % len(moods)]
+    fx_pack = _build_fx_pack(run_id, style=style, mood=mood)
+    core = (brief or "cinematic scene").split("[face reference")[0].strip()[:160]
+    words = [w for w in core.replace(",", " ").split() if len(w) > 2]
+    beats: List[Dict[str, Any]] = []
+    order = list(_SHOT_TYPES)
+    start = salt % len(order)
+    order = order[start:] + order[:start]
+    motions = ("zoom_in", "pan_right", "zoom_out", "pan_left")
+    for index in range(want):
+        shot = order[index % len(order)]
+        spice = words[(salt + index * 3) % len(words)] if words else "scene"
+        # Lead with the user brief so the prompt picture stays strongest.
+        bible = _scene_bible(brief)
+        description = (
+            "%s %s shot — clearly show %s, focus on %s, style %s, mood %s (%s)"
+            % (bible, shot, core[:90], spice, style, mood, run_id[-6:])
+        )[:420]
+        seed = (salt * 13 + index * 97 + secrets.randbelow(5000)) % 999999
+        narration = (
+            "Scene %s: in %s, %s — people move and act."
+            % (index + 1, core[:70], shot)
+        )[:180]
+        beats.append({
+            "index": index,
+            "title": ("%s · %s" % (shot.title(), spice))[:48],
+            "description": description,
+            "narration": narration,
+            "shot_type": shot,
+            "prompt": description,
+            "image_prompt": description,
+            "pose_prompts": [
+                ("%s — ready pose, keep the same scene subject" % description)[:420],
+                ("%s — mid motion, keep the same scene subject" % description)[:420],
+                ("%s — acting turn, keep the same scene subject" % description)[:420],
+            ],
+            "motion": motions[index % 4],
+            "seed": seed,
+            "duration_sec": 0,
+        })
+    remaining = float(seconds)
+    for index, beat in enumerate(beats):
+        left = len(beats) - index
+        beat_sec = remaining if left == 1 else max(0.9, round(remaining / left, 2))
+        remaining = max(0.0, round(remaining - beat_sec, 2))
+        beat["duration_sec"] = beat_sec
+    story_bundle = _build_story_bundle(brief, beats, style, mood, run_id)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "provider": "procedural_unique",
+        "title": ("%s · %s" % (style, mood))[:80],
+        "style": style,
+        "mood": mood,
+        "color_grade": style,
+        "camera_language": "invented handheld for %s" % run_id[-6:],
+        "people_direction": "people act differently each beat (%s)" % mood,
+        "fx_pack": fx_pack,
+        "story": story_bundle["story"],
+        "narration": story_bundle["narration"],
+        "beats": beats,
+        "direction": "\n".join(
+            "%s. [%s] %s" % (i + 1, b["shot_type"], b["description"])
+            for i, b in enumerate(beats)
+        ),
+    }
 
 
 def _ai_design_clip_pipeline(
@@ -2160,10 +2651,8 @@ def _ai_design_clip_pipeline(
 ) -> Dict[str, Any]:
     """Ask AI to invent a brand-new flexible render pipeline for this one clip only."""
     run_id = "pipe_%s" % uuid.uuid4().hex[:12]
-    want = max(2, min(8, int(beat_count or 3)))
+    want = max(4, min(14, int(beat_count or 6)))
     seconds = max(2, min(120, int(duration_sec or 8)))
-    if _video_ai_bridge is None:
-        return {"success": False, "run_id": run_id, "error": "video_ai_bridge unavailable"}
 
     system = (
         "You are the film pipeline architect. For EVERY request invent a NEW pipeline. "
@@ -2172,13 +2661,23 @@ def _ai_design_clip_pipeline(
         "{"
         "\"title\":str,\"style\":str,\"mood\":str,\"color_grade\":str,"
         "\"camera_language\":str,\"people_direction\":str,"
+        "\"story\":str,"
+        "\"fx_pack\":{\"background\":str,\"sound\":str,\"voice_profile\":str,"
+        "\"palette\":[str,str,str],\"intensity\":float},"
         "\"beats\":[{\"title\":str,\"shot_type\":str,\"description\":str,"
-        "\"image_prompt\":str,\"pose_prompts\":[str,str,str],"
+        "\"narration\":str,\"image_prompt\":str,\"pose_prompts\":[str,str,str],"
         "\"motion\":\"zoom_in|zoom_out|pan_left|pan_right\",\"seed\":int}]"
         "}\n"
+        "Invent a NEW short coherent story every time that stays inside the user brief. "
         "Keep strings short. shot_type must be one of "
         "establishing,character,action,detail,reaction,closing. "
-        "Each image_prompt/pose_prompt must be photoreal and match the brief. "
+        "fx_pack.background one of fog,ocean,rain,ember,chrome,aurora. "
+        "fx_pack.sound one of harbour,storm,rain,ocean,fog,focus,voice_soft,voice_bright,voice_deep,drone,stars,market. "
+        "fx_pack.voice_profile one of performer_nova,performer_luna,performer_ember,performer_storm,performer_velvet. "
+        "Keep fx_pack light and story-supportive (max 12 soft effects, low intensity); never invent loud color/glitch FX. "
+        "Each image_prompt MUST start with the user scene brief, then add short shot detail. "
+        "The brief subject must dominate the frame — photoreal, real people, same place every beat. "
+        "Each narration line is spoken aloud and must advance the story. "
         "People must act differently in each pose_prompt."
     )
     user = (
@@ -2192,26 +2691,33 @@ def _ai_design_clip_pipeline(
 
     content = ""
     provider = None
-    # Prefer a single fast creative completion, then fall back to multi-provider.
-    try:
-        if hasattr(_video_ai_bridge, "complete_for_stage"):
-            response = _video_ai_bridge.complete_for_stage(
-                "interactive_movie",
-                user,
-                system_prompt=system,
-                temperature=1.05,
-                max_tokens=1400,
-                timeout=min(28, max(10, timeout)),
-                use_best=True,
-                extra_context={"run_id": run_id, "quality_mode": "best"},
-            )
-            if response is not None and getattr(response, "success", False):
-                content = (getattr(response, "content", None) or "").strip()
-                provider = getattr(response, "provider", None) or "llm"
-    except Exception:
-        content = ""
+    # 1) Direct Gemini REST — reliable even when openai-compatible clients are broken.
+    gem = _gemini_rest_complete(user, system=system, timeout=min(28, max(10, timeout)))
+    if gem.get("success") and gem.get("content"):
+        content = str(gem["content"]).strip()
+        provider = gem.get("provider") or "gemini_rest"
 
-    if not content and hasattr(_video_ai_bridge, "complete_multi_provider"):
+    # 2) Bridge / multi-provider fallback.
+    if not content:
+        try:
+            if _video_ai_bridge is not None and hasattr(_video_ai_bridge, "complete_for_stage"):
+                response = _video_ai_bridge.complete_for_stage(
+                    "interactive_movie",
+                    user,
+                    system_prompt=system,
+                    temperature=1.05,
+                    max_tokens=1400,
+                    timeout=min(28, max(10, timeout)),
+                    use_best=True,
+                    extra_context={"run_id": run_id, "quality_mode": "best"},
+                )
+                if response is not None and getattr(response, "success", False):
+                    content = (getattr(response, "content", None) or "").strip()
+                    provider = getattr(response, "provider", None) or "llm"
+        except Exception:
+            content = ""
+
+    if not content and _video_ai_bridge is not None and hasattr(_video_ai_bridge, "complete_multi_provider"):
         try:
             multi = _video_ai_bridge.complete_multi_provider(
                 "interactive_movie",
@@ -2231,6 +2737,23 @@ def _ai_design_clip_pipeline(
                     break
         except Exception as exc:
             return {"success": False, "run_id": run_id, "error": str(exc)[:200]}
+
+    # 3) Retry with a simpler JSON shape if the first creative reply was empty/truncated.
+    if not content or not _extract_json_object(content):
+        time.sleep(1.2)
+        simple = (
+            "run_id=%s brief=%s beats=%s. "
+            "Return JSON:"
+            "{\"title\":str,\"style\":str,\"mood\":str,\"beats\":[str,str,str]}"
+        ) % (run_id, brief[:240], want)
+        gem2 = _gemini_rest_complete(
+            simple,
+            system="Return compact JSON only. Invent a NEW style and NEW beat strings every time.",
+            timeout=min(28, max(10, timeout)),
+        )
+        if gem2.get("success") and gem2.get("content"):
+            content = str(gem2["content"]).strip()
+            provider = gem2.get("provider") or "gemini_rest"
 
     parsed = _extract_json_object(content)
     if not parsed:
@@ -2262,27 +2785,42 @@ def _ai_design_clip_pipeline(
                 ],
             }
         else:
-            return {
-                "success": False,
-                "run_id": run_id,
-                "provider": provider,
-                "error": "AI pipeline JSON missing",
-                "raw": (content or "")[:400],
-            }
+            fallback = _procedural_unique_pipeline(brief, seconds, want, run_id)
+            fallback["error"] = "AI pipeline JSON missing — used unique procedural fallback"
+            fallback["raw"] = (content or "")[:400]
+            fallback["provider"] = "procedural_unique"
+            return fallback
 
     raw_beats = parsed.get("beats") if isinstance(parsed.get("beats"), list) else []
+    # Gemini sometimes returns beats as plain strings — normalize to objects.
+    normalized_raw: List[Dict[str, Any]] = []
+    for item in raw_beats:
+        if isinstance(item, dict):
+            normalized_raw.append(item)
+        elif isinstance(item, str) and item.strip():
+            normalized_raw.append({
+                "title": item.strip().split(".")[0][:48],
+                "description": item.strip()[:280],
+                "image_prompt": item.strip()[:420],
+            })
     beats: List[Dict[str, Any]] = []
     motions = ("zoom_in", "pan_right", "zoom_out", "pan_left")
-    for index, item in enumerate(raw_beats[:want]):
-        if not isinstance(item, dict):
-            continue
+    style = str(parsed.get("style") or "cinematic").strip()[:80]
+    mood = str(parsed.get("mood") or "dramatic").strip()[:80]
+    for index, item in enumerate(normalized_raw[:want]):
         shot = str(item.get("shot_type") or _SHOT_TYPES[index % len(_SHOT_TYPES)]).strip().lower()
         if shot not in _SHOT_TYPES:
             shot = _SHOT_TYPES[index % len(_SHOT_TYPES)]
         pose_prompts = item.get("pose_prompts") if isinstance(item.get("pose_prompts"), list) else []
         pose_prompts = [str(p).strip()[:420] for p in pose_prompts if str(p).strip()]
         image_prompt = str(item.get("image_prompt") or item.get("description") or "").strip()[:420]
-        description = str(item.get("description") or image_prompt).strip()[:280]
+        description = str(item.get("description") or image_prompt).strip()[:320]
+        brief_core = (brief or "").split("[face reference")[0].strip()[:140]
+        # Reinforce user brief at the front when the model drifted.
+        if brief_core and image_prompt and brief_core.lower()[:24] not in image_prompt.lower():
+            image_prompt = ("%s. %s" % (brief_core, image_prompt))[:420]
+        if brief_core and description and brief_core.lower()[:24] not in description.lower():
+            description = ("%s. %s" % (brief_core, description))[:320]
         title = str(item.get("title") or ("Beat %s" % (index + 1))).strip()[:48]
         try:
             seed = int(item.get("seed") or 0) % 999999
@@ -2294,17 +2832,18 @@ def _ai_design_clip_pipeline(
         if motion not in motions:
             motion = motions[index % 4]
         if len(pose_prompts) < 3:
-            # Invent action variants from the AI image prompt so people still act.
             base = image_prompt or description or brief
             pose_prompts = [
-                ("%s — person standing, ready pose" % base)[:420],
-                ("%s — same person mid-stride, gesturing" % base)[:420],
-                ("%s — same person turning and acting" % base)[:420],
+                ("%s — person standing, ready pose, same scene" % base)[:420],
+                ("%s — same person mid-stride, gesturing, same scene" % base)[:420],
+                ("%s — same person turning and acting, same scene" % base)[:420],
             ]
+        narration = str(item.get("narration") or description or title).strip()[:220]
         beats.append({
             "index": index,
             "title": title,
             "description": description or image_prompt,
+            "narration": narration,
             "shot_type": shot,
             "prompt": image_prompt or description,
             "image_prompt": image_prompt or description,
@@ -2313,35 +2852,70 @@ def _ai_design_clip_pipeline(
             "seed": seed,
         })
 
+    # Expand a short/truncated AI reply into a full unique beat list for this run.
+    while len(beats) < want:
+        index = len(beats)
+        basis = beats[index % max(1, len(beats))]["description"] if beats else brief[:160]
+        shot = _SHOT_TYPES[index % len(_SHOT_TYPES)]
+        description = (
+            "%s — fresh %s angle, style %s, mood %s, run %s"
+            % (basis[:140], shot, style or "cinematic", mood or "dramatic", run_id[-6:])
+        )[:280]
+        beats.append({
+            "index": index,
+            "title": ("%s %s" % (shot.title(), index + 1))[:48],
+            "description": description,
+            "narration": ("Scene %s. %s" % (index + 1, description[:140]))[:220],
+            "shot_type": shot,
+            "prompt": description,
+            "image_prompt": description,
+            "pose_prompts": [
+                ("%s — ready pose" % description)[:420],
+                ("%s — mid motion" % description)[:420],
+                ("%s — acting turn" % description)[:420],
+            ],
+            "motion": motions[index % 4],
+            "seed": (secrets.randbelow(900000) + 1000 + index * 97) % 999999,
+        })
+
     if len(beats) < 2:
-        return {
-            "success": False,
-            "run_id": run_id,
-            "provider": provider,
-            "error": "AI returned too few beats",
-            "raw": (content or "")[:400],
-        }
+        fallback = _procedural_unique_pipeline(brief, seconds, want, run_id)
+        fallback["error"] = "AI returned too few beats — used unique procedural fallback"
+        fallback["raw"] = (content or "")[:400]
+        return fallback
 
     # Fill duration across AI beats.
     remaining = float(seconds)
     for index, beat in enumerate(beats):
         left = len(beats) - index
-        beat_sec = remaining if left == 1 else max(1.2, round(remaining / left, 2))
+        beat_sec = remaining if left == 1 else max(0.9, round(remaining / left, 2))
         remaining = max(0.0, round(remaining - beat_sec, 2))
         beat["duration_sec"] = beat_sec
 
-    style = str(parsed.get("style") or "cinematic").strip()[:80]
-    mood = str(parsed.get("mood") or "dramatic").strip()[:80]
+    fx_pack = _normalize_fx_pack(
+        parsed.get("fx_pack"),
+        run_id,
+        style=style or "cinematic",
+        mood=mood or "dramatic",
+    )
+    story_bundle = _build_story_bundle(brief, beats, style, mood, run_id)
+    ai_story = str(parsed.get("story") or "").strip()[:420]
+    if ai_story:
+        story_bundle["story"] = ai_story
+
     return {
         "success": True,
         "run_id": run_id,
         "provider": provider,
         "title": str(parsed.get("title") or "Interactive film")[:80],
-        "style": style,
-        "mood": mood,
+        "style": style or "cinematic",
+        "mood": mood or "dramatic",
         "color_grade": str(parsed.get("color_grade") or "")[:80],
         "camera_language": str(parsed.get("camera_language") or "")[:120],
         "people_direction": str(parsed.get("people_direction") or "")[:160],
+        "fx_pack": fx_pack,
+        "story": story_bundle["story"],
+        "narration": story_bundle["narration"],
         "beats": beats,
         "direction": "\n".join(
             "%s. [%s] %s" % (i + 1, b["shot_type"], b["description"])
@@ -2458,6 +3032,17 @@ def compose_interactive_movie(
             xvid = _ffmpeg_encode_xvid(str(local_path))
             if xvid.get("success"):
                 xvid_path = xvid.get("local_path")
+        fx_pack = None
+        if ai_pipeline and isinstance(ai_pipeline.get("fx_pack"), dict):
+            fx_pack = ai_pipeline.get("fx_pack")
+        elif isinstance(clip.get("fx_pack"), dict):
+            fx_pack = clip.get("fx_pack")
+        else:
+            fx_pack = _build_fx_pack(
+                str((ai_pipeline or {}).get("run_id") or clip.get("pipeline_run_id") or ("pipe_%s" % uuid.uuid4().hex[:8])),
+                style=str((ai_pipeline or {}).get("style") or clip.get("pipeline_style") or ""),
+                mood=str((ai_pipeline or {}).get("mood") or clip.get("pipeline_mood") or ""),
+            )
         return {
             "success": True,
             "planner": planner,
@@ -2466,6 +3051,17 @@ def compose_interactive_movie(
             "pipeline_run_id": (ai_pipeline or {}).get("run_id") if ai_pipeline else clip.get("pipeline_run_id"),
             "pipeline_style": (ai_pipeline or {}).get("style") if ai_pipeline else clip.get("pipeline_style"),
             "pipeline_mood": (ai_pipeline or {}).get("mood") if ai_pipeline else clip.get("pipeline_mood"),
+            "fx_pack": fx_pack,
+            "story": (
+                (ai_pipeline or {}).get("story")
+                if ai_pipeline and ai_pipeline.get("story")
+                else clip.get("story")
+            ),
+            "narration": (
+                (ai_pipeline or {}).get("narration")
+                if ai_pipeline and isinstance(ai_pipeline.get("narration"), list)
+                else clip.get("narration")
+            ),
             "renderer": renderer,
             "planning": planning,
             "prompt_used": render_prompt[:500],
