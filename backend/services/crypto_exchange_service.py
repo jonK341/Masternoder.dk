@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from typing import Any, Dict, List, Optional, Tuple
 
 _LOCK = threading.RLock()
@@ -51,7 +54,8 @@ def _write_json(path: str, data: Any, *, retries: int = 8) -> None:
     if parent:
         os.makedirs(parent, exist_ok=True)
     payload = json.dumps(data, indent=2)
-    tmp = path + ".tmp"
+    # Unique temp name per write: a shared "<path>.tmp" let two processes truncate each other's file.
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
     last_err: Optional[BaseException] = None
     for attempt in range(max(1, retries)):
         try:
@@ -198,18 +202,256 @@ def _wallet_rows(assets: Dict[str, float], mn2_balance: float, cfg: Optional[Dic
     return rows
 
 
+# ---- concurrency primitives -----------------------------------------------------------------
+# Gunicorn runs several worker processes (two units, 7 workers), so a threading lock alone does
+# not stop two workers from interleaving a read-modify-write. Everything that moves a balance
+# takes a cross-process flock (re-entrant per thread, shared with the points store).
+
+_NUM_EPS = 1e-12
+
+@contextmanager
+def _xlock(name: str):
+    from backend.services.unified_points_database import _cross_process_lock
+
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(name))
+    with _cross_process_lock(os.path.join(_DATA_DIR, "locks", safe + ".lock")):
+        yield
+
+@contextmanager
+def _exchange_txn():
+    """Global exchange lock: swaps, limit-order create/match/cancel, bonus claims."""
+    with _LOCK:
+        with _xlock("exchange"):
+            yield
+
+@contextmanager
+def _wallet_txn(user_id: str):
+    """Lock one custodial wallet file; yields its path. Leaf lock: never take another lock inside."""
+    path = _wallet_path(user_id)
+    with _LOCK:
+        with _xlock("wallet_" + os.path.basename(path)[:-5]):
+            yield path
+
+def _as_number(value: Any) -> Optional[float]:
+    """float(value) when it is a finite number, else None (NaN/inf/garbage never reach money math)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+def _ceil_dp(x: float, dp: int = 8) -> float:
+    q = Decimal(1).scaleb(-dp)
+    return float(Decimal(repr(float(x))).quantize(q, rounding=ROUND_CEILING))
+
+def _floor_dp(x: float, dp: int = 8) -> float:
+    q = Decimal(1).scaleb(-dp)
+    return float(Decimal(repr(float(x))).quantize(q, rounding=ROUND_FLOOR))
+
+def _wallet_default() -> Dict[str, Any]:
+    return {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0}
+
+def _read_wallet_strict(path: str) -> Dict[str, Any]:
+    """Wallet file for a read-modify-write. A missing file is a new wallet; an unreadable one raises.
+
+    _read_json() returns its default on any parse error, which would turn a damaged wallet into an
+    empty one and then overwrite it. Writers must never do that with someone's balance.
+    """
+    if not os.path.isfile(path):
+        return _wallet_default()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        raise RuntimeError("wallet_unreadable") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("wallet_unreadable")
+    for key in ("assets", "staking", "bonus"):
+        if not isinstance(data.get(key), dict):
+            data[key] = {}
+    data.setdefault("volume_usd_30d", 0)
+    return data
+
+_VOLUME_WINDOW_SEC = 30 * 86400
+
+def _volume_30d(data: Dict[str, Any]) -> float:
+    events = data.get("volume_events")
+    if isinstance(events, list):
+        now = time.time()
+        total = 0.0
+        for ev in events:
+            try:
+                if now - float(ev[0]) <= _VOLUME_WINDOW_SEC:
+                    total += float(ev[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+        return round(total, 4)
+    return float(data.get("volume_usd_30d") or 0)
+
+def _wallet_volume_30d(user_id: str) -> float:
+    return _volume_30d(_read_json(_wallet_path(user_id), {}) or {})
+
+def _debit_quote_balance(user_id: str, quote: str, amount: float, source: str, meta: dict) -> Optional[str]:
+    """Atomically take amount (> 0) of a quote currency. Returns None on success, else an error code.
+
+    MN2/COINS go through unified_points_db.spend_points (balance check and write under one lock, durable
+    idempotency by reference); USDC/USDT use the custodial wallet under its own lock.
+    """
+    amt = _as_number(amount)
+    if amt is None or amt <= 0:
+        return "invalid_amount"
+    if _is_wallet_quote(quote):
+        try:
+            _adjust_balance(user_id, quote, -amt)
+            return None
+        except ValueError as exc:
+            return f"insufficient_{quote.lower()}" if str(exc).startswith("insufficient_") else str(exc)
+    field = _quote_balance_field(quote)
+    if not field:
+        return "invalid_quote"
+    from backend.services.unified_points_database import unified_points_db
+
+    res = unified_points_db.spend_points(user_id, field, amt, source=source, metadata=meta)
+    if res.get("success"):
+        return None
+    if res.get("error") == "insufficient_funds":
+        return f"insufficient_{quote.lower()}"
+    return str(res.get("error") or "debit_failed")
+
+def _debit_symbol_balance(user_id: str, symbol: str, amount: float, source: str, meta: dict) -> Optional[str]:
+    """Atomic debit of an exchange coin (MN2 lives in the points store, the rest in the custodial wallet)."""
+    if _is_mn2_symbol(symbol):
+        return _debit_quote_balance(user_id, "MN2", amount, source, meta)
+    amt = _as_number(amount)
+    if amt is None or amt <= 0:
+        return "invalid_amount"
+    try:
+        _adjust_balance(user_id, symbol, -amt)
+        return None
+    except ValueError as exc:
+        return f"insufficient_{str(symbol).lower()}" if str(exc).startswith("insufficient_") else str(exc)
+
+# ---- price feed health ----------------------------------------------------------------------
+
+_DEFAULT_PRICE_MAX_AGE_SEC = 6 * 3600
+
+def price_feed_status(cfg: Optional[Dict] = None) -> Dict[str, Any]:
+    """Age of the live price drift cache (price_cache.json) and whether swaps should be refused.
+
+    The cache is only rewritten by the live-price / treasury sync daemons. If they stop, internal prices
+    freeze at an old market level and anyone can trade against the stale quote, so quote_swap refuses
+    non-stable assets once the cache is older than price_guard.max_age_sec (default 6 h).
+    """
+    cfg = cfg or load_config()
+    guard = cfg.get("price_guard") if isinstance(cfg.get("price_guard"), dict) else {}
+    max_age = _as_number(guard.get("max_age_sec"))
+    max_age = float(max_age) if max_age and max_age > 0 else float(_DEFAULT_PRICE_MAX_AGE_SEC)
+    enforce = bool(guard.get("enforce", True))
+    try:
+        age: Optional[float] = max(0.0, time.time() - os.path.getmtime(_PRICE_CACHE_PATH))
+    except OSError:
+        age = None
+    return {
+        "source": "live_cache" if age is not None else "config_base",
+        "age_sec": round(age, 1) if age is not None else None,
+        "max_age_sec": max_age,
+        "stale": bool(age is not None and age > max_age),
+        "enforced": enforce,
+    }
+
+def _stale_price_error(sym: str, cfg: Dict) -> Optional[Dict[str, Any]]:
+    if sym in _STABLE_QUOTES or sym == "MN2":
+        return None
+    st = price_feed_status(cfg)
+    if st["stale"] and st["enforced"]:
+        return {"success": False, "error": "price_feed_stale", "price_age_sec": st["age_sec"], "max_age_sec": st["max_age_sec"]}
+    return None
+
+def _volume_24h_by_symbol(limit_lines: int = 3000) -> Dict[str, float]:
+    """USD volume per symbol over the last 24 h, from the tail of trades.jsonl."""
+    out: Dict[str, float] = {}
+    if not os.path.isfile(_TRADES_PATH):
+        return out
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    try:
+        with open(_TRADES_PATH, "r", encoding="utf-8") as f:
+            lines = f.readlines()[-limit_lines:]
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            t = json.loads(line)
+        except Exception:
+            continue
+        ts = _parse_iso(t.get("ts"))
+        if not ts or ts < cutoff:
+            continue
+        usd = t.get("usd_value")
+        if usd is None:
+            try:
+                usd = float(t.get("amount") or 0) * _price_usd(str(t.get("symbol") or ""))
+            except (TypeError, ValueError):
+                usd = 0
+        try:
+            out[t.get("symbol")] = out.get(t.get("symbol"), 0.0) + float(usd or 0)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+_SWAP_IDS_MAX = 3000
+
+def _swap_ids_path() -> str:
+    return os.path.join(_DATA_DIR, "swap_ids.json")
+
+def _swap_seen(uid: str, quote_id: str) -> Optional[Dict[str, Any]]:
+    rows = _read_json(_swap_ids_path(), {})
+    hit = rows.get(f"{uid}:{quote_id}") if isinstance(rows, dict) else None
+    return hit if isinstance(hit, dict) else None
+
+def _swap_remember(uid: str, quote_id: str, trade: Dict[str, Any]) -> None:
+    rows = _read_json(_swap_ids_path(), {})
+    if not isinstance(rows, dict):
+        rows = {}
+    rows[f"{uid}:{quote_id}"] = trade
+    if len(rows) > _SWAP_IDS_MAX:
+        for old in list(rows)[: len(rows) - _SWAP_IDS_MAX]:
+            rows.pop(old, None)
+    _write_json(_swap_ids_path(), rows)
+
+_MAX_OPEN_ORDERS_PER_USER = 50
+
+def _credit_symbol_balance(user_id: str, symbol: str, amount: float, source: str, meta: dict) -> None:
+    """Credit an exchange coin; MN2 goes to the points store like every other MN2 movement."""
+    _adjust_symbol_balance(user_id, symbol, amount, source, meta)
+
+def _alias(user_id: Any) -> str:
+    """Stable short alias for a user id, so public feeds do not hand out account ids."""
+    key = (os.environ.get("SECRET_KEY") or "mn-exchange-public-alias").encode()
+    return "u_" + hmac.new(key, str(user_id or "").encode(), hashlib.sha256).hexdigest()[:8]
+
+
 def get_wallet(user_id: str) -> Dict[str, Any]:
     uid = str(user_id or "").strip()
     if not uid:
         return {"success": False, "error": "user_id required"}
     cfg = load_config()
     path = _wallet_path(uid)
-    data = _read_json(path, {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0})
-    raw_assets = data.get("assets") if isinstance(data.get("assets"), dict) else {}
-    assets, changed = _ensure_catalog_asset_slots(raw_assets, cfg)
-    if changed:
-        data["assets"] = assets
-        _write_json(path, data)
+    try:
+        data = _read_wallet_strict(path)
+        raw_assets = data.get("assets") if isinstance(data.get("assets"), dict) else {}
+        assets, changed = _ensure_catalog_asset_slots(raw_assets, cfg)
+        if changed or not os.path.isfile(path):
+            # Persist the coin slots under the wallet lock and re-read, so a concurrent balance
+            # change is never overwritten by this (possibly stale) copy.
+            with _wallet_txn(uid):
+                data = _read_wallet_strict(path)
+                assets, _changed = _ensure_catalog_asset_slots(data.get("assets") or {}, cfg)
+                data["assets"] = assets
+                _write_json(path, data)
+    except RuntimeError as exc:
+        return {"success": False, "error": str(exc)}
     try:
         mn2_balance = _get_quote_balance(uid, "MN2")
     except Exception:
@@ -231,7 +473,7 @@ def get_wallet(user_id: str) -> Dict[str, Any]:
         "coins_balance": round(coins_balance, 8),
         "staking": data.get("staking") or {},
         "bonus": data.get("bonus") or {},
-        "volume_usd_30d": float(data.get("volume_usd_30d") or 0),
+        "volume_usd_30d": _volume_30d(data),
     }
 
 
@@ -257,30 +499,42 @@ def ensure_agent_wallets() -> Dict[str, Any]:
 
 
 def _save_wallet(user_id: str, data: dict) -> None:
+    """Whole-file save. Callers must hold _wallet_txn(user_id) and have read the file inside it."""
     _write_json(_wallet_path(user_id), data)
 
 
 def _get_balance(user_id: str, symbol: str) -> float:
-    w = get_wallet(user_id)
-    return float((w.get("assets") or {}).get(symbol) or 0)
+    data = _read_json(_wallet_path(user_id), {}) or {}
+    assets = data.get("assets") if isinstance(data.get("assets"), dict) else {}
+    try:
+        return float(assets.get(str(symbol).strip().upper()) or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _set_balance(user_id: str, symbol: str, amount: float) -> None:
-    with _LOCK:
-        path = _wallet_path(user_id)
-        data = _read_json(path, {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0})
-        assets = data.setdefault("assets", {})
-        assets[symbol] = round(float(amount), 12)
+    with _wallet_txn(user_id) as path:
+        data = _read_wallet_strict(path)
+        data["assets"][symbol] = round(float(amount), 12)
         _write_json(path, data)
 
 
 def _adjust_balance(user_id: str, symbol: str, delta: float) -> float:
-    cur = _get_balance(user_id, symbol)
-    new = round(cur + float(delta), 12)
-    if new < -1e-12:
-        raise ValueError(f"insufficient_{symbol}")
-    _set_balance(user_id, symbol, max(0, new))
-    return new
+    """Atomic add/subtract on one custodial coin balance; raises ValueError("insufficient_<SYM>") on overdraw."""
+    sym = str(symbol or "").strip().upper()
+    d = _as_number(delta)
+    if d is None or not sym:
+        raise ValueError("invalid_amount")
+    with _wallet_txn(user_id) as path:
+        data = _read_wallet_strict(path)
+        assets, _changed = _ensure_catalog_asset_slots(data.get("assets") or {})
+        new = round(float(assets.get(sym) or 0) + d, 12)
+        if new < -_NUM_EPS:
+            raise ValueError(f"insufficient_{sym}")
+        assets[sym] = max(0.0, new)
+        data["assets"] = assets
+        _write_json(path, data)
+        return assets[sym]
 
 
 def _is_wallet_quote(quote: str) -> bool:
@@ -307,14 +561,27 @@ def _get_quote_balance(user_id: str, quote: str) -> float:
 
 
 def _adjust_quote_balance(user_id: str, quote: str, delta: float, source: str, meta: dict) -> None:
+    d = _as_number(delta)
+    if d is None:
+        raise ValueError("invalid_amount")
+    if d == 0:
+        return
+    if d < 0:
+        err = _debit_quote_balance(user_id, quote, -d, source, meta)
+        if err:
+            raise ValueError(err)
+        return
     if _is_wallet_quote(quote):
-        _adjust_balance(user_id, quote, delta)
+        _adjust_balance(user_id, quote, d)
         return
     field = _quote_balance_field(quote)
     if not field:
         raise ValueError("invalid_quote")
     from backend.services.unified_points_database import unified_points_db
-    unified_points_db.add_points(user_id, field, float(delta), source=source, metadata=meta)
+
+    res = unified_points_db.add_points(user_id, field, d, source=source, metadata=meta)
+    if isinstance(res, dict) and res.get("success") is False:
+        raise ValueError(str(res.get("error") or "credit_failed"))
 
 
 def _is_mn2_symbol(symbol: str) -> bool:
@@ -356,7 +623,7 @@ def _fee_quote_to_usd(fee_quote: float, quote: str, cfg: Optional[Dict] = None) 
 def _fee_bps(side: str, is_maker: bool, cfg: dict, user_id: str) -> int:
     fees = cfg.get("platform_fees") or {}
     base = int(fees.get("maker_fee_bps" if is_maker else "taker_fee_bps") or 10)
-    vol = get_wallet(user_id).get("volume_usd_30d") or 0
+    vol = _wallet_volume_30d(user_id)
     rebate = 0
     for tier in sorted((cfg.get("rewards") or {}).get("volume_tiers") or [], key=lambda t: t.get("min_volume_usd", 0), reverse=True):
         if vol >= float(tier.get("min_volume_usd") or 0):
@@ -390,17 +657,37 @@ def _record_tax(user_id: str, symbol: str, side: str, amount: float, usd_value: 
 
 
 def _collect_fee(fee_mn2: float) -> None:
-    tre = _read_json(_TREASURY_PATH, {"total_fees_mn2": 0, "updated_at": None})
-    tre["total_fees_mn2"] = round(float(tre.get("total_fees_mn2") or 0) + fee_mn2, 8)
-    tre["updated_at"] = _iso()
-    _write_json(_TREASURY_PATH, tre)
+    fee = _as_number(fee_mn2)
+    if fee is None or fee <= 0:
+        return
+    with _LOCK:
+        with _xlock("treasury"):
+            tre = _read_json(_TREASURY_PATH, {"total_fees_mn2": 0, "updated_at": None})
+            tre["total_fees_mn2"] = round(float(tre.get("total_fees_mn2") or 0) + fee, 8)
+            tre["updated_at"] = _iso()
+            _write_json(_TREASURY_PATH, tre)
 
 
 def _add_volume(user_id: str, usd: float) -> None:
-    path = _wallet_path(user_id)
-    data = _read_json(path, {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0})
-    data["volume_usd_30d"] = round(float(data.get("volume_usd_30d") or 0) + usd, 4)
-    _save_wallet(user_id, data)
+    """Add traded volume to a rolling 30-day window (the old counter never decayed)."""
+    usd = _as_number(usd)
+    if usd is None or usd <= 0:
+        return
+    with _wallet_txn(user_id) as path:
+        data = _read_wallet_strict(path)
+        now = time.time()
+        events = data.get("volume_events")
+        if not isinstance(events, list):
+            legacy = float(data.get("volume_usd_30d") or 0)
+            events = [[now, legacy]] if legacy > 0 else []
+        events = [e for e in events if isinstance(e, list) and len(e) == 2 and now - float(e[0]) <= _VOLUME_WINDOW_SEC]
+        events.append([now, round(usd, 4)])
+        if len(events) > 400:
+            head, tail = events[:100], events[100:]
+            events = [[head[-1][0], round(sum(float(e[1]) for e in head), 4)]] + tail
+        data["volume_events"] = events
+        data["volume_usd_30d"] = round(sum(float(e[1]) for e in events), 4)
+        _write_json(path, data)
 
 
 def _emit(event: str, **kwargs) -> None:
@@ -612,15 +899,17 @@ def get_catalog() -> Dict[str, Any]:
         "asset_count": len(assets),
         "mn2_usd": _mn2_usd(),
         "stable_markets": stable_markets,
+        "price_feed": price_feed_status(cfg),
     }
 
 
-def get_ticker(symbol: str) -> Dict[str, Any]:
+def get_ticker(symbol: str, _volumes: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
     sym = (symbol or "").strip().upper()
     assets = _asset_map()
     if sym not in assets:
         return {"success": False, "error": "unknown_asset"}
     cfg = load_config()
+    vols = _volumes if _volumes is not None else _volume_24h_by_symbol()
     return {
         "success": True,
         "symbol": sym,
@@ -630,17 +919,18 @@ def get_ticker(symbol: str) -> Dict[str, Any]:
         "price_usdt": _price_in_quote(sym, "USDT", cfg),
         "price_usdc": _price_in_quote(sym, "USDC", cfg),
         "change_24h_pct": 0.0,
-        "volume_24h_usd": 0.0,
+        "volume_24h_usd": round(float(vols.get(sym) or 0), 4),
     }
 
 
 def get_all_tickers() -> Dict[str, Any]:
     cfg = load_config()
+    vols = _volume_24h_by_symbol()
     tickers = []
     for a in cfg.get("assets") or []:
         sym = a.get("symbol")
-        tickers.append(get_ticker(sym))
-    return {"success": True, "tickers": [t for t in tickers if t.get("success")]}  # pragma: allowlist secret
+        tickers.append(get_ticker(sym, _volumes=vols))
+    return {"success": True, "tickers": [t for t in tickers if t.get("success")], "price_feed": price_feed_status(cfg)}
 
 
 def quote_paypal_crypto(symbol: str, usd_amount: float, user_id: str = "") -> Dict[str, Any]:
@@ -920,7 +1210,11 @@ def fulfill_paypal_mn2_order(user_id: str, order_id: str, capture: Dict[str, Any
 
 
 def quote_swap(user_id: str, symbol: str, side: str, amount: float, quote: str = "MN2") -> Dict[str, Any]:
-    """side=buy: spend quote to receive symbol. side=sell: spend symbol to receive quote."""
+    """side=buy: spend quote to receive symbol. side=sell: spend symbol to receive quote.
+
+    The buyer's cost is rounded up and the seller's proceeds rounded down at 8 decimals, so rounding can
+    never favour the trader (a tiny buy used to round its cost to 0 and mint coins for free).
+    """
     cfg = load_config()
     if not cfg.get("enabled", True):
         return {"success": False, "error": "exchange_disabled"}
@@ -935,10 +1229,15 @@ def quote_swap(user_id: str, symbol: str, side: str, amount: float, quote: str =
         return {"success": False, "error": "invalid_quote"}
     if sym == quote:
         return {"success": False, "error": "same_asset"}
-    amt = float(amount or 0)
+    amt = _as_number(amount)
+    if amt is None or amt <= 0:
+        return {"success": False, "error": "invalid_amount"}
     asset = _asset_map(cfg)[sym]
     if amt < float(asset.get("min_trade") or 0):
         return {"success": False, "error": "below_min_trade", "min_trade": asset.get("min_trade")}
+    stale = _stale_price_error(sym, cfg)
+    if stale:
+        return stale
 
     price_q = _price_in_quote(sym, quote, cfg)
     if price_q <= 0:
@@ -948,14 +1247,18 @@ def quote_swap(user_id: str, symbol: str, side: str, amount: float, quote: str =
     fee_bps = _fee_bps(side, False, cfg, user_id or "anon")
     total_bps = spread_bps + fee_bps
 
+    gross = amt * price_q
+    fee_quote = gross * (total_bps / 10000)
     if side == "buy":
-        quote_cost = amt * price_q * (1 + total_bps / 10000)
-        fee_quote = amt * price_q * (total_bps / 10000)
+        quote_cost = _ceil_dp(gross + fee_quote)
+        quote_out = 0.0
+        if quote_cost <= 0:
+            return {"success": False, "error": "amount_too_small"}
     else:
-        quote_out = amt * price_q * (1 - total_bps / 10000)
-        fee_quote = amt * price_q * (total_bps / 10000)
-        quote_cost = 0
-        quote_out = quote_out
+        quote_cost = 0.0
+        quote_out = _floor_dp(gross - fee_quote)
+        if quote_out <= 0:
+            return {"success": False, "error": "amount_too_small"}
 
     usd_val = amt * _price_usd(sym, cfg)
     qid = uuid.uuid4().hex[:16]
@@ -973,9 +1276,9 @@ def quote_swap(user_id: str, symbol: str, side: str, amount: float, quote: str =
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat().replace("+00:00", "Z"),
     }
     if side == "buy":
-        payload["quote_cost"] = round(quote_cost, 8)
+        payload["quote_cost"] = quote_cost
     else:
-        payload["quote_received"] = round(quote_out, 8)
+        payload["quote_received"] = quote_out
 
     try:
         from backend.services.exchange_mn2_pool_service import (
@@ -996,24 +1299,41 @@ def quote_swap(user_id: str, symbol: str, side: str, amount: float, quote: str =
 
 
 def execute_swap(user_id: str, quote_id: str, symbol: str, side: str, amount: float, quote: str = "MN2") -> Dict[str, Any]:
+    """Run a swap at the server-side price (the client never supplies a price).
+
+    - One exchange-wide lock (thread + flock) around check, debit, credit, pool legs and bookkeeping.
+    - Debits are atomic (spend_points / wallet lock): two concurrent swaps cannot both pass the balance check.
+    - Any failure after the first leg moves money rolls the earlier legs back.
+    - quote_id doubles as an idempotency key per user: replaying a swap returns the original trade.
+    """
     from backend.services.mn2_earn_auth import require_earn_user
     ok, uid = require_earn_user(user_id)
     if not ok:
         return {"success": False, "error": uid}
 
-    q = quote_swap(uid, symbol, side, amount, quote)
-    if not q.get("success"):
-        return q
-
-    sym = q["symbol"]
-    side = q["side"]
-    amt = float(q["amount"])
-    quote_cur = q["quote_currency"]
-    ref = f"ex-swap:{quote_id}:{uuid.uuid4().hex[:8]}"
-    meta = {"reference": ref, "quote_id": quote_id, "symbol": sym, "side": side}
+    qid = str(quote_id or "").strip()[:64]
+    undo: List[Any] = []
+    trade: Dict[str, Any] = {}
+    q: Dict[str, Any] = {}
 
     try:
-        with _LOCK:
+        with _exchange_txn():
+            if qid:
+                prior = _swap_seen(uid, qid)
+                if prior:
+                    return {"success": True, "duplicate": True, "trade": prior, "wallet": get_wallet(uid)}
+
+            q = quote_swap(uid, symbol, side, amount, quote)
+            if not q.get("success"):
+                return q
+
+            sym = q["symbol"]
+            side = q["side"]
+            amt = float(q["amount"])
+            quote_cur = q["quote_currency"]
+            ref = f"ex-swap:{qid or uuid.uuid4().hex[:12]}:{uuid.uuid4().hex[:8]}"
+            meta = {"reference": ref, "quote_id": qid, "symbol": sym, "side": side}
+
             try:
                 from backend.services.exchange_mn2_pool_service import (
                     check_pool_liquidity,
@@ -1028,19 +1348,28 @@ def execute_swap(user_id: str, quote_id: str, symbol: str, side: str, amount: fl
             except ImportError:
                 pass
 
+            def _credit_symbol(amount_: float, source: str, rb_ref: str) -> None:
+                _adjust_symbol_balance(uid, sym, amount_, source, {**meta, "reference": rb_ref})
+
+            def _credit_quote(amount_: float, source: str, rb_ref: str) -> None:
+                _adjust_quote_balance(uid, quote_cur, amount_, source, {**meta, "reference": rb_ref})
+
             if side == "buy":
                 cost = float(q.get("quote_cost") or 0)
-                bal = _get_quote_balance(uid, quote_cur)
-                if bal < cost:
-                    return {"success": False, "error": f"insufficient_{quote_cur.lower()}"}  # pragma: allowlist secret
-                _adjust_quote_balance(uid, quote_cur, -cost, "exchange_buy", meta)
-                _adjust_symbol_balance(uid, sym, amt, "exchange_buy", meta)
+                err = _debit_quote_balance(uid, quote_cur, cost, "exchange_buy", {**meta, "reference": ref + ":q"})
+                if err:
+                    return {"success": False, "error": err}
+                undo.append(lambda c=cost: _credit_quote(c, "exchange_swap_rollback", ref + ":q:rb"))
+                _adjust_symbol_balance(uid, sym, amt, "exchange_buy", {**meta, "reference": ref + ":s"})
+                undo.append(lambda a=amt: _debit_symbol_balance(uid, sym, a, "exchange_swap_rollback", {**meta, "reference": ref + ":s:rb"}))
             else:
-                if _get_symbol_balance(uid, sym) < amt:
-                    return {"success": False, "error": f"insufficient_{sym.lower()}"}  # pragma: allowlist secret
                 received = float(q.get("quote_received") or 0)
-                _adjust_symbol_balance(uid, sym, -amt, "exchange_sell", meta)
-                _adjust_quote_balance(uid, quote_cur, received, "exchange_sell", meta)
+                err = _debit_symbol_balance(uid, sym, amt, "exchange_sell", {**meta, "reference": ref + ":s"})
+                if err:
+                    return {"success": False, "error": err}
+                undo.append(lambda a=amt: _credit_symbol(a, "exchange_swap_rollback", ref + ":s:rb"))
+                _adjust_quote_balance(uid, quote_cur, received, "exchange_sell", {**meta, "reference": ref + ":q"})
+                undo.append(lambda r_=received: _debit_quote_balance(uid, quote_cur, r_, "exchange_swap_rollback", {**meta, "reference": ref + ":q:rb"}))
 
             try:
                 from backend.services.exchange_mn2_pool_service import apply_pool_leg, pool_user_id
@@ -1049,8 +1378,6 @@ def execute_swap(user_id: str, quote_id: str, symbol: str, side: str, amount: fl
                     pool_res = apply_pool_leg(sym, side, quote_cur, q)
                     if not pool_res.get("success") and not pool_res.get("skipped"):
                         raise ValueError(pool_res.get("error") or "pool_leg_failed")
-            except ValueError:
-                raise
             except ImportError:
                 pass
 
@@ -1061,15 +1388,8 @@ def execute_swap(user_id: str, quote_id: str, symbol: str, side: str, amount: fl
                     reserve_res = stash_swap_reserve(q, ref)
                     if not reserve_res.get("success") and not reserve_res.get("skipped"):
                         raise ValueError(reserve_res.get("error") or "pool_reserve_failed")
-            except ValueError:
-                raise
             except ImportError:
                 pass
-
-            fee_mn2 = _fee_quote_to_mn2(float(q.get("fee_quote") or 0), quote_cur, load_config())
-            _collect_fee(fee_mn2)
-            _add_volume(uid, float(q.get("usd_value") or 0))
-            _record_tax(uid, sym, side, amt, float(q.get("usd_value") or 0), _fee_quote_to_usd(float(q.get("fee_quote") or 0), quote_cur, load_config()))
 
             trade = {
                 "ts": _iso(), "trade_id": ref, "user_id": uid, "type": "swap",
@@ -1078,19 +1398,34 @@ def execute_swap(user_id: str, quote_id: str, symbol: str, side: str, amount: fl
                 "pool_reserve_quote": q.get("pool_reserve_quote"),
                 "pool_reserve_bps": q.get("pool_reserve_bps"),
             }
-            _append_jsonl(_TRADES_PATH, trade)
-    except ValueError as e:
-        return {"success": False, "error": str(e)}  # pragma: allowlist secret
+            undo.clear()  # money is settled; bookkeeping below is best-effort and never undoes it
+            try:
+                cfg_now = load_config()
+                fee_q = float(q.get("fee_quote") or 0)
+                _collect_fee(_fee_quote_to_mn2(fee_q, quote_cur, cfg_now))
+                _add_volume(uid, float(q.get("usd_value") or 0))
+                _record_tax(uid, sym, side, amt, float(q.get("usd_value") or 0), _fee_quote_to_usd(fee_q, quote_cur, cfg_now))
+                _append_jsonl(_TRADES_PATH, trade)
+                if qid:
+                    _swap_remember(uid, qid, trade)
+            except Exception as exc:
+                _audit("swap_bookkeeping_failed", user_id=uid, trade_id=ref, error=str(exc)[:200])
     except Exception as e:
+        with _exchange_txn():
+            for fn in reversed(undo):
+                try:
+                    fn()
+                except Exception as rb_exc:
+                    _audit("swap_rollback_failed", user_id=uid, error=str(rb_exc)[:200])
         return {"success": False, "error": str(e)}
 
     _emit("exchange_swap", channel="exchange", user_id=uid, payload=trade)
-    _audit("swap", user_id=uid, amount_usd=float(q.get("usd_value") or 0), symbol=sym, side=side, amount=amt, quote=quote_cur, trade_id=ref)
+    _audit("swap", user_id=uid, amount_usd=float(q.get("usd_value") or 0), symbol=trade["symbol"], side=trade["side"], amount=trade["amount"], quote=trade["quote"], trade_id=trade["trade_id"])
     try:
         from backend.services.unified_points_database import unified_points_db
         pts = float(q.get("usd_value") or 0) * float((load_config().get("rewards") or {}).get("trade_activity_points_per_usd") or 0.5)
         if pts > 0:
-            unified_points_db.add_points(uid, "activity_points", pts, source="exchange_trade", metadata=meta)
+            unified_points_db.add_points(uid, "activity_points", pts, source="exchange_trade", metadata={"reference": trade["trade_id"]})
     except Exception:
         pass
 
@@ -1113,27 +1448,38 @@ def create_limit_order(user_id: str, symbol: str, side: str, amount: float, limi
         return {"success": False, "error": uid}
 
     cfg = load_config()
-    sym = (symbol or "").upper()
-    side = (side or "").lower()
-    quote = (quote or "MN2").upper()
-    amt = float(amount or 0)
-    price = float(limit_price or 0)
+    sym = (symbol or "").strip().upper()
+    side = (side or "").strip().lower()
+    quote = (quote or "MN2").strip().upper()
+    amt = _as_number(amount)
+    price = _as_number(limit_price)
     if quote not in _quote_currencies(cfg) or sym == quote:
         return {"success": False, "error": "invalid_order"}
-    if sym not in _asset_map(cfg) or side not in ("buy", "sell") or amt <= 0 or price <= 0:
+    if sym not in _asset_map(cfg) or side not in ("buy", "sell"):
         return {"success": False, "error": "invalid_order"}
+    if amt is None or price is None or amt <= 0 or price <= 0:
+        return {"success": False, "error": "invalid_order"}
+    min_trade = float(_asset_map(cfg)[sym].get("min_trade") or 0)
+    if amt < min_trade:
+        return {"success": False, "error": "below_min_trade", "min_trade": min_trade}
+    amt = round(amt, 12)
+    cost = _ceil_dp(amt * price, 12)
+    if side == "buy" and cost <= 0:
+        return {"success": False, "error": "amount_too_small"}
 
-    with _LOCK:
+    with _exchange_txn():
+        rows = _read_orders()
+        mine = sum(1 for o in rows if o.get("status") == "open" and o.get("user_id") == uid)
+        if mine >= _MAX_OPEN_ORDERS_PER_USER:
+            return {"success": False, "error": "too_many_open_orders", "max_open_orders": _MAX_OPEN_ORDERS_PER_USER}
+
         ref = f"ex-order:{uuid.uuid4().hex[:12]}"
         if side == "sell":
-            if _get_symbol_balance(uid, sym) < amt:
-                return {"success": False, "error": f"insufficient_{sym.lower()}"}  # pragma: allowlist secret
-            _adjust_symbol_balance(uid, sym, -amt, "exchange_order_lock", {"reference": ref})
+            err = _debit_symbol_balance(uid, sym, amt, "exchange_order_lock", {"reference": ref})
         else:
-            cost = amt * price
-            if _get_quote_balance(uid, quote) < cost:
-                return {"success": False, "error": f"insufficient_{quote.lower()}"}  # pragma: allowlist secret
-            _adjust_quote_balance(uid, quote, -cost, "exchange_order_lock", {"reference": ref})
+            err = _debit_quote_balance(uid, quote, cost, "exchange_order_lock", {"reference": ref})
+        if err:
+            return {"success": False, "error": err}
 
         order = {
             "order_id": uuid.uuid4().hex[:16],
@@ -1148,16 +1494,25 @@ def create_limit_order(user_id: str, symbol: str, side: str, amount: float, limi
             "created_at": _iso(),
             "lock_ref": ref,
         }
-        rows = _read_orders()
         rows.append(order)
-        _write_orders(rows)
-
-    _try_match(order)
+        try:
+            _write_orders(rows)
+        except Exception:
+            # The order never reached the book: give the locked funds back.
+            if side == "sell":
+                _credit_symbol_balance(uid, sym, amt, "exchange_order_unlock", {"reference": ref + ":rb"})
+            else:
+                _adjust_quote_balance(uid, quote, cost, "exchange_order_unlock", {"reference": ref + ":rb"})
+            raise
+        _try_match(order)
     return {"success": True, "order": order}
 
 
 def _try_match(new_order: dict) -> None:
-    """Simple price-time matching against opposite side."""
+    """Price-time matching of a new (taker) order against the resting (maker) orders on the other side.
+
+    Caller holds _exchange_txn(). An order never trades with the same user's own orders.
+    """
     sym = new_order.get("symbol")
     quote = new_order.get("quote")
     side = new_order.get("side")
@@ -1166,11 +1521,12 @@ def _try_match(new_order: dict) -> None:
     candidates = [
         o for o in rows
         if o.get("status") == "open" and o.get("symbol") == sym and o.get("quote") == quote and o.get("side") == opp
+        and o.get("user_id") != new_order.get("user_id")
     ]
     if side == "buy":
-        candidates.sort(key=lambda o: float(o.get("limit_price") or 0))
+        candidates.sort(key=lambda o: (float(o.get("limit_price") or 0), str(o.get("created_at") or "")))
     else:
-        candidates.sort(key=lambda o: float(o.get("limit_price") or 0), reverse=True)  # pragma: allowlist secret
+        candidates.sort(key=lambda o: (-float(o.get("limit_price") or 0), str(o.get("created_at") or "")))
 
     for c in candidates:
         if new_order.get("status") != "open" or float(new_order.get("remaining") or 0) <= 0:
@@ -1182,35 +1538,44 @@ def _try_match(new_order: dict) -> None:
         _fill_between(new_order, c)
 
 
-def _fill_between(buy_order: dict, sell_order: dict) -> None:
-    if buy_order.get("side") == "sell":
-        buy_order, sell_order = sell_order, buy_order
-    fill = min(float(buy_order.get("remaining") or 0), float(sell_order.get("remaining") or 0))
+def _fill_between(taker: dict, maker: dict) -> None:
+    """Settle one fill at the maker's (resting) price.
+
+    The buyer locked quote at their own limit price, so any price improvement is refunded to the buyer.
+    Coins are credited through the symbol helper so an MN2 leg lands in the points store.
+    """
+    buy_order, sell_order = (taker, maker) if taker.get("side") == "buy" else (maker, taker)
+    fill = round(min(float(buy_order.get("remaining") or 0), float(sell_order.get("remaining") or 0)), 12)
     if fill <= 0:
         return
-    price = float(sell_order.get("limit_price") or 0)
-    quote_total = fill * price
+    price = float(maker.get("limit_price") or 0)
+    quote_total = round(fill * price, 12)
     cfg = load_config()
     buyer = buy_order.get("user_id")
     seller = sell_order.get("user_id")
     sym = buy_order.get("symbol")
     quote = buy_order.get("quote")
     fee_bps = _fee_bps("buy", True, cfg, buyer)
-    fee = quote_total * fee_bps / 10000
-    seller_receives = quote_total - fee
+    fee = round(quote_total * fee_bps / 10000, 12)
+    seller_receives = _floor_dp(quote_total - fee, 12)
+    improvement = round(fill * (float(buy_order.get("limit_price") or 0) - price), 12)
 
     ref = f"ex-match:{uuid.uuid4().hex[:10]}"
     meta = {"reference": ref, "buy_order": buy_order.get("order_id"), "sell_order": sell_order.get("order_id")}
 
-    _adjust_balance(buyer, sym, fill)
-    _adjust_quote_balance(seller, quote, seller_receives, "exchange_fill", meta)
-    _collect_fee(fee if quote == "MN2" else fee / max(float(_read_json(os.path.join(_BASE, "data", "mn2_config.json"), {}).get("coins_per_mn2") or 100), 1))
+    _credit_symbol_balance(buyer, sym, fill, "exchange_fill", {**meta, "reference": ref + ":b"})
+    if seller_receives > 0:
+        _adjust_quote_balance(seller, quote, seller_receives, "exchange_fill", {**meta, "reference": ref + ":s"})
+    if improvement > 1e-12:
+        _adjust_quote_balance(buyer, quote, improvement, "exchange_fill_refund", {**meta, "reference": ref + ":r"})
+    _collect_fee(_fee_quote_to_mn2(fee, quote, cfg))
 
     usd = fill * _price_usd(sym, cfg)
     _add_volume(buyer, usd)
     _add_volume(seller, usd)
-    _record_tax(buyer, sym, "buy", fill, usd, fee * _mn2_usd())
-    _record_tax(seller, sym, "sell", fill, usd, fee * _mn2_usd())
+    fee_usd = _fee_quote_to_usd(fee, quote, cfg)
+    _record_tax(buyer, sym, "buy", fill, usd, fee_usd)
+    _record_tax(seller, sym, "sell", fill, usd, fee_usd)
 
     buy_order["remaining"] = round(float(buy_order.get("remaining") or 0) - fill, 12)
     sell_order["remaining"] = round(float(sell_order.get("remaining") or 0) - fill, 12)
@@ -1219,7 +1584,9 @@ def _fill_between(buy_order: dict, sell_order: dict) -> None:
     if sell_order["remaining"] <= 0:
         sell_order["status"] = "filled"
 
-    trade = {"ts": _iso(), "trade_id": ref, "symbol": sym, "amount": fill, "price": price, "quote": quote, "buyer": buyer, "seller": seller, "fee": fee, "type": "limit"}
+    trade = {"ts": _iso(), "trade_id": ref, "symbol": sym, "amount": fill, "price": price, "quote": quote,
+             "buyer": buyer, "seller": seller, "fee": fee, "type": "limit",
+             "usd_value": round(usd, 4), "taker_side": taker.get("side")}
     _append_jsonl(_TRADES_PATH, trade)
     rows = _read_orders()
     for i, o in enumerate(rows):
@@ -1230,13 +1597,39 @@ def _fill_between(buy_order: dict, sell_order: dict) -> None:
     _write_orders(rows)
 
 
-def list_orders(symbol: Optional[str] = None, side: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
+def list_orders(symbol: Optional[str] = None, side: Optional[str] = None, limit: int = 50, *,
+                public: bool = False, viewer: str = "", mine_only: bool = False) -> Dict[str, Any]:
+    """Open orders, best price first (asks ascending, bids descending), oldest first within a price.
+
+    public=True is for the HTTP API: account ids and lock references are removed, and orders owned by
+    viewer carry mine=True. Internal callers keep the raw rows.
+    """
+    try:
+        limit = max(1, min(int(limit or 50), 500))
+    except (TypeError, ValueError):
+        limit = 50
     rows = [o for o in _read_orders() if o.get("status") == "open"]
     if symbol:
-        rows = [o for o in rows if o.get("symbol") == symbol.upper()]
+        rows = [o for o in rows if o.get("symbol") == str(symbol).upper()]
     if side:
-        rows = [o for o in rows if o.get("side") == side.lower()]
-    return {"success": True, "orders": rows[:limit]}  # pragma: allowlist secret
+        rows = [o for o in rows if o.get("side") == str(side).lower()]
+    if mine_only:
+        rows = [o for o in rows if viewer and o.get("user_id") == viewer]
+
+    def _key(o: dict):
+        p = float(o.get("limit_price") or 0)
+        return (0 if o.get("side") == "sell" else 1, p if o.get("side") == "sell" else -p, str(o.get("created_at") or ""))
+
+    rows.sort(key=_key)
+    rows = rows[:limit]
+    if public:
+        out = []
+        for o in rows:
+            row = {k: v for k, v in o.items() if k not in ("user_id", "lock_ref")}
+            row["mine"] = bool(viewer and o.get("user_id") == viewer)
+            out.append(row)
+        rows = out
+    return {"success": True, "orders": rows}
 
 
 def cancel_order(user_id: str, order_id: str) -> Dict[str, Any]:
@@ -1245,7 +1638,7 @@ def cancel_order(user_id: str, order_id: str) -> Dict[str, Any]:
     if not ok:
         return {"success": False, "error": uid}
 
-    with _LOCK:
+    with _exchange_txn():
         rows = _read_orders()
         order = next((o for o in rows if o.get("order_id") == order_id and o.get("status") == "open"), None)
         if not order:
@@ -1255,18 +1648,32 @@ def cancel_order(user_id: str, order_id: str) -> Dict[str, Any]:
         rem = float(order.get("remaining") or 0)
         sym = order.get("symbol")
         quote = order.get("quote")
-        if order.get("side") == "sell" and rem > 0:
-            _adjust_balance(uid, sym, rem)
-        elif order.get("side") == "buy" and rem > 0:
-            _adjust_quote_balance(uid, quote, rem * float(order.get("limit_price") or 0), "exchange_order_unlock", {"order_id": order_id})
+        # Mark it cancelled first and persist, then refund: a crash in between can only leave a refund
+        # unpaid (visible in the audit log), never an order that is both open and refunded.
         order["status"] = "cancelled"
         order["cancelled_at"] = _iso()
         _write_orders(rows)
+        ref = f"ex-cancel:{order.get('order_id')}"
+        if rem > 0:
+            try:
+                if order.get("side") == "sell":
+                    _credit_symbol_balance(uid, sym, rem, "exchange_order_unlock", {"reference": ref})
+                else:
+                    _adjust_quote_balance(uid, quote, _floor_dp(rem * float(order.get("limit_price") or 0), 12),
+                                          "exchange_order_unlock", {"reference": ref})
+            except Exception:
+                order["status"] = "open"
+                order.pop("cancelled_at", None)
+                _write_orders(rows)
+                raise
     return {"success": True, "order": order}
 
 
-def list_trades(limit: int = 30) -> Dict[str, Any]:
-    limit = max(1, min(int(limit or 30), 200))
+def list_trades(limit: int = 30, *, public: bool = False, viewer: str = "") -> Dict[str, Any]:
+    try:
+        limit = max(1, min(int(limit or 30), 200))
+    except (TypeError, ValueError):
+        limit = 30
     if not os.path.isfile(_TRADES_PATH):
         return {"success": True, "trades": []}
     rows = []
@@ -1278,7 +1685,19 @@ def list_trades(limit: int = 30) -> Dict[str, Any]:
                     rows.append(json.loads(line))
                 except Exception:
                     pass
-    return {"success": True, "trades": rows[-limit:][::-1]}  # pragma: allowlist secret
+    out = rows[-limit:][::-1]
+    if public:
+        pub = []
+        for t in out:
+            row = dict(t)
+            mine = bool(viewer and viewer in (t.get("user_id"), t.get("buyer"), t.get("seller")))
+            for k in ("user_id", "buyer", "seller"):
+                if row.get(k):
+                    row[k] = _alias(row[k])
+            row["mine"] = mine
+            pub.append(row)
+        out = pub
+    return {"success": True, "trades": out}
 
 
 def claim_welcome_bonus(user_id: str, terms_version: str, accepted: bool) -> Dict[str, Any]:
@@ -1296,22 +1715,25 @@ def claim_welcome_bonus(user_id: str, terms_version: str, accepted: bool) -> Dic
     if terms_version != bonus.get("terms_version"):
         return {"success": False, "error": "terms_version_mismatch", "expected": bonus.get("terms_version")}
 
-    claims = _read_json(_BONUS_PATH, {})
-    user_claims = claims.get(uid) or []
-    if len(user_claims) >= int(bonus.get("max_claims_per_user") or 1):
-        return {"success": False, "error": "already_claimed"}  # pragma: allowlist secret
-
-    mn2_amt = float(bonus.get("mn2_amount") or 0)
+    mn2_amt = _as_number(bonus.get("mn2_amount")) or 0.0
     hold_until = (datetime.now(timezone.utc) + timedelta(days=int(bonus.get("hold_days_before_withdraw") or 7))).isoformat().replace("+00:00", "Z")
-    ref = f"ex-bonus:{bonus.get('id')}:{uuid.uuid4().hex[:8]}"
 
-    with _LOCK:
+    # The claim check and the credit share one lock, and the credit carries a reference that is stable per
+    # (bonus, user, claim number) - two parallel requests used to both pass the check and both be paid.
+    with _exchange_txn():
+        claims = _read_json(_BONUS_PATH, {})
+        user_claims = claims.get(uid) or []
+        if len(user_claims) >= int(bonus.get("max_claims_per_user") or 1):
+            return {"success": False, "error": "already_claimed"}
+        ref = f"ex-bonus:{bonus.get('id')}:{uid}:{len(user_claims)}"
         from backend.services.unified_points_database import unified_points_db
-        unified_points_db.add_points(uid, "mn2_balance", mn2_amt, source="exchange_welcome_bonus", metadata={"reference": ref, "hold_until": hold_until, "terms_version": terms_version})
-        path = _wallet_path(uid)
-        w = _read_json(path, {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0})
-        w.setdefault("bonus", {})["welcome"] = {"claimed_at": _iso(), "mn2_amount": mn2_amt, "hold_until": hold_until, "terms_version": terms_version}
-        _save_wallet(uid, w)
+        res = unified_points_db.add_points(uid, "mn2_balance", mn2_amt, source="exchange_welcome_bonus", metadata={"reference": ref, "hold_until": hold_until, "terms_version": terms_version})
+        if isinstance(res, dict) and res.get("success") is False:
+            return {"success": False, "error": str(res.get("error") or "credit_failed")}
+        with _wallet_txn(uid) as path:
+            w = _read_wallet_strict(path)
+            w.setdefault("bonus", {})["welcome"] = {"claimed_at": _iso(), "mn2_amount": mn2_amt, "hold_until": hold_until, "terms_version": terms_version}
+            _write_json(path, w)
         user_claims.append({"claimed_at": _iso(), "mn2_amount": mn2_amt, "ref": ref})
         claims[uid] = user_claims
         _write_json(_BONUS_PATH, claims)
@@ -1332,33 +1754,38 @@ def claim_staking_rewards(user_id: str, symbol: str) -> Dict[str, Any]:
     apy_bps = int(asset.get("staking_apy_bps") or 0)
     if apy_bps <= 0:
         return {"success": False, "error": "not_stakeable"}
+    if sym == "MN2":
+        return {"success": False, "error": "not_stakeable"}
 
-    bal = _get_balance(uid, sym)
-    if bal <= 0:
-        return {"success": False, "error": "no_balance_to_stake"}  # pragma: allowlist secret
-
-    path = _wallet_path(uid)
-    w = _read_json(path, {"assets": {}, "staking": {}, "bonus": {}, "volume_usd_30d": 0})
-    staking = w.setdefault("staking", {})
-    last = staking.get(sym)
-    now = datetime.now(timezone.utc)
-    if last:
+    # Read, check, credit and stamp the claim in one wallet transaction. The old code re-saved a copy of the
+    # wallet it had read before crediting, which wrote the pre-credit balance back (reward lost, day burned).
+    with _wallet_txn(uid) as path:
         try:
-            last_dt = datetime.fromisoformat(last.replace("Z", "+00:00"))
-            if (now - last_dt).total_seconds() < 86400:
+            w = _read_wallet_strict(path)
+        except RuntimeError as exc:
+            return {"success": False, "error": str(exc)}
+        assets, _changed = _ensure_catalog_asset_slots(w.get("assets") or {})
+        bal = float(assets.get(sym) or 0)
+        if bal <= 0:
+            return {"success": False, "error": "no_balance_to_stake"}
+        staking = w.setdefault("staking", {})
+        last = staking.get(sym)
+        now = datetime.now(timezone.utc)
+        if last:
+            last_dt = _parse_iso(last)
+            if last_dt and (now - last_dt).total_seconds() < 86400:
                 return {"success": False, "error": "claim_once_per_day"}
-        except Exception:
-            pass
 
-    daily_rate = apy_bps / 10000 / 365
-    reward = bal * daily_rate
-    if reward <= 0:
-        return {"success": False, "error": "reward_too_small"}  # pragma: allowlist secret
+        daily_rate = apy_bps / 10000 / 365
+        reward = round(bal * daily_rate, 12)
+        if reward <= 0:
+            return {"success": False, "error": "reward_too_small"}
 
-    _adjust_balance(uid, sym, reward)
-    staking[sym] = _iso()
-    _save_wallet(uid, w)
-    return {"success": True, "symbol": sym, "reward": round(reward, 12), "apy_bps": apy_bps}  # pragma: allowlist secret
+        assets[sym] = round(bal + reward, 12)
+        w["assets"] = assets
+        staking[sym] = _iso()
+        _write_json(path, w)
+    return {"success": True, "symbol": sym, "reward": reward, "apy_bps": apy_bps}
 
 
 def get_tax_report(user_id: str, year: Optional[int] = None) -> Dict[str, Any]:

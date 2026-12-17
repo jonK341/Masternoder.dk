@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.request
 
@@ -11,8 +12,13 @@ BASE = "https://masternoder.dk"
 
 def main() -> int:
     url = f"{BASE}/api/seo/ping-sitemap"
+    headers = {}
+    token = (os.environ.get("MN2_OPS_SECRET") or "").strip()
+    if token:
+        headers["X-Ops-Token"] = token
+    req = urllib.request.Request(url, data=b"", headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
     except Exception as exc:
         print("FAIL", exc)

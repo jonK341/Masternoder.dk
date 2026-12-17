@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Crypto Exchange — MasterNoder</title>
@@ -272,6 +277,9 @@
                         <label>Destination address
                             <input id="cex-wd-address" class="cex-input" placeholder="external address">
                         </label>
+                        <label>Account password (real-money verification)
+                            <input type="password" id="cex-wd-password" class="cex-input" autocomplete="current-password" placeholder="only needed when not verified">
+                        </label>
                         <div class="cex-swap-actions" style="margin-top:12px">
                             <button type="button" id="cex-wd-btn" class="cex-btn cex-btn--primary">Withdraw</button>
                         </div>
@@ -396,7 +404,7 @@
                     </header>
                     <img src="/static/img/exchange/visual-profit.svg" alt="" class="cex-hotshot-img" width="280" height="160" />
                     <div class="cex-frame-body">
-                        <ul><li>Profit Oracle &amp; blockers</li><li>Full monitor on /profit</li></ul>
+                        <ul><li>Profit Oracle &amp; blockers</li><li>Blockers &amp; path research</li></ul>
                         <button type="button" class="cex-hotshot-cta" data-cex-goto="overview" data-cex-hash="#cex-profit-oracle">Open profit lane →</button>
                     </div>
                 </article>
@@ -460,7 +468,6 @@
                     <h3>Profit blockers <span class="cex-badge" id="cex-blockers-open-count">—</span></h3>
                     <p class="cex-market-sub" style="margin:0 0 8px">Critical path items blocking full profit readiness.</p>
                     <ul id="cex-blockers-list-overview" class="cex-blockers-list"><li class="cex-muted">Open Overview to load…</li></ul>
-                    <p style="margin:8px 0 0"><a href="/profit/" class="cex-mini-link">Full profit monitor →</a></p>
                 </div>
                 <div class="cex-profile-card cex-progress-card" id="cex-progress-monitor">
                     <h3>User progress monitor</h3>
@@ -496,7 +503,6 @@
                     <h3>What's left <span class="cex-badge" id="cex-blockers-open-count-bots">—</span></h3>
                     <p class="cex-market-sub" style="margin:0 0 8px">Top critical checklist — close these to unlock full profit path.</p>
                     <ul id="cex-blockers-list-bots" class="cex-blockers-list"><li class="cex-muted">Open Bots tab to load…</li></ul>
-                    <p style="margin:8px 0 0"><a href="/profit/" class="cex-mini-link">Full profit monitor →</a></p>
                 </div>
                 <div class="cex-profile-card cex-monitor-card" id="cex-live-monitor">
                     <h3>Live trading monitor <span class="cex-live-dot" id="cex-live-dot"></span></h3>
@@ -634,7 +640,7 @@
                 <p class="cex-market-sub">Which exchanges have API keys and are ready for live trading.</p>
                 <div id="cex-venues-summary" class="cex-venues-list">Open this tab to load venues…</div>
                 <p class="cex-muted">
-                    <a href="/dashboard/agents_control" class="cex-mini-link">Agents control board</a> ·
+                    <a href="/agents?tab=control" class="cex-mini-link">Agents control board</a> ·
                     <a href="/business-control" class="cex-mini-link">Business Control</a>
                 </p>
             </section>
@@ -825,7 +831,7 @@
         </div>
     </div>
 
-    <script src="/static/js/user-id.js?v=20261010b"></script>
+    <script src="/static/js/user-id.js?v=20261213a"></script>
     <script src="/static/js/error-manager.js"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
     <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
@@ -834,7 +840,7 @@
     <script src="/static/js/exchange-hub.js?v=20261121ex"></script>
     <script src="/static/js/exchange-onboard.js?v=20261001b"></script>
     <script src="/static/js/exchange-account-bridge.js?v=20261001b"></script>
-    <script src="/static/js/crypto-exchange.js?v=20261121ex"></script>
+    <script src="/static/js/crypto-exchange.js?v=20261213hw"></script>
     <script src="/static/js/agent-marketplace.js?v=20260702c"></script>
     <script src="/static/js/cex-nft-market.js?v=20261001a"></script>
     <script>
@@ -846,5 +852,6 @@
         });
       }
     </script>
+<script src="/static/js/mn2-wallet-core.js?v=20261213a" defer></script>
 </body>
 </html>

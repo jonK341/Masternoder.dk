@@ -1,15 +1,33 @@
 /**
  * Camgirls — performer catalog, age gate, unlock, tip.
+ *
+ * Loads one page of performers at a time (24 of 250), searches on the server, updates a card in
+ * place after an action (open chats survive), and never lets two requests of the same kind
+ * overlap or a button fire twice.
  */
 (function () {
   'use strict';
 
+  var PAGE = 24;
   var performers = [];
-  var studio = null;
+  var total = 0;
+  var hasMore = false;
   var filter = 'all';
+  var query = '';
+  var viewer = { signed_in: false, user_id: '' };
+  var listSeq = 0;
+  var listLoading = false;
+  var statusInFlight = false;
+  var statusTimer = null;
+  var lastStatus = null;
+  var searchTimer = null;
 
-  function apiUrl(path) {
-    return typeof window.cgApi === 'function' ? window.cgApi(path) : path;
+  function api(path, opts) {
+    return window.cgFetchJson(path, opts);
+  }
+
+  function explain(res, fallback) {
+    return window.cgExplain(res, fallback);
   }
 
   function staticUrl(path) {
@@ -17,101 +35,105 @@
   }
 
   function pageBase() {
-    if (typeof window.cgPageBase === 'function') {
-      return window.cgPageBase();
-    }
-    if (typeof window.cgIsAppMount === 'function' && window.cgIsAppMount()) {
-      return '/app/';
-    }
+    if (typeof window.cgPageBase === 'function') return window.cgPageBase();
+    if (typeof window.cgIsAppMount === 'function' && window.cgIsAppMount()) return '/app/';
     return '/camgirls/';
   }
 
   function cgPerformerHref(id) {
-    if (typeof window.cgPerformerPath === 'function') {
-      return window.cgPerformerPath(id);
-    }
+    if (typeof window.cgPerformerPath === 'function') return window.cgPerformerPath(id);
     return '/camgirls/p/' + encodeURIComponent(id) + '/';
   }
 
   var CG_SHOP_BRAND_QUERY = 'category=digital_goods&tag=camgirls';
 
-  function cgShopHref(query) {
-    var q = query || '';
-    if (typeof window.cgShopUrl === 'function') {
-      return window.cgShopUrl(q);
-    }
+  function cgShopHref(q) {
+    q = q || '';
+    if (typeof window.cgShopUrl === 'function') return window.cgShopUrl(q);
     return '/shop/' + (q ? (q.charAt(0) === '?' ? q : '?' + q) : '');
   }
 
-  function applyAppExpandLayout() {
-    if (typeof window.cgIsAppMount !== 'function' || !window.cgIsAppMount()) {
-      return;
-    }
-    document.documentElement.classList.add('cg-app-expanded');
-    var hdr = document.querySelector('.cg-header p');
-    if (hdr && hdr.textContent.indexOf('MN2 block explorer') < 0) {
-      var sub = document.querySelector('.cg-app-subtitle');
-      if (!sub) {
-        sub = document.createElement('p');
-        sub.className = 'cg-app-subtitle';
-        sub.style.cssText = 'font-size:0.9rem;opacity:0.85;margin:8px 0 0;';
-        sub.innerHTML =
-          '<strong>camgirls.masternoder.dk studio</strong> — 15 AI hosts · ' +  // pragma: allowlist secret
-          '<a href="/">MN2 block explorer</a> · ' +
-          '<a href="' +
-          cgShopHref(CG_SHOP_BRAND_QUERY) +
-          '">Brand packs shop</a>';
-        var header = document.querySelector('.cg-header');
-        if (header) header.appendChild(sub);
-      }
-    }
-    document.querySelectorAll('.cg-shop-strip a[href], .cg-resell-link').forEach(function (a) {
-      var href = a.getAttribute('href') || '';
-      if (href.indexOf('/shop') >= 0 && href.indexOf('/app/shop') < 0) {
-        a.setAttribute('href', cgShopHref(href.split('?')[1] || CG_SHOP_BRAND_QUERY));
-      }
-    });
-    document.querySelectorAll('a[href^="/camgirls"]').forEach(function (a) {
-      var h = a.getAttribute('href') || '';
-      if (h.indexOf('/camgirls/p/') === 0) {
-        a.setAttribute('href', cgPerformerHref(h.split('/camgirls/p/')[1].replace(/\/?$/, '')));
-      } else if (h === '/camgirls/' || h === '/camgirls') {
-        a.setAttribute('href', pageBase());
-      }
-    });
-  }
-
-  function uid() {
-    try {
-      return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || (window.MnUserId ? window.MnUserId.read() : '');  // pragma: allowlist secret
-    } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }
-      return (window.MnUserId ? window.MnUserId.read() : '');
-    }
+  function $(id) {
+    return document.getElementById(id);
   }
 
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
-  function msg(text, isErr) {
-    var el = document.getElementById('cg-msg');
-    if (el) {
-      el.textContent = text || '';
-      el.style.color = isErr ? '#ff8866' : '#ffaa44';
+  /** Locally stored id (only used for favourites and legacy reads; spending uses the session). */
+  function localUid() {
+    try {
+      return window.MnUserId ? window.MnUserId.read() : '';
+    } catch (e) {
+      return '';
     }
   }
 
+  function userId() {
+    return viewer.user_id || localUid();
+  }
+
+  function msg(text, isErr, html) {
+    var el = $('cg-msg');
+    if (!el) return;
+    if (html) el.innerHTML = text || '';
+    else el.textContent = text || '';
+    el.style.color = isErr ? '#ff8866' : '#ffaa44';
+  }
+
+  function signInHtml(prefix) {
+    return esc(prefix || 'Sign in first.') + ' <a href="/profile/" style="color:#00d4ff;">Sign in or create an account →</a>';
+  }
+
+  function failMsg(res, fallback) {
+    var d = res.data || {};
+    if (d.code === 'age_verification_required') {
+      showAgeGate(true);
+      msg('18+ verification required.', true);
+      return;
+    }
+    if (res.status === 401 || d.code === 'SESSION_REQUIRED') {
+      msg(signInHtml('Sign in to unlock, tip or chat.'), true, true);
+      return;
+    }
+    msg(explain(res, fallback), true);
+  }
+
+  /** Run fn once at a time per button. */
+  function guarded(btn, fn) {
+    if (!btn || btn.getAttribute('data-busy') === '1') return;
+    btn.setAttribute('data-busy', '1');
+    btn.disabled = true;
+    var done = function () {
+      btn.removeAttribute('data-busy');
+      btn.disabled = false;
+    };
+    var out;
+    try {
+      out = fn();
+    } catch (e) {
+      done();
+      return;
+    }
+    Promise.resolve(out).then(done, done);
+  }
+
+  /* ---------- favourites ---------- */
+
   function favoritesKey() {
-    return 'cg_favorites_' + uid();
+    return 'cg_favorites_' + userId();
   }
 
   function loadFavorites() {
     try {
-      return JSON.parse(localStorage.getItem(favoritesKey()) || '[]');  // pragma: allowlist secret
-    } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }
+      var v = JSON.parse(localStorage.getItem(favoritesKey()) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch (e) {
       return [];
     }
   }
@@ -119,7 +141,9 @@
   function saveFavorites(list) {
     try {
       localStorage.setItem(favoritesKey(), JSON.stringify(list));
-    } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }}
+    } catch (e) {
+      /* storage full or blocked */
+    }
   }
 
   function toggleFav(id) {
@@ -128,91 +152,112 @@
     if (i >= 0) favs.splice(i, 1);
     else favs.push(id);
     saveFavorites(favs);
-    var perf = performers.find(function (x) {
-      return x.id === id;
-    });
+    var perf = byId(id);
     if (perf && favs.indexOf(id) >= 0) trackProfilerPicture('camgirl_favorite', perf);
-    fetch(apiUrl('/api/camgirls/performers/' + encodeURIComponent(id) + '/favorite'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: uid() }),
-    }).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'camgirls.js', context: 'catch' }); }});
-    renderGrid();
+    if (viewer.signed_in) {
+      api('/api/camgirls/performers/' + encodeURIComponent(id) + '/favorite', { method: 'POST', body: {} });
+    }
+    if (filter === 'favorites') {
+      reloadList();
+    } else {
+      refreshCard(id);
+    }
   }
 
+  function mergeServerFavorites() {
+    if (!viewer.signed_in) return Promise.resolve();
+    return api('/api/camgirls/favorites').then(function (res) {
+      if (!res.ok || !Array.isArray(res.data.favorites)) return;
+      var local = loadFavorites();
+      var merged = local.slice();
+      res.data.favorites.forEach(function (f) {
+        if (merged.indexOf(f) < 0) merged.push(f);
+      });
+      if (merged.length !== local.length) saveFavorites(merged);
+    });
+  }
+
+  /* ---------- age gate ---------- */
+
   function showAgeGate(show) {
-    var gate = document.getElementById('cg-age-gate');
+    var gate = $('cg-age-gate');
     if (gate) gate.style.display = show ? 'block' : 'none';
   }
 
   function verifyAge() {
-    var year = parseInt((document.getElementById('cg-birth-year') || {}).value, 10);
+    var btn = $('cg-age-btn');
+    var input = $('cg-birth-year');
+    var year = parseInt((input || {}).value, 10);
     if (!year) {
-      msg('Enter birth year', true);  // pragma: allowlist secret
+      msg('Enter your birth year.', true);
       return;
     }
-    fetch(apiUrl('/api/camgirls/age-verify'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: uid(), birth_year: year }),
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (d.success) {
+    guarded(btn, function () {
+      // confirm:true is required by the API; the page used to omit it, so every check failed.
+      return api('/api/camgirls/age-verify', { method: 'POST', body: { birth_year: year, confirm: true } }).then(function (res) {
+        if (res.ok && res.data.success) {
           showAgeGate(false);
+          performers.forEach(function (p) {
+            p.age_verified = true;
+          });
           msg('Age verified — unlock and tip enabled.');
-          loadPerformers();
-        } else msg(d.error || 'Verification failed', true);  // pragma: allowlist secret
+        } else {
+          failMsg(res, 'Verification failed');
+        }
       });
+    });
   }
 
-  function loadAgents() {
-    fetch(apiUrl('/api/camgirls/agents'))
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        var strip = document.getElementById('cg-agents');
-        var chips = document.getElementById('cg-agent-chips');
-        if (!strip || !chips || !d.agents) return;
-        strip.style.display = 'block';
-        chips.innerHTML = d.agents
-          .map(function (a) {
-            return '<span class="cg-agent-chip">' + esc(a.display_name || a.agent_id) + '</span>';
-          })
-          .join('');
-      })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'camgirls.js', context: 'catch' }); }});
+  function needAge() {
+    showAgeGate(true);
+    msg('18+ verification required.', true);
   }
+
+  /* ---------- viewer banner ---------- */
+
+  function renderViewer() {
+    var el = $('cg-viewer');
+    if (!el) return;
+    if (viewer.signed_in) {
+      el.innerHTML = 'Signed in as <strong>' + esc(viewer.user_id) + '</strong> — unlocks and tips use your MN2 wallet.';
+    } else {
+      el.innerHTML = 'Browsing as guest. ' + signInHtml('Sign in to unlock rooms, tip and chat.');
+    }
+    el.style.display = 'block';
+  }
+
+  function applyViewer(v) {
+    if (!v) return;
+    var changed = viewer.signed_in !== !!v.signed_in || viewer.user_id !== (v.user_id || '');
+    viewer = { signed_in: !!v.signed_in, user_id: v.user_id || '' };
+    if (changed) renderViewer();
+  }
+
+  /* ---------- tracking ---------- */
+
+  function portraitUrl(p) {
+    return p.picture_url || (p.media && (p.media.picture_url || p.media.avatar_hd_url)) || p.icon_url || p.avatar_url || '';
+  }
+
+  function trackProfilerPicture(action, p) {
+    var pic = portraitUrl(p);
+    var uid = userId();
+    if (!pic || !uid) return;
+    api('/api/profiler/track', {
+      method: 'POST',
+      body: { user_id: uid, action_type: action, metadata: { performer_id: p.id, picture_url: pic } },
+    }).then(function () {
+      return api('/api/profiler/pictures', { method: 'POST', body: { user_id: uid, url: pic, source: 'camgirls_' + action } });
+    });
+  }
+
+  /* ---------- pills / media ---------- */
 
   function infobarPill(label, on) {
-    return (
-      '<span class="cg-infobar-pill' +
-      (on ? ' cg-infobar-on' : '') +
-      '">' +
-      esc(label) +
-      '</span>'
-    );
+    return '<span class="cg-infobar-pill' + (on ? ' cg-infobar-on' : '') + '">' + esc(label) + '</span>';
   }
 
-  function infobarPill(label, on) {
-    return (
-      '<span class="cg-infobar-pill' +
-      (on ? ' cg-infobar-on' : '') +
-      '">' +
-      esc(label) +
-      '</span>'
-    );
-  }
-
-  var CG_UPGRADE_LABELS = {
-    portrait_pictures: 'Portrait',
-    close_up: 'Close-up',
-    icon_webp: 'HD icon',
-    gallery_hd: 'HD gallery',
-  };
+  var CG_UPGRADE_LABELS = { portrait_pictures: 'Portrait', close_up: 'Close-up', icon_webp: 'HD icon', gallery_hd: 'HD gallery' };
 
   function upgradeLabel(tag) {
     return CG_UPGRADE_LABELS[tag] || String(tag || '').replace(/_/g, ' ');
@@ -223,127 +268,51 @@
     if (!tags.length) return '';
     return (
       '<div class="cg-infobar-upgrades">' +
-      tags
-        .map(function (tag) {
-          return '<span class="cg-upgrade-pill">' + esc(upgradeLabel(tag)) + '</span>';
-        })
-        .join('') +
+      tags.map(function (tag) {
+        return '<span class="cg-upgrade-pill">' + esc(upgradeLabel(tag)) + '</span>';
+      }).join('') +
       '</div>'
     );
   }
 
-  function portraitUrl(p) {
-    return (
-      p.picture_url ||
-      (p.media && (p.media.picture_url || p.media.avatar_hd_url)) ||
-      p.icon_url ||
-      p.avatar_url ||
-      ''
-    );
-  }
-
-  function trackProfilerPicture(action, p) {
-    var pic = portraitUrl(p);
-    if (!pic || !uid()) return;
-    fetch(apiUrl('/api/profiler/track'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        user_id: uid(),
-        action_type: action,
-        metadata: {
-          performer_id: p.id,
-          picture_url: pic,
-        },
-      }),
-    })
-      .then(function () {
-        return fetch(apiUrl('/api/profiler/pictures'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: uid(),
-            url: pic,
-            source: 'camgirls_' + action,
-          }),
-        });
-      })
-      .catch(function () {});
-  }
-
   function performerMediaBlock(p) {
     var m = p.media;
-    if (!m) return '';
+    if (!m) {
+      var pic = portraitUrl(p);
+      return pic ? '<div class="cg-media-block"><img class="cg-card-portrait" src="' + esc(staticUrl(pic)) + '" alt="" loading="lazy"></div>' : '';
+    }
     var gal = (m.gallery || []).slice(0, 4);
     var portrait = portraitUrl(p);
-    var hero = portrait
-      ? '<img class="cg-card-portrait" src="' + esc(staticUrl(portrait)) + '" alt="" loading="lazy">'
-      : '';
+    var hero = portrait ? '<img class="cg-card-portrait" src="' + esc(staticUrl(portrait)) + '" alt="" loading="lazy">' : '';
     var thumbs = gal
       .map(function (url, idx) {
         var cls = 'cg-gallery-thumb' + (idx === gal.length - 1 ? ' cg-closeup-thumb' : '');
-        return (
-          '<img class="' +
-          cls +
-          '" src="' +
-          esc(staticUrl(url)) +
-          '" alt="" loading="lazy">'
-        );
+        return '<img class="' + cls + '" src="' + esc(staticUrl(url)) + '" alt="" loading="lazy">';
       })
       .join('');
     var preview = '';
     if (m.preview_video_url || m.preview_video_mp4_url) {
       var vsrc = '';
-      if (m.preview_video_url) {
-        vsrc +=
-          '<source src="' +
-          esc(staticUrl(m.preview_video_url)) +
-          '" type="video/webm">';
-      }
-      if (m.preview_video_mp4_url) {
-        vsrc +=
-          '<source src="' +
-          esc(staticUrl(m.preview_video_mp4_url)) +
-          '" type="video/mp4">';
-      }
+      if (m.preview_video_url) vsrc += '<source src="' + esc(staticUrl(m.preview_video_url)) + '" type="video/webm">';
+      if (m.preview_video_mp4_url) vsrc += '<source src="' + esc(staticUrl(m.preview_video_mp4_url)) + '" type="video/mp4">';
       preview =
-        '<video class="cg-preview-video" muted loop playsinline poster="' +
-        esc(staticUrl(m.preview_poster_url || '')) +
-        '">' +
-        vsrc +
-        '</video>';
+        '<video class="cg-preview-video" muted loop playsinline preload="none" poster="' +
+        esc(staticUrl(m.preview_poster_url || '')) + '">' + vsrc + '</video>';
     } else if (m.preview_loop_svg_url) {
-      preview =
-        '<img class="cg-preview-video" src="' +
-        esc(staticUrl(m.preview_loop_svg_url)) +
-        '" alt="Preview loop">';
+      preview = '<img class="cg-preview-video" src="' + esc(staticUrl(m.preview_loop_svg_url)) + '" alt="Preview loop" loading="lazy">';
     }
     var resell = '';
     if (p.resell && p.resell.logo_url) {
-      var shopQ =
-        p.resell.shop_query ||
-        (p.resell.shop_item_id
-          ? 'highlight=' + encodeURIComponent(p.resell.shop_item_id)
-          : CG_SHOP_BRAND_QUERY);
-      var shopHref = cgShopHref(shopQ);
+      var shopQ = p.resell.shop_query || (p.resell.shop_item_id ? 'highlight=' + encodeURIComponent(p.resell.shop_item_id) : CG_SHOP_BRAND_QUERY);
       resell =
-        '<a class="cg-resell-link" href="' +
-        esc(staticUrl(p.resell.logo_url)) +
-        '" download title="Logo">Logo</a> · ' +
-        '<a class="cg-resell-link" href="' +
-        esc(shopHref) +
-        '">Buy brand pack</a> · ' +
-        '<a class="cg-resell-link" href="' +
-        esc(apiUrl('/api/camgirls/performers/' + p.id + '/media')) +
+        '<a class="cg-resell-link" href="' + esc(staticUrl(p.resell.logo_url)) + '" download title="Logo">Logo</a> · ' +
+        '<a class="cg-resell-link" href="' + esc(cgShopHref(shopQ)) + '">Buy brand pack</a> · ' +
+        '<a class="cg-resell-link" href="' + esc(window.cgApi('/api/camgirls/performers/' + encodeURIComponent(p.id) + '/media')) +
         '" target="_blank" rel="noopener">Manifest</a>';
     }
     return (
-      '<div class="cg-media-block">' +
-      hero +
-      preview +
-      '<div class="cg-gallery-row">' +
-      thumbs +
-      '</div>' +
+      '<div class="cg-media-block">' + hero + preview +
+      '<div class="cg-gallery-row">' + thumbs + '</div>' +
       performerUpgradeBar(p) +
       (resell ? '<p class="cg-resell-row">' + resell + '</p>' : '') +
       '</div>'
@@ -362,228 +331,164 @@
       infobarPill(agent, !!t.agent_id) +
       infobarPill(pay, true) +
       infobarPill('Chat·Gifts·Dance', !!(t.features && t.features.length)) +
-      (p.picture_url || portraitUrl(p) ? infobarPill('Portrait', true) : '') +  // pragma: allowlist secret
-      '</div>' +
-      performerUpgradeBar(p)
+      (portraitUrl(p) ? infobarPill('Portrait', true) : '') +
+      '</div>' + performerUpgradeBar(p)
     );
   }
 
+  /* ---------- explorer bridge ---------- */
+
   function bindExplorerJump() {
-    var form = document.getElementById('cg-explorer-jump');
+    var form = $('cg-explorer-jump');
     if (!form || form.getAttribute('data-bound') === '1') return;
     form.setAttribute('data-bound', '1');
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var bridge = document.getElementById('cg-explorer-bridge');
-      var base = ((bridge && bridge.getAttribute('data-base')) || 'https://camgirls.masternoder.dk').replace(/\/$/, '');
-      var input = document.getElementById('cg-explorer-query');
-      var query = (input && input.value ? input.value : '').trim();
-      var path = '/';
-      if (query) {
-        path = /^[a-fA-F0-9]{64}$/.test(query) ? '/tx/' + encodeURIComponent(query) : '/address/' + encodeURIComponent(query);
+      var ex = (lastStatus && lastStatus.explorer) || null;
+      var input = $('cg-explorer-query');
+      var q = (input && input.value ? input.value : '').trim();
+      var url;
+      if (ex && ex.url) {
+        if (!q) url = ex.url;
+        else if (/^[a-fA-F0-9]{64}$/.test(q) && ex.tx_url) url = ex.tx_url.replace('{q}', encodeURIComponent(q));
+        else if (ex.address_url) url = ex.address_url.replace('{q}', encodeURIComponent(q));
+        else url = ex.url;
+      } else {
+        // Status not loaded yet: the main-site explorer always exists.
+        url = 'https://masternoder.dk/explorer/';
       }
-      window.open(base + path, '_blank', 'noopener');
+      window.open(url, '_blank', 'noopener');
     });
   }
 
-  function loadStatus() {
-    fetch(apiUrl('/api/camgirls/status'))
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        var strip = document.getElementById('cg-status-strip');
-        var chips = document.getElementById('cg-info-chips');
-        var text = document.getElementById('cg-status-text');
-        var todos = document.getElementById('cg-next-todos');
-        if (!strip || !chips || !text || !d.success) return;
-        strip.style.display = 'block';
-        var pays = (d.platform_tech && d.platform_tech.payments) || [];
-        chips.innerHTML =
-          infobarPill((d.performers_online || 0) + ' performers', true) +
-          infobarPill((d.agents_linked || 0) + ' agents linked', true) +
-          infobarPill(d.voice_live ? 'LiveKit live' : 'LiveKit preview', true) +
-          infobarPill(d.paypal_configured ? 'PayPal on' : 'PayPal off', !!d.paypal_configured) +
-          infobarPill('MN2 wallet', true) +
-          infobarPill((pays.join(' + ') || 'mn2').toUpperCase(), true) +
-          infobarPill('Catalog: ' + (d.catalog_source || 'json'), true);
-        text.textContent = d.note || 'AI studio ready';
-        if (todos) {
-          function todoLi(item) {
-            var done = String(item.priority || '').toLowerCase() === 'done';
-            return (
-              '<li class="' + (done ? 'cg-todo-done' : 'cg-todo-open') + '"><span class="cg-todo-pri">' +
-              esc(item.priority || '—') +
-              '</span><strong>' +
-              esc(item.title || '') +
-              '</strong> — ' +
-              esc(item.detail || '') +
-              '</li>'
-            );
-          }
-          function countOpen(items) {
-            return (items || []).filter(function (item) {
-              return String(item.priority || '').toLowerCase() !== 'done';
-            }).length;
-          }
-          var byCat = d.next_todos_by_category || [];
-          var explorer = d.explorer || {};
-          var bridge = document.getElementById('cg-explorer-bridge');
-          if (bridge && explorer.url) {
-            bridge.setAttribute('data-base', String(explorer.url).replace(/\/$/, ''));
-          }
-          var hostCount = document.getElementById('cg-host-count');
-          if (hostCount && d.performers_count) {
-            hostCount.textContent = String(d.performers_count);
-          }
-          if (byCat.length) {
-            var openTotal = byCat.reduce(function (sum, cat) {
-              return sum + countOpen(cat.items || []);
-            }, 0);
-            todos.innerHTML = '<p class="cg-todo-summary">' + openTotal + ' open</p>' + byCat
-              .map(function (cat) {
-                var catItems = cat.items || [];
-                if (!catItems.length) return '';
-                var head =
-                  '<div class="cg-todo-cat"><h4 class="cg-todo-cat-title">' +
-                  esc(cat.title || cat.id || '') +
-                  '</h4>';
-                if (cat.description) {
-                  head += '<p class="cg-todo-cat-desc">' + esc(cat.description) + '</p>';
-                }
-                return head + '<ol>' + catItems.map(todoLi).join('') + '</ol></div>';
-              })
-              .join('');
-          } else {
-            var items = d.next_todos || [];
-            if (!items.length) {
-              todos.innerHTML = '<ol><li>All Phase 0 items shipped — see MN2_TODO for ops.</li></ol>';
-            } else {
-              todos.innerHTML = '<ol>' + items.map(todoLi).join('') + '</ol>';
-            }
-          }
-        }
-      })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'camgirls.js', context: 'catch' }); }});
+  /* ---------- agents / status ---------- */
+
+  function loadAgents() {
+    var strip = $('cg-agents');
+    var chips = $('cg-agent-chips');
+    if (!strip || !chips) return;
+    api('/api/camgirls/agents?limit=12').then(function (res) {
+      var d = res.data || {};
+      if (!res.ok || !d.agents || !d.agents.length) return;
+      strip.style.display = 'block';
+      var more = Math.max(0, (d.count || d.agents.length) - d.agents.length);
+      chips.innerHTML =
+        d.agents.map(function (a) {
+          return '<span class="cg-agent-chip">' + esc(a.display_name || a.agent_id) + '</span>';
+        }).join('') + (more ? '<span class="cg-agent-chip">+' + more + ' more</span>' : '');
+    });
   }
 
+  function todoLi(item) {
+    var done = String(item.priority || '').toLowerCase() === 'done';
+    return (
+      '<li class="' + (done ? 'cg-todo-done' : 'cg-todo-open') + '"><span class="cg-todo-pri">' +
+      esc(item.priority || '—') + '</span><strong>' + esc(item.title || '') + '</strong> — ' + esc(item.detail || '') + '</li>'
+    );
+  }
+
+  function countOpen(items) {
+    return (items || []).filter(function (item) {
+      return String(item.priority || '').toLowerCase() !== 'done';
+    }).length;
+  }
+
+  function loadStatus() {
+    var strip = $('cg-status-strip');
+    var chips = $('cg-info-chips');
+    var text = $('cg-status-text');
+    var needsStrip = strip && chips && text;
+    if (statusInFlight) return;
+    statusInFlight = true;
+    api('/api/camgirls/status?compact=1').then(function (res) {
+      statusInFlight = false;
+      var d = res.data || {};
+      if (!res.ok || !d.success) return;
+      lastStatus = d;
+      applyViewer(d.viewer);
+      var hostCount = $('cg-host-count');
+      if (hostCount && d.performers_count) hostCount.textContent = String(d.performers_count);
+      if (!needsStrip) return;
+      strip.style.display = 'block';
+      var pays = (d.platform_tech && d.platform_tech.payments) || [];
+      var ex = d.explorer || {};
+      chips.innerHTML =
+        infobarPill((d.performers_online || 0) + ' performers', true) +
+        infobarPill((d.agents_linked || 0) + ' agents linked', true) +
+        infobarPill(d.voice_live ? 'LiveKit live' : 'LiveKit preview', true) +
+        infobarPill(d.paypal_configured ? 'PayPal on' : 'PayPal off', !!d.paypal_configured) +
+        infobarPill('MN2 wallet', true) +
+        infobarPill((pays.join(' + ') || 'mn2').toUpperCase(), true) +
+        (ex.degraded ? infobarPill('Explorer: fallback', false) : '');
+      text.textContent = d.note || 'AI studio ready';
+    });
+  }
+
+  /** One status poll at a time, paused while the tab is hidden. */
+  function startStatusPoll() {
+    if (statusTimer) return;
+    statusTimer = setInterval(function () {
+      if (document.hidden) return;
+      loadStatus();
+    }, 60000);
+  }
+
+  /* ---------- PayPal ---------- */
+
   function paypalCheckout(action, performerId, extra) {
-    var body = { user_id: uid(), action: action || 'unlock', performer_id: performerId };
     extra = extra || {};
+    var body = { user_id: userId(), action: action || 'unlock', performer_id: performerId };
     if (extra.amount_mn2 != null) body.amount_mn2 = extra.amount_mn2;
     if (extra.gift_id) body.gift_id = extra.gift_id;
     if (extra.minutes != null) body.minutes = extra.minutes;
-    fetch(apiUrl('/api/camgirls/paypal/create-order'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (d.code === 'age_verification_required') {
-          showAgeGate(true);  // pragma: allowlist secret
-          msg('18+ verification required', true);  // pragma: allowlist secret
-          return;
+    return api('/api/camgirls/paypal/create-order', { method: 'POST', body: body }).then(function (res) {
+      var d = res.data || {};
+      if (d.code === 'age_verification_required') {
+        needAge();
+        return;
+      }
+      if (d.approve_url) {
+        try {
+          sessionStorage.setItem('cg_paypal_order', d.order_id || '');
+          sessionStorage.setItem(
+            'cg_paypal_ctx',
+            JSON.stringify({ action: action, performer_id: performerId, gift_id: extra.gift_id || '', minutes: extra.minutes || 0 })
+          );
+        } catch (e) {
+          /* private mode */
         }
-        if (d.approve_url) {
-          try {
-            sessionStorage.setItem('cg_paypal_order', d.order_id || '');
-            sessionStorage.setItem(
-              'cg_paypal_ctx',
-              JSON.stringify({
-                action: action,
-                performer_id: performerId,
-                gift_id: extra.gift_id || '',
-                minutes: extra.minutes || 0,
-              })
-            );
-          } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }}
-          window.location.href = d.approve_url;
-        } else msg(d.error || 'PayPal unavailable', true);  // pragma: allowlist secret
-      });
-  }
-
-  function paypalUnlock(id) {
-    paypalCheckout('unlock', id);
+        window.location.href = d.approve_url;
+      } else {
+        failMsg(res, 'PayPal unavailable');
+      }
+    });
   }
 
   window.CamgirlsPaypal = { checkout: paypalCheckout };
 
-  function startPrivateShow(id, minutes) {
-    var mins = parseInt(minutes, 10) || 5;
-    fetch(apiUrl('/api/camgirls/performers/' + encodeURIComponent(id) + '/private-show'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: uid(), minutes: mins }),
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (d.code === 'age_verification_required') {
-          showAgeGate(true);  // pragma: allowlist secret
-          msg('18+ verification required', true);  // pragma: allowlist secret
-          return;
-        }
-        if (d.code === 'unlock_required') {
-          msg('Unlock the room first', true);  // pragma: allowlist secret
-          return;
-        }
-        msg(
-          d.success ? 'Private show active for ' + mins + ' min!' : d.error || 'Private show failed',
-          !d.success
-        );
-      });
-  }
-
-  function joinFanClub(id) {
-    fetch(apiUrl('/api/camgirls/performers/' + encodeURIComponent(id) + '/fan-club'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: uid() }),
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (d.code === 'age_verification_required') {
-          showAgeGate(true);  // pragma: allowlist secret
-          msg('18+ verification required', true);
-          return;
-        }
-        if (d.code === 'unlock_required') {
-          msg('Unlock the room first', true);
-          return;
-        }
-        msg(d.success ? 'Welcome to fan club!' : d.error || 'Could not join', !d.success);
-        if (d.success) loadPerformers();
-      });
-  }
-
   function handlePayPalReturn() {
     var params = new URLSearchParams(window.location.search);
+    function clean() {
+      if (window.history && window.history.replaceState) window.history.replaceState({}, '', pageBase());
+    }
     if (params.get('paypal') === 'cancel') {
       try {
         sessionStorage.removeItem('cg_paypal_order');
         sessionStorage.removeItem('cg_paypal_ctx');
-      } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }}
-      if (window.history && window.history.replaceState) {
-        window.history.replaceState({}, '', pageBase());
+      } catch (e) {
+        /* ignore */
       }
+      clean();
       return;
     }
     var orderId = params.get('token') || '';
+    var paypalCtx = {};
     try {
       orderId = orderId || sessionStorage.getItem('cg_paypal_order') || '';
       sessionStorage.removeItem('cg_paypal_order');
-    } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'camgirls.js', context: 'catch' }); }}
-    var paypalCtx = {};
-    try {
       paypalCtx = JSON.parse(sessionStorage.getItem('cg_paypal_ctx') || '{}');
       sessionStorage.removeItem('cg_paypal_ctx');
-    } catch (e2) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e2 instanceof Error ? e2 : new Error(String(e2)), { source: 'camgirls.js', context: 'catch' }); }
+    } catch (e) {
       paypalCtx = {};
     }
     var approved = params.get('paypal') === 'success' || !!(params.get('PayerID') || params.get('PayerId'));
@@ -593,324 +498,384 @@
       }
       return;
     }
-    fetch(apiUrl('/api/camgirls/paypal/capture'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: uid() || params.get('user_id') || '', order_id: orderId }),
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        var doneMsg = 'PayPal payment complete!';
-        if (d.success) {
-          if (paypalCtx.action === 'unlock') doneMsg = 'Room unlocked via PayPal!';
-          else if (paypalCtx.action === 'tip') doneMsg = 'Tip sent via PayPal — thank you!';
-          else if (paypalCtx.action === 'gift') doneMsg = 'Gift sent via PayPal!';
-          else if (paypalCtx.action === 'fan_club') doneMsg = 'Fan club joined via PayPal!';
-          else if (paypalCtx.action === 'private_show') doneMsg = 'Private show started via PayPal!';
-        }
-        msg(d.success ? doneMsg : d.error || 'Capture failed', !d.success);
-        if (d.success) loadPerformers();
-        if (window.history && window.history.replaceState) {
-          window.history.replaceState({}, '', pageBase());
-        }
-      });
-  }
-
-  function applyPerformerCatalog(d) {
-    if (!d || !d.success) return false;  // pragma: allowlist secret
-    performers = d.performers || [];
-    if (window.CG_SINGLE_PERFORMER) {
-      performers = performers.filter(function (p) {
-        return p.id === window.CG_SINGLE_PERFORMER;
-      });
-    } else {
-      var deep = new URLSearchParams(window.location.search).get('performer');
-      if (deep) {
-        performers = performers.filter(function (p) {
-          return p.id === deep;
-        });
+    api('/api/camgirls/paypal/capture', { method: 'POST', body: { user_id: userId() || params.get('user_id') || '', order_id: orderId } }).then(function (res) {
+      var d = res.data || {};
+      var doneMsg = 'PayPal payment complete!';
+      if (d.success) {
+        if (paypalCtx.action === 'unlock') doneMsg = 'Room unlocked via PayPal!';
+        else if (paypalCtx.action === 'tip') doneMsg = 'Tip sent via PayPal — thank you!';
+        else if (paypalCtx.action === 'gift') doneMsg = 'Gift sent via PayPal!';
+        else if (paypalCtx.action === 'fan_club') doneMsg = 'Fan club joined via PayPal!';
+        else if (paypalCtx.action === 'private_show') doneMsg = 'Private show started via PayPal!';
       }
-    }
-    return performers.length > 0;
+      msg(d.success ? doneMsg : explain(res, 'Capture failed'), !d.success);
+      if (d.success) reloadList();
+      clean();
+    });
   }
 
-  function loadPerformers() {
-    var grid = document.getElementById('cg-grid');
-    var user = encodeURIComponent(uid());
-    if (grid) {
-      grid.innerHTML =
-        '<p class="cg-loading">Loading performers… <span class="cg-loading-hint">(first load can take up to a minute)</span></p>';
-    }
-    fetch(apiUrl('/api/camgirls/performers?user_id=' + user + '&lite=1'))
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (applyPerformerCatalog(d)) {
-          showAgeGate(
-            performers.some(function (p) {
-              return !p.age_verified;
-            })
-          );
-          renderGrid();
-          msg('Loading gallery & shop links…');
-        }
-      })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'camgirls.js', context: 'catch' }); }});
-    fetch(apiUrl('/api/camgirls/performers?user_id=' + user))
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (d) {
-        if (!d.success) {
-          if (!performers.length) {
-            msg(d.error || 'Could not load performers', true);
-            if (grid) grid.innerHTML = '<p>Failed to load catalog.</p>';
-          }
-          return;
-        }
-        if (!applyPerformerCatalog(d)) {
-          if (grid) grid.innerHTML = '<p>No performers available.</p>';
-          return;
-        }
-        var needsAge = performers.some(function (p) {
-          return !p.age_verified;
-        });
-        showAgeGate(needsAge);
-        renderGrid();
-        if (window.CG_SINGLE_PERFORMER && performers[0]) {
-          renderPerformerPageMedia(performers[0]);
-        }
-        msg('');
-      })
-      .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'camgirls.js', context: 'catch' }); }
-        if (!performers.length) {
-          msg('Network error loading performers', true);
-          if (grid) grid.innerHTML = '<p>Could not reach API. Retry in a moment.</p>';
+  /* ---------- actions ---------- */
+
+  function byId(id) {
+    for (var i = 0; i < performers.length; i++) if (performers[i].id === id) return performers[i];
+    return null;
+  }
+
+  function act(btn, path, body, okText, onOk) {
+    guarded(btn, function () {
+      return api(path, { method: 'POST', body: body || {} }).then(function (res) {
+        if (res.ok && res.data.success) {
+          msg(okText);
+          if (onOk) onOk(res.data);
+        } else {
+          failMsg(res, 'Action failed');
         }
       });
+    });
+  }
+
+  function onAction(btn) {
+    var id;
+    if ((id = btn.getAttribute('data-unlock'))) {
+      act(btn, '/api/camgirls/performers/' + encodeURIComponent(id) + '/unlock', {}, 'Room unlocked!', function () {
+        var p = byId(id);
+        if (p) {
+          p.unlocked = true;
+          trackProfilerPicture('camgirl_unlock', p);
+        }
+        refreshCard(id);
+      });
+    } else if ((id = btn.getAttribute('data-tip'))) {
+      var p = byId(id);
+      act(btn, '/api/camgirls/performers/' + encodeURIComponent(id) + '/tip', { amount: (p && p.tip_min_mn2) || 5 }, 'Tip sent — thank you!', function () {
+        if (p) {
+          p.goal_raised_mn2 = Number(p.goal_raised_mn2 || 0) + Number((p && p.tip_min_mn2) || 5);
+          p.goal_percent = p.goal_mn2 ? Math.min(100, Math.floor((p.goal_raised_mn2 / p.goal_mn2) * 100)) : 0;
+          refreshCard(id);
+        }
+      });
+    } else if ((id = btn.getAttribute('data-fanclub'))) {
+      act(btn, '/api/camgirls/performers/' + encodeURIComponent(id) + '/fan-club', {}, 'Welcome to the fan club!', function () {
+        var q = byId(id);
+        if (q) q.fan_club = true;
+        refreshCard(id);
+      });
+    } else if ((id = btn.getAttribute('data-private'))) {
+      act(btn, '/api/camgirls/performers/' + encodeURIComponent(id) + '/private-show', { minutes: 5 }, 'Private show active for 5 min!');
+    } else if ((id = btn.getAttribute('data-paypal-unlock'))) {
+      guarded(btn, function () {
+        return paypalCheckout('unlock', id);
+      });
+    } else if ((id = btn.getAttribute('data-paypal-tip'))) {
+      var pp = byId(id);
+      guarded(btn, function () {
+        return paypalCheckout('tip', id, { amount_mn2: (pp && pp.tip_min_mn2) || 5 });
+      });
+    } else if ((id = btn.getAttribute('data-paypal-fanclub'))) {
+      guarded(btn, function () {
+        return paypalCheckout('fan_club', id);
+      });
+    } else if ((id = btn.getAttribute('data-paypal-private'))) {
+      guarded(btn, function () {
+        return paypalCheckout('private_show', id, { minutes: 5 });
+      });
+    } else if ((id = btn.getAttribute('data-fav'))) {
+      toggleFav(id);
+    } else if ((id = btn.getAttribute('data-chat'))) {
+      var panel = $('cg-chat-' + id);
+      if (!panel) return;
+      var open = panel.style.display !== 'none';
+      panel.style.display = open ? 'none' : 'block';
+      if (!open && window.CamgirlsStudio) window.CamgirlsStudio.openChat(panel, id);
+    }
+  }
+
+  /* ---------- rendering ---------- */
+
+  function cardHtml(p) {
+    var favs = loadFavorites();
+    var avatar = p.icon_url || p.avatar_url || '/static/camgirls/avatar-demo.svg';
+    var unlocked = p.unlocked ? '<span class="cg-badge">Unlocked</span>' : '';
+    var fanBadge = p.fan_club ? ' <span class="cg-fc-badge">Fan club</span>' : '';
+    var id = esc(p.id);
+    var goal = window.CamgirlsStudio && window.CamgirlsStudio.goalHtml ? window.CamgirlsStudio.goalHtml(p) : '';
+    return (
+      '<article class="cg-card" data-id="' + id + '">' +
+      performerInfobar(p) +
+      performerMediaBlock(p) +
+      '<div style="display:flex;gap:12px;align-items:center;">' +
+      '<img class="cg-card-thumb" src="' + esc(staticUrl(avatar)) + '" alt="">' +
+      '<div><strong><a href="' + esc(cgPerformerHref(p.id)) + '" style="color:inherit;text-decoration:none;">' + esc(p.display_name) + '</a></strong> ' +
+      '<span class="cg-ai-badge">AI</span>' + unlocked + fanBadge +
+      (p.floor
+        ? '<p style="font-size:0.75rem;opacity:0.75;margin:4px 0 0;">' + esc(p.floor.nft_name || 'NFT') + ' · ' + esc(String(p.floor.hosting_spots || '')) + ' host spots · one MN2 wallet</p>'
+        : '') +
+      '<p style="font-size:0.85rem;opacity:0.8;margin:6px 0 0;">' + esc(p.bio || p.tagline || '') + '</p></div>' +
+      '<button type="button" class="cg-studio-btn cg-fav-btn" data-fav="' + id + '" aria-label="Toggle favourite">' + (favs.indexOf(p.id) >= 0 ? '★' : '☆') + '</button></div>' +
+      '<div class="cg-actions">' +
+      (p.unlocked
+        ? '<button type="button" class="cg-tip" data-tip="' + id + '">Tip ' + esc(p.tip_min_mn2) + '+ MN2</button>' +
+          '<button type="button" class="cg-studio-btn" data-paypal-tip="' + id + '">PayPal tip</button>'
+        : '<button type="button" class="cg-unlock" data-unlock="' + id + '">Unlock ' + esc(p.unlock_price_mn2) + ' MN2</button>' +
+          '<button type="button" class="cg-studio-btn" data-paypal-unlock="' + id + '">PayPal unlock</button>') +
+      (p.unlocked && !p.fan_club
+        ? '<button type="button" class="cg-studio-btn" data-fanclub="' + id + '">Fan club MN2</button>' +
+          '<button type="button" class="cg-studio-btn" data-paypal-fanclub="' + id + '">Fan club PayPal</button>'
+        : '') +
+      (p.unlocked
+        ? '<button type="button" class="cg-studio-btn" data-private="' + id + '">Private 5m</button>' +
+          '<button type="button" class="cg-studio-btn" data-paypal-private="' + id + '">Private PayPal</button>'
+        : '') +
+      '<button type="button" class="cg-chat-toggle" data-chat="' + id + '">Chat</button></div>' +
+      '<div class="cg-wheel-result"></div>' +
+      goal +
+      '<div class="cg-chat-panel" id="cg-chat-' + id + '" style="display:none;"></div>' +
+      '</article>'
+    );
+  }
+
+  /** Replace one card but keep its open chat panel (and typed text) intact. */
+  function refreshCard(id) {
+    var grid = $('cg-grid');
+    var p = byId(id);
+    if (!grid || !p) return;
+    var old = null;
+    var cards = grid.querySelectorAll('.cg-card');
+    for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute('data-id') === id) old = cards[i];
+    if (!old) return;
+    var holder = document.createElement('div');
+    holder.innerHTML = cardHtml(p);
+    var fresh = holder.firstChild;
+    var oldPanel = old.querySelector('.cg-chat-panel');
+    var newPanel = fresh.querySelector('.cg-chat-panel');
+    if (oldPanel && newPanel) fresh.replaceChild(oldPanel, newPanel);
+    old.parentNode.replaceChild(fresh, old);
+  }
+
+  function setCount() {
+    var el = $('cg-count');
+    if (!el) return;
+    if (window.CG_SINGLE_PERFORMER) {
+      el.textContent = '';
+      return;
+    }
+    el.textContent = total ? 'Showing ' + performers.length + ' of ' + total + (query ? ' matching “' + query + '”' : ' performers') : '';
+  }
+
+  function renderGrid(append) {
+    var grid = $('cg-grid');
+    if (!grid) return;
+    if (!performers.length) {
+      grid.innerHTML = '<p>' + (filter === 'favorites' ? 'No favourites yet — tap ☆ on a performer.' : 'No performers match.') + '</p>';
+    } else if (append) {
+      var start = grid.querySelectorAll('.cg-card').length;
+      var html = performers.slice(start).map(cardHtml).join('');
+      grid.insertAdjacentHTML('beforeend', html);
+    } else {
+      grid.innerHTML = performers.map(cardHtml).join('');
+    }
+    var more = $('cg-more');
+    if (more) more.style.display = hasMore ? 'inline-block' : 'none';
+    setCount();
   }
 
   function renderPerformerPageMedia(p) {
-    var el = document.getElementById('cg-performer-media');
+    var el = $('cg-performer-media');
     if (!el || !p.media) return;
     var m = p.media;
-    var brand =
+    el.innerHTML =
+      performerMediaBlock(p) +
       '<div class="cg-brand-row">' +
-      '<img src="' +
-      esc(staticUrl(m.icon_url || p.avatar_url)) +
-      '" alt="Icon">' +
-      '<img src="' +
-      esc(staticUrl(m.logo_url || '')) +
-      '" alt="Logo">' +
-      '<a href="' +
-      esc(apiUrl('/api/camgirls/performers/' + p.id + '/media')) +
-      '" target="_blank" rel="noopener">Download resell manifest (JSON)</a>' +
+      '<img src="' + esc(staticUrl(m.icon_url || p.avatar_url)) + '" alt="Icon">' +
+      (m.logo_url ? '<img src="' + esc(staticUrl(m.logo_url)) + '" alt="Logo">' : '') +
+      '<a href="' + esc(window.cgApi('/api/camgirls/performers/' + encodeURIComponent(p.id) + '/media')) + '" target="_blank" rel="noopener">Download resell manifest (JSON)</a>' +
       '</div>';
-    el.innerHTML = performerMediaBlock(p) + brand;
   }
 
-  function renderGrid() {
-    var grid = document.getElementById('cg-grid');
-    if (!grid) return;
-    var favs = loadFavorites();
-    var rows = performers.filter(function (p) {
-      if (filter === 'favorites') return favs.indexOf(p.id) >= 0;
-      return true;
-    });
-    if (!rows.length) {
-      grid.innerHTML = '<p>No performers match this filter.</p>';
-      return;
+  /* ---------- loading ---------- */
+
+  function setLoading(on, replace) {
+    listLoading = on;
+    var more = $('cg-more');
+    if (more) {
+      more.disabled = on;
+      more.textContent = on ? 'Loading…' : 'Load more';
     }
-    grid.innerHTML = rows
-      .map(function (p) {
-        var avatar = p.icon_url || p.avatar_url || '/static/camgirls/avatar-demo.svg';
-        var unlocked = p.unlocked ? '<span class="cg-badge">Unlocked</span>' : '';
-        var fanBadge = p.fan_club ? ' <span class="cg-fc-badge">Fan club</span>' : '';
-        return (
-          '<article class="cg-card" data-id="' + esc(p.id) + '">' +
-          performerInfobar(p) +
-          performerMediaBlock(p) +
-          '<div style="display:flex;gap:12px;align-items:center;">' +
-          '<img class="cg-card-thumb" src="' + esc(staticUrl(avatar)) + '" alt="">' +
-          '<div><strong><a href="' + esc(cgPerformerHref(p.id)) + '" style="color:inherit;text-decoration:none;">' +
-          esc(p.display_name) +
-          '</a></strong> <span class="cg-ai-badge">AI</span>' +
-          unlocked +
-          fanBadge +
-          (p.floor
-            ? '<p style="font-size:0.75rem;opacity:0.75;margin:4px 0 0;">' +
-              esc(p.floor.nft_name || 'NFT') +
-              ' · ' +
-              esc(String(p.floor.hosting_spots || '')) +
-              ' host spots · one MN2 wallet</p>'
-            : '') +
-          '<p style="font-size:0.85rem;opacity:0.8;margin:6px 0 0;">' + esc(p.bio || p.tagline || '') + '</p></div>' +
-          '<button type="button" class="cg-studio-btn cg-fav-btn" data-fav="' + esc(p.id) + '">' +
-          (favs.indexOf(p.id) >= 0 ? '★' : '☆') +
-          '</button></div>' +
-          '<div class="cg-actions">' +
-          (p.unlocked
-            ? '<button type="button" class="cg-tip" data-tip="' + esc(p.id) + '">Tip ' + esc(p.tip_min_mn2) + '+ MN2</button>' +
-              '<button type="button" class="cg-studio-btn" data-paypal-tip="' + esc(p.id) + '">PayPal tip</button>'
-            : '<button type="button" class="cg-unlock" data-unlock="' + esc(p.id) + '">Unlock ' + esc(p.unlock_price_mn2) + ' MN2</button>' +
-              '<button type="button" class="cg-studio-btn" data-paypal-unlock="' + esc(p.id) + '">PayPal unlock</button>') +
-          (p.unlocked && !p.fan_club
-            ? '<button type="button" class="cg-studio-btn" data-fanclub="' +
-              esc(p.id) +
-              '">Fan club MN2</button>' +
-              '<button type="button" class="cg-studio-btn" data-paypal-fanclub="' +
-              esc(p.id) +
-              '">Fan club PayPal</button>'
-            : '') +
-          (p.unlocked
-            ? '<button type="button" class="cg-studio-btn" data-private="' +
-              esc(p.id) +
-              '">Private 5m</button>' +
-              '<button type="button" class="cg-studio-btn" data-paypal-private="' +
-              esc(p.id) +
-              '">Private PayPal</button>'
-            : '') +
-          '<button type="button" class="cg-chat-toggle" data-chat="' + esc(p.id) + '">Chat</button>' +
-          '</div>' +
-          '<div class="cg-wheel-result"></div>' +
-          '<div class="cg-chat-panel" id="cg-chat-' + esc(p.id) + '" style="display:none;"></div>' +
-          '</article>'
-        );
-      })
-      .join('');
+    var grid = $('cg-grid');
+    if (on && replace && grid) grid.innerHTML = '<p class="cg-loading">Loading performers…</p>';
+  }
 
-    grid.querySelectorAll('[data-unlock]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-unlock');
-        fetch(apiUrl('/api/camgirls/performers/' + encodeURIComponent(id) + '/unlock'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: uid() }),
-        })
-          .then(function (r) {
-            return r.json();
-          })
-          .then(function (d) {
-            if (d.code === 'age_verification_required') {
-              showAgeGate(true);
-              msg('18+ verification required', true);
-              return;
-            }
-            msg(d.success ? 'Room unlocked!' : d.error || 'Unlock failed', !d.success);
-            if (d.success) {
-              var unlocked = performers.find(function (x) {
-                return x.id === id;
-              });
-              if (unlocked) trackProfilerPicture('camgirl_unlock', unlocked);
-              loadPerformers();
-            }
-          });
+  function showListError(text) {
+    var grid = $('cg-grid');
+    if (grid && !performers.length) {
+      grid.innerHTML = '<p>' + esc(text) + ' <button type="button" class="cg-studio-btn" id="cg-retry">Retry</button></p>';
+      var b = $('cg-retry');
+      if (b) b.addEventListener('click', reloadList);
+    } else {
+      msg(text, true);
+    }
+  }
+
+  function afterPage(d, append) {
+    applyViewer(d.viewer);
+    var page = d.performers || [];
+    performers = append ? performers.concat(page) : page;
+    total = d.count != null ? d.count : performers.length;
+    hasMore = !!d.has_more;
+    if (viewer.signed_in) {
+      var needsAge = performers.some(function (p) {
+        return !p.age_verified;
       });
-    });
+      showAgeGate(needsAge);
+    } else {
+      showAgeGate(false);
+    }
+    renderGrid(append);
+  }
 
-    grid.querySelectorAll('[data-paypal-unlock]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        paypalUnlock(btn.getAttribute('data-paypal-unlock'));
-      });
+  function loadSingle() {
+    var seq = ++listSeq;
+    setLoading(true, true);
+    return api('/api/camgirls/performers/' + encodeURIComponent(window.CG_SINGLE_PERFORMER) + '?user_id=' + encodeURIComponent(localUid())).then(function (res) {
+      if (seq !== listSeq) return;
+      setLoading(false);
+      var d = res.data || {};
+      if (!res.ok || !d.performer) {
+        showListError(res.status === 404 ? 'This performer is not available.' : explain(res, 'Could not load this performer.'));
+        return;
+      }
+      applyViewer(d.viewer);
+      afterPage({ performers: [d.performer], count: 1, has_more: false, viewer: d.viewer });
+      renderPerformerPageMedia(d.performer);
+      msg('');
     });
+  }
 
-    grid.querySelectorAll('[data-paypal-tip]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-paypal-tip');
-        var p = performers.find(function (x) {
-          return x.id === id;
-        });
-        var amt = (p && p.tip_min_mn2) || 5;
-        paypalCheckout('tip', id, { amount_mn2: amt });
-      });
+  function listUrl(offset, limit) {
+    var uid = localUid();
+    var url = '/api/camgirls/performers?limit=' + limit + '&offset=' + offset;
+    if (uid) url += '&user_id=' + encodeURIComponent(uid);
+    if (query) url += '&q=' + encodeURIComponent(query);
+    if (filter === 'favorites') {
+      var favs = loadFavorites().slice(0, 100);
+      url += '&ids=' + encodeURIComponent(favs.length ? favs.join(',') : '__none__');
+    }
+    return url;
+  }
+
+  /** Load the first page (replace) or the next page (append). A newer request wins over an older one. */
+  function loadList(append, limit) {
+    if (window.CG_SINGLE_PERFORMER) return loadSingle();
+    if (append && listLoading) return Promise.resolve();
+    var seq = ++listSeq;
+    setLoading(true, !append && !performers.length);
+    var offset = append ? performers.length : 0;
+    return api(listUrl(offset, limit || PAGE), { timeoutMs: 45000 }).then(function (res) {
+      if (seq !== listSeq) return;
+      setLoading(false);
+      var d = res.data || {};
+      if (!res.ok || !d.success) {
+        showListError(explain(res, 'Could not load performers.'));
+        return;
+      }
+      afterPage(d, append);
+      msg('');
     });
+  }
 
-    grid.querySelectorAll('[data-fanclub]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        joinFanClub(btn.getAttribute('data-fanclub'));
-      });
+  function reloadList() {
+    // Re-fetch as many rows as are on screen (max 100) so "Load more" progress is kept.
+    var keep = Math.max(PAGE, Math.min(100, performers.length));
+    return loadList(false, keep);
+  }
+
+  /* ---------- boot ---------- */
+
+  function applyAppExpandLayout() {
+    if (typeof window.cgIsAppMount !== 'function' || !window.cgIsAppMount()) return;
+    document.documentElement.classList.add('cg-app-expanded');
+    var hdr = document.querySelector('.cg-header p');
+    if (hdr && hdr.textContent.indexOf('MN2 block explorer') < 0 && !document.querySelector('.cg-app-subtitle')) {
+      var sub = document.createElement('p');
+      sub.className = 'cg-app-subtitle';
+      sub.style.cssText = 'font-size:0.9rem;opacity:0.85;margin:8px 0 0;';
+      sub.innerHTML =
+        '<strong>camgirls.masternoder.dk studio</strong> · <a href="https://masternoder.dk/explorer/">MN2 block explorer</a> · <a href="' + esc(cgShopHref(CG_SHOP_BRAND_QUERY)) + '">Brand packs shop</a>';
+      var header = document.querySelector('.cg-header');
+      if (header) header.appendChild(sub);
+    }
+    document.querySelectorAll('.cg-shop-strip a[href], .cg-resell-link').forEach(function (a) {
+      var href = a.getAttribute('href') || '';
+      if (href.indexOf('/shop') >= 0 && href.indexOf('/app/shop') < 0) a.setAttribute('href', cgShopHref(href.split('?')[1] || CG_SHOP_BRAND_QUERY));
     });
-
-    grid.querySelectorAll('[data-paypal-fanclub]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        paypalCheckout('fan_club', btn.getAttribute('data-paypal-fanclub'));
-      });
+    document.querySelectorAll('a[href^="/camgirls"]').forEach(function (a) {
+      var h = a.getAttribute('href') || '';
+      if (h.indexOf('/camgirls/p/') === 0) a.setAttribute('href', cgPerformerHref(h.split('/camgirls/p/')[1].replace(/\/?$/, '')));
+      else if (h === '/camgirls/' || h === '/camgirls') a.setAttribute('href', pageBase());
     });
+  }
 
-    grid.querySelectorAll('[data-private]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        startPrivateShow(btn.getAttribute('data-private'), 5);
-      });
+  function setFilter(btn) {
+    document.querySelectorAll('#cg-filter-bar button').forEach(function (b) {
+      b.classList.remove('cg-filter-active');
     });
-
-    grid.querySelectorAll('[data-paypal-private]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        paypalCheckout('private_show', btn.getAttribute('data-paypal-private'), { minutes: 5 });
-      });
-    });
-
-    grid.querySelectorAll('[data-tip]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-tip');
-        var p = performers.find(function (x) {
-          return x.id === id;
-        });
-        var amt = (p && p.tip_min_mn2) || 5;
-        fetch(apiUrl('/api/camgirls/performers/' + encodeURIComponent(id) + '/tip'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: uid(), amount: amt }),
-        })
-          .then(function (r) {
-            return r.json();
-          })
-          .then(function (d) {
-            msg(d.success ? 'Tip sent — thank you!' : d.error || 'Tip failed', !d.success);
-          });
-      });
-    });
-
-    grid.querySelectorAll('[data-fav]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        toggleFav(btn.getAttribute('data-fav'));
-      });
-    });
-
-    grid.querySelectorAll('[data-chat]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-chat');
-        var panel = document.getElementById('cg-chat-' + id);
-        if (!panel) return;
-        var open = panel.style.display !== 'none';
-        panel.style.display = open ? 'none' : 'block';
-        if (!open && window.CamgirlsStudio) window.CamgirlsStudio.openChat(panel, id);
-      });
-    });
-
-    if (window.CamgirlsStudio) window.CamgirlsStudio.enhanceCards(grid, performers);
+    btn.classList.add('cg-filter-active');
+    filter = btn.getAttribute('data-filter') || 'all';
+    loadList(false, PAGE);
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    var ageBtn = document.getElementById('cg-age-btn');
+    var ageInput = $('cg-birth-year');
+    if (ageInput) ageInput.max = String(new Date().getFullYear() - 18);
+    var ageBtn = $('cg-age-btn');
     if (ageBtn) ageBtn.addEventListener('click', verifyAge);
     document.querySelectorAll('#cg-filter-bar button').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        document.querySelectorAll('#cg-filter-bar button').forEach(function (b) {
-          b.classList.remove('cg-filter-active');
-        });
-        btn.classList.add('cg-filter-active');
-        filter = btn.getAttribute('data-filter') || 'all';
-        renderGrid();
+        setFilter(btn);
       });
+    });
+    var grid = $('cg-grid');
+    if (grid) {
+      grid.addEventListener('click', function (ev) {
+        var el = ev.target;
+        while (el && el !== grid && el.tagName !== 'BUTTON') el = el.parentNode;
+        if (!el || el === grid || el.closest('.cg-chat-panel')) return;
+        onAction(el);
+      });
+    }
+    var more = $('cg-more');
+    if (more) more.addEventListener('click', function () {
+      loadList(true, PAGE);
+    });
+    var refresh = $('cg-refresh');
+    if (refresh) refresh.addEventListener('click', function () {
+      guarded(refresh, function () {
+        loadStatus();
+        return reloadList();
+      });
+    });
+    var search = $('cg-search');
+    if (search) search.addEventListener('input', function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        var q = (search.value || '').trim();
+        if (q === query) return;
+        query = q;
+        loadList(false, PAGE);
+      }, 300);
     });
     applyAppExpandLayout();
     bindExplorerJump();
     loadAgents();
     loadStatus();
+    startStatusPoll();
     handlePayPalReturn();
-    loadPerformers();
+    loadList(false, PAGE)
+      .then(mergeServerFavorites)
+      .then(function () {
+        if (viewer.signed_in && performers.length && !window.CG_SINGLE_PERFORMER) renderGrid(false);
+      });
   });
+
+  window.CamgirlsApp = { needAge: needAge, userId: userId, viewer: function () { return viewer; }, reload: reloadList };
 })();
