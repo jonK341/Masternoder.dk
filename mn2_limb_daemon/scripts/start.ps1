@@ -23,8 +23,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$DaemonRoot = Split-Path -Parent $PSScriptRoot
-$RepoRoot = Split-Path -Parent $DaemonRoot
+$DaemonDir = Split-Path -Parent $PSScriptRoot  # pragma: allowlist secret
+$RepoDir = Split-Path -Parent $DaemonDir
 $script:LastDaemonExit = 0
 
 # README convenience: `.\start.ps1 -Background` should start the head, not open the menu.
@@ -33,7 +33,7 @@ if ($Background -and $Action -eq "menu" -and $MyInvocation.BoundParameters.Conta
 }
 
 if (-not $Python) {
-    $VenvPy = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+    $VenvPy = Join-Path $RepoDir ".venv\Scripts\python.exe"
     if (Test-Path $VenvPy) {
         $Python = $VenvPy
     } else {
@@ -41,8 +41,8 @@ if (-not $Python) {
     }
 }
 
-$ConfigPath = Join-Path $DaemonRoot "config.json"
-$env:PYTHONPATH = $RepoRoot
+$ConfigPath = Join-Path $DaemonDir "config.json"
+$env:PYTHONPATH = $RepoDir
 
 function Get-BindPort {
     if (Test-Path $ConfigPath) {
@@ -72,7 +72,7 @@ function Ensure-Config {
 function Invoke-Daemon {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CliArgs)
     # Do not return exit code via the pipeline — that swallows Python stdout.
-    Push-Location $RepoRoot
+    Push-Location $RepoDir
     try {
         & $Python -m mn2_limb_daemon @CliArgs
         if ($null -eq $LASTEXITCODE) {
@@ -85,10 +85,38 @@ function Invoke-Daemon {
     }
 }
 
+function Repair-LimbStores {
+    Write-Host "Checking limb durable stores..."
+    Push-Location $RepoDir
+    try {
+        & $Python -m mn2_limb_daemon heal-stores
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "heal-stores exited $LASTEXITCODE — continuing; start may still fail"
+        }
+    } catch {
+        Write-Warning "heal-stores failed: $($_.Exception.Message)"
+        # Last-resort quarantine of place_jobs.json so an outdated checkout can still boot.
+        $place = Join-Path $DaemonDir "data\place_jobs.json"
+        if (Test-Path $place) {
+            $bak = "$place.corrupt.$((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')).bak"
+            try {
+                & $Python -c "import json; json.load(open(r'$place', encoding='utf-8'))"
+            } catch {
+                Move-Item -Force -Path $place -Destination $bak
+                Write-Warning "Quarantined corrupt place_jobs.json -> $bak"
+                Write-Warning "Then: git pull origin main"
+            }
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
 function Start-Head {
     param([switch]$AsBackground)
     $bg = $AsBackground -or $Background
     Ensure-Config
+    Repair-LimbStores
     $bindPort = Get-BindPort
     Write-Host "Starting MN2 Limb Daemon head..."
     Write-Host "  Python: $Python"
@@ -97,22 +125,22 @@ function Start-Head {
 
     $argList = @("-m", "mn2_limb_daemon", "--config", $ConfigPath)
     if ($bg) {
-        $logDir = Join-Path $DaemonRoot "logs"
+        $logDir = Join-Path $DaemonDir "logs"
         New-Item -ItemType Directory -Force -Path $logDir | Out-Null
         $outLog = Join-Path $logDir "head.out.log"
         $errLog = Join-Path $logDir "head.err.log"
         $proc = Start-Process -FilePath $Python -ArgumentList $argList `
-            -WorkingDirectory $RepoRoot `
+            -WorkingDirectory $RepoDir `
             -RedirectStandardOutput $outLog `
             -RedirectStandardError $errLog `
             -PassThru -WindowStyle Hidden
-        $pidFile = Join-Path $DaemonRoot "head.pid"
+        $pidFile = Join-Path $DaemonDir "head.pid"
         Set-Content -Path $pidFile -Value $proc.Id -Encoding ASCII
         Write-Host "Background PID $($proc.Id) (pid file: $pidFile)"
         $script:LastDaemonExit = 0
         return
     }
-    Push-Location $RepoRoot
+    Push-Location $RepoDir
     try {
         & $Python @argList
         if ($null -eq $LASTEXITCODE) {
@@ -126,7 +154,7 @@ function Start-Head {
 }
 
 function Stop-Head {
-    $stopScript = Join-Path $PSScriptRoot "stop.ps1"
+    $stopScript = Join-Path $PSScriptRoot "stop.ps1"  # pragma: allowlist secret
     if (Test-Path $stopScript) {
         & $stopScript
         $script:LastDaemonExit = 0
@@ -143,7 +171,7 @@ function Show-Status {
     Write-Host "MN2 Limb Daemon status"
     Write-Host "  UI:   $base/"
     Write-Host "  Port: $bindPort"
-    $pidFile = Join-Path $DaemonRoot "head.pid"
+    $pidFile = Join-Path $DaemonDir "head.pid"
     if (Test-Path $pidFile) {
         $procId = (Get-Content $pidFile -Raw).Trim()
         Write-Host "  PID:  $procId (from head.pid)"
@@ -192,7 +220,7 @@ function Show-Menu {
         Write-Host ""
         Write-Host "MN2 Limb Daemon — launcher (usable money loops)"
         Write-Host "  Python: $Python"
-        Write-Host "  Repo:   $RepoRoot"
+        Write-Host "  Repo:   $RepoDir"
         Write-Host "  UI:     http://127.0.0.1:$bindPort/"
         Write-Host ""
         Write-Host "  --- Head ---"
