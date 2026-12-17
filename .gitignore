@@ -99,6 +99,7 @@ data/click_game/
 data/trophy_income/
 data/trophy_quests/
 data/paypal_shop_orders.json
+data/film_monitor_billing.json
 instance/*.lock
 
 # camgirls runtime files (locks, backups, quarantined stores)
