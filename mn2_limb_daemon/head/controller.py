@@ -184,9 +184,19 @@ UI_HTML = """<!DOCTYPE html>
     </section>
     <section class="wide">
       <h2>Tools — installed stack</h2>
-      <p class="muted">Daemon core tools (missions → mobile). Catalog: <span id="tools-count">0</span> · tier: <span id="tools-tier">—</span></p>
+      <p class="muted">Daemon core tools (missions → money machine). Catalog: <span id="tools-count">0</span> · tier: <span id="tools-tier">—</span></p>
       <div class="row" id="tools-pills"></div>
       <pre id="tools-json" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:160px;overflow:auto;"></pre>
+      <h2 style="margin-top:1rem">Upgrades shop</h2>
+      <p class="muted">Purchases apply live grants to limbs/tools (Hands → place throughput, etc.).</p>
+      <div class="row">
+        <button id="btn-upg-hands">Buy Hands Basic</button>
+        <button class="secondary" id="btn-upg-feet">Buy Feet Basic</button>
+        <button class="secondary" id="btn-upg-heart">Buy Heart Stake</button>
+        <button class="secondary" id="btn-upg-eyes">Buy Eyes Watchtower</button>
+        <button class="secondary" id="btn-upg-list">List upgrades</button>
+      </div>
+      <pre id="upgrades-out" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:160px;overflow:auto;"></pre>
       <h2 style="margin-top:1rem">Mobile companion</h2>
       <p class="muted">Phone-friendly snapshot + one-tap operator demos.</p>
       <div class="row">
@@ -206,6 +216,16 @@ UI_HTML = """<!DOCTYPE html>
         <button class="secondary" id="btn-tools-refresh">Refresh tools</button>
       </div>
       <pre id="mobile-out" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:220px;overflow:auto;"></pre>
+      <h2 style="margin-top:1rem">Money machine</h2>
+      <p class="muted">Viewer presence + pack/tip revenue. Public page: <code>/economy/</code></p>
+      <div class="row">
+        <button id="btn-machine-snap">Snapshot</button>
+        <button class="secondary" id="btn-machine-hb">Heartbeat</button>
+        <button class="secondary" id="btn-machine-tip">Tip 0.05</button>
+        <button class="secondary" id="btn-machine-buy">Buy pack</button>
+        <button class="secondary" id="btn-machine-offers">Ensure offers</button>
+      </div>
+      <pre id="machine-out" style="font-size:0.78rem;white-space:pre-wrap;color:#b8c6d4;max-height:220px;overflow:auto;"></pre>
     </section>
   </main>
   <script>
@@ -476,6 +496,7 @@ UI_HTML = """<!DOCTYPE html>
         watchtower: cat.watchtower,
         treasury: cat.treasury,
         mobile: cat.mobile,
+        machine: cat.machine,
         fee: cat.fee,
         wallet: cat.wallet
       };
@@ -496,6 +517,27 @@ UI_HTML = """<!DOCTYPE html>
       return r;
     }
     document.getElementById('btn-tools-refresh').onclick = () => refreshTools().catch(e => log(e.message));
+    async function buyUpgrade(id) {
+      const r = await api('/api/tools/upgrades/purchase', {
+        method: 'POST',
+        body: JSON.stringify({ upgrade_id: id, buyer_id: 'head_ui' })
+      });
+      document.getElementById('upgrades-out').textContent = JSON.stringify({
+        owned: r.owned, grants: r.grants, limb_grants: r.limb_grants, applied: r.applied
+      }, null, 2);
+      log('bought ' + id);
+      await refresh(); await refreshTools();
+    }
+    document.getElementById('btn-upg-hands').onclick = () => buyUpgrade('hands_basic').catch(e => log(e.message));
+    document.getElementById('btn-upg-feet').onclick = () => buyUpgrade('feet_basic').catch(e => log(e.message));
+    document.getElementById('btn-upg-heart').onclick = () => buyUpgrade('heart_stake').catch(e => log(e.message));
+    document.getElementById('btn-upg-eyes').onclick = () => buyUpgrade('eyes_watchtower').catch(e => log(e.message));
+    document.getElementById('btn-upg-list').onclick = async () => {
+      try {
+        const r = await api('/api/tools/upgrades');
+        document.getElementById('upgrades-out').textContent = JSON.stringify(r, null, 2);
+      } catch (e) { log('error: ' + e.message); }
+    };
     document.getElementById('btn-mobile-snap').onclick = () => mobileAction('snapshot').catch(e => log(e.message));
     document.getElementById('btn-mobile-tui').onclick = async () => {
       try {
@@ -514,6 +556,17 @@ UI_HTML = """<!DOCTYPE html>
     document.getElementById('btn-mobile-battle').onclick = () => mobileAction('battle_status').catch(e => log(e.message));
     document.getElementById('btn-mobile-watch').onclick = () => mobileAction('watchtower_status').catch(e => log(e.message));
     document.getElementById('btn-mobile-ideas').onclick = () => mobileAction('ideas').catch(e => log(e.message));
+    async function machineCall(path, body) {
+      const r = await api(path, body ? { method: 'POST', body: JSON.stringify(body) } : undefined);
+      document.getElementById('machine-out').textContent = JSON.stringify(r, null, 2);
+      log('machine ' + path);
+      return r;
+    }
+    document.getElementById('btn-machine-snap').onclick = () => machineCall('/api/tools/machine').catch(e => log(e.message));
+    document.getElementById('btn-machine-hb').onclick = () => machineCall('/api/tools/machine/heartbeat', { viewer_id: 'ops', page: '/economy/' }).catch(e => log(e.message));
+    document.getElementById('btn-machine-tip').onclick = () => machineCall('/api/tools/machine/tip', { amount_mn2: 0.05, from_user: 'ops' }).catch(e => log(e.message));
+    document.getElementById('btn-machine-buy').onclick = () => machineCall('/api/tools/machine/buy', { buyer_id: 'ops' }).catch(e => log(e.message));
+    document.getElementById('btn-machine-offers').onclick = () => machineCall('/api/tools/machine/ensure-offers', {}).catch(e => log(e.message));
     refresh().then(() => refreshHealth()).then(() => refreshTools()).catch(e => log(e.message));
     setInterval(() => refresh().then(() => refreshHealth()).then(() => refreshTools()).catch(() => {}), 5000);
   </script>
@@ -531,7 +584,6 @@ class ControllerApp:
             data_dir = Path(__file__).resolve().parent.parent / "data"
             persist_path = data_dir / "head_events.jsonl"
         self.state = HeadState(persist_path=persist_path)
-        self._wire_limbs()
         self._server: ThreadingHTTPServer | None = None
         self._tick_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -539,7 +591,9 @@ class ControllerApp:
         self._last_progress_limb: str | None = None
         data_dir = Path(__file__).resolve().parent.parent / "data"
         self.contracts = ContractStore(data_dir / "limb_contracts.json")
+        # Tools before limbs so upgrade grants overlay limb configure().
         self.tools = ToolsCore(data_dir / "tools", self.config)
+        self._wire_limbs()
         self._check_rpc(rewire_on_change=False)
 
     def _place(self) -> PlaceLimb | None:
@@ -566,7 +620,26 @@ class ControllerApp:
             }
             data_dir = Path(__file__).resolve().parent.parent / "data"
             settings.setdefault("data_dir", str(data_dir))
+        tools = getattr(self, "tools", None)
+        if tools is not None:
+            # Entitlements gate which limbs can be enabled (allows_limb), not head
+            # auto_progress. Free-tier auto_progress=false must not kill local trades.
+            grants = tools.upgrades.grants_for_limb(name)
+            if grants:
+                settings.update(grants)
+                settings["upgrade_grants"] = dict(grants)
         return settings
+
+    def apply_upgrade_effects(self) -> dict[str, Any]:
+        """Re-apply owned upgrade grants to tools + limbs after a purchase."""
+        if getattr(self, "tools", None) is not None:
+            self.tools.apply_owned_tool_grants()
+        self._wire_limbs()
+        return {
+            "ok": True,
+            "owned": self.tools.upgrades.owned_ids() if self.tools else [],
+            "grants": self.tools.upgrades.grants_merged() if self.tools else {},
+        }
 
     def _wire_limbs(self) -> None:
         limbs_cfg = {
@@ -1000,11 +1073,13 @@ class ControllerApp:
         dust = float((self.config.get("health") or {}).get("dust_mn2") or 0.0001)
         summary["network_health"] = self.state.health(dust_mn2=dust)
         summary["mechanics"] = mechanics_catalog()
+        summary["wallet"] = self._wallet_unlock_status()
         if getattr(self, "tools", None) is not None:
             summary["tools"] = {
                 "installed": [t["id"] for t in self.tools.catalog().get("installed") or []],
                 "entitlements": self.tools.entitlements.current().get("tier"),
                 "upgrades_owned": self.tools.upgrades.owned_ids(),
+                "upgrade_grants": self.tools.upgrades.grants_merged(),
                 "missions": self.tools.missions.status(),
                 "escrow": self.tools.escrow.status(),
                 "packs": self.tools.packs.status(),
@@ -1015,10 +1090,50 @@ class ControllerApp:
                 "watchtower": self.tools.watchtower.status(),
                 "treasury": self.tools.treasury.status(),
                 "mobile": self.tools.mobile.status(),
+                "machine": self.tools.machine.status(),
                 "fee": self.tools.fee.status(),
                 "rate_limit": self.tools.rate_limit.status(),
             }
         return summary
+
+    def _wallet_unlock_status(self) -> dict[str, Any]:
+        """Report spend-unlock state without exposing the passphrase."""
+        passphrase_configured = bool(str(self.config.get("mn2_wallet_passphrase") or "").strip())
+        out: dict[str, Any] = {
+            "passphrase_configured": passphrase_configured,
+            "spend_unlocked": None,
+            "unlocked_until": None,
+            "balance": None,
+            "blocker": None,
+        }
+        if not self.state.rpc_ok:
+            out["blocker"] = "rpc_down"
+            return out
+        try:
+            client = Mn2RpcClient(
+                url=str(self.config.get("mn2_rpc_url") or ""),
+                user=str(self.config.get("mn2_rpc_user") or ""),
+                password=str(self.config.get("mn2_rpc_password") or ""),
+                timeout_sec=5,
+            )
+            info = client.getwalletinfo()
+            unlocked_until = info.get("unlocked_until")
+            out["unlocked_until"] = unlocked_until
+            out["balance"] = info.get("balance")
+            if unlocked_until is None:
+                out["spend_unlocked"] = True
+            else:
+                out["spend_unlocked"] = int(unlocked_until or 0) > 0
+            if out["spend_unlocked"] is False and not passphrase_configured:
+                out["blocker"] = (
+                    "wallet_spend_locked_passphrase_missing — set MN2_WALLET_PASSPHRASE "
+                    "in mn2_limb_daemon/.rpc.env or unlock for sending in MasterNoder2-QT"
+                )
+            elif out["spend_unlocked"] is False:
+                out["blocker"] = "wallet_spend_locked"
+        except Exception as exc:  # noqa: BLE001
+            out["blocker"] = f"walletinfo_failed:{exc}"
+        return out
 
     def _place_error(self, exc: Exception) -> tuple[int, dict[str, Any]]:
         if isinstance(exc, KeyError):
@@ -1206,6 +1321,22 @@ class ControllerApp:
                     self._json(200, {"ok": True, "saved": True})
                 elif path.startswith("/api/limbs/") and path.endswith("/enable"):
                     name = path.split("/")[3]
+                    tools = getattr(app, "tools", None)
+                    if (
+                        tools is not None
+                        and tools.entitlements.enabled
+                        and not tools.entitlements.allows_limb(name)
+                    ):
+                        self._json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "entitlement_limb_locked",
+                                "limb": name,
+                                "tier": tools.entitlements.current().get("tier"),
+                            },
+                        )
+                        return
                     status = app.state.limbs.enable(name)
                     if status is None:
                         self._json(404, {"ok": False, "error": "unknown_limb"})
@@ -1484,9 +1615,8 @@ class ControllerApp:
                 pass
             if not self.config.get("auto_tick"):
                 continue
-            if self.state.rpc_ok is False:
-                # Skip progress while RPC is down; keep probing each interval.
-                continue
+            # When RPC is down, still tick dry_run limbs; onchain progress_once
+            # will error and be reported instead of silently skipping forever.
             try:
                 self.run_tick()
             except Exception:  # noqa: BLE001
