@@ -46,7 +46,7 @@ def _already_paid(reference: str) -> bool:
     for entry in _load_entries():
         if (entry.get("type") or "") != "chain_reward_payout":
             continue
-        meta = entry.get("metadata") or {}
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
         if (meta.get("reference") or "").strip() == ref:
             return True
         if (entry.get("txid") or "").strip() in (ref, ref_key):
@@ -78,7 +78,7 @@ def payout_reward_on_chain(
 
     ref = (reference or "").strip() or f"reward:{user_id}:{round(amt, 8)}"
     if _already_paid(ref):
-        return {"success": True, "duplicate": True, "reference": ref}
+        return {"success": True, "duplicate": True, "reference": ref, "on_chain": True}
 
     addr_res = get_or_create_deposit_address(str(user_id).strip())
     if not addr_res.get("success"):
@@ -106,15 +106,24 @@ def payout_reward_on_chain(
                 "chain_reward_payout",
                 round(amt, 8),
                 txid=txid,
+                address=address,
                 metadata={
                     "reference": ref,
                     "source": source,
                     "address": address,
+                    "chain_paid": True,
                     **(metadata or {}),
                 },
             )
         except Exception:
             pass
-        return {"success": True, "txid": txid, "address": address, "amount": amt}
+        return {
+            "success": True,
+            "txid": txid,
+            "address": address,
+            "amount": amt,
+            "on_chain": True,
+            "reference": ref,
+        }
     finally:
         _LOCK.release()

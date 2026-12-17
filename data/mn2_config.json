@@ -112,7 +112,7 @@
       "intel_loaded": 0.0002,
       "progress_refresh": 0.0001,
       "explorer_chat": 0.0004,
-      "interaction": 0.00005,
+      "interaction": 5e-05,
       "discord_welcome": 0.001,
       "encoder_fulfillment": 0.0005,
       "customer_onboard": 0.0003
@@ -139,7 +139,8 @@
   },
   "chain_reward_payouts": {
     "enabled": false,
-    "comment": "Keep false while wallet_mode=ledger. Micro rewards credit in-app balance; enable only when hot wallet + fee payer are funded."
+    "comment": "Keep false while wallet_mode=ledger. Micro rewards credit in-app balance; enable only when hot wallet + fee payer are funded.",
+    "min_amount_mn2": 0.0001
   },
   "onchain_fee_payer": {
     "address": "",
