@@ -76,7 +76,6 @@ _PAGE_REDIRECTS = {
     'dashboard/agents_control': '/agents?tab=control',
     'social-monitor': '/social?tab=network',
     'customers': '/aggregator?tab=fulfillment',
-    'api-lab': '/ops#apis',
     'generator/hub': '/generator',
     'generator/v2': '/generator',
     'dashboard/points': '/profile?tab=points',

@@ -82,6 +82,8 @@
             { name: 'Library', icon: '📖', url: APP_BASE + '/library/', id: 'library', title: 'Knowledge library — MN2, wallets, staking, crypto concepts and site guides' },
             { name: 'Ops & Lab', icon: '🎛️', url: APP_BASE + '/ops', id: 'ops', title: 'Network stats, API probes, research foundry' },
             { name: 'Agent Support', icon: '🛠️', url: APP_BASE + '/agent_support', id: 'agent_support', title: 'Tickets, AI API keys, tools' },
+            { name: 'API Lab', icon: '🧪', url: APP_BASE + '/api-lab/', id: 'api_lab', title: 'Browse API categories and try endpoints' },
+            { name: 'API Monitor', icon: '📊', url: APP_BASE + '/api/', id: 'api_monitor', title: 'Probe all /api routes — Try opens API Lab' },
             { name: 'Aggregator', icon: '📡', url: APP_BASE + '/aggregator', id: 'aggregator', title: '75 AI aggregators — catalog, top 25, control panel' },
             { name: 'Battlegrounds', icon: '🗺️', url: APP_BASE + '/battlegrounds', id: 'battlegrounds' },
             { name: 'Star Map 25', icon: '🗺️', url: APP_BASE + '/starmap25', id: 'starmap25' },
@@ -425,7 +427,7 @@
                     { id: 'account', label: 'Shop & profile', menuTitle: 'Shop & profile', smiley: '🛒', gif: 'account.gif', ids: ['shop', 'profile'] },
                     { id: 'finance', label: 'MN2 & exchange', menuTitle: 'MN2 & exchange', smiley: '💠', gif: 'finance.gif', ids: ['exchange', 'wallets', 'nft', 'market', 'explorer', 'hosting'] },
                     { id: 'create', label: 'Create', menuTitle: 'Create & publish', smiley: '🎬', gif: 'create.gif', ids: ['generator', 'create_app', 'podcast', 'gallery'] },
-                    { id: 'intel', label: 'Ops & agents', menuTitle: 'Ops & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'aggregator', 'agents', 'agent_support'] },
+                    { id: 'intel', label: 'Ops & agents', menuTitle: 'Ops & agents', smiley: '🤖', gif: 'intel.gif', ids: ['ops', 'api_lab', 'api_monitor', 'aggregator', 'agents', 'agent_support'] },
                     { id: 'social', label: 'Social & news', menuTitle: 'Social & news', smiley: '💬', gif: 'social.gif', ids: ['social', 'news', 'library', 'camgirls'] },
                 ];
             }
