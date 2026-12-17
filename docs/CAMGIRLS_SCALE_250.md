@@ -5,17 +5,18 @@ Goal: grow from ~15 live performers toward **250** using **waves** of 15–50 st
 ## Wave file
 
 - Template: `data/camgirls_performers_wave.template.json`
-- Wave 2 file: `data/camgirls_waves/wave2.json` (25 hosts).
-- Wave 3 file: `data/camgirls_waves/wave3.json` (25 hosts).
+- Wave 2 file: `data/camgirls_waves/wave2.json` (25 hosts); also `data/camgirls_performers_wave2.json`.
+- Wave 3 file: `data/camgirls_waves/wave3.json` (25 hosts); also `data/camgirls_performers_wave3.json`.
 - Wave 4 file: `data/camgirls_waves/wave4.json` (35 hosts).
-- Waves 5–10: `data/camgirls_waves/wave{5..10}.json` via `scripts/camgirls_gen_scale_waves.py` (25 each; local roster **250**).
+- Waves 5–10: `data/camgirls_waves/wave{5..10}.json` via `scripts/camgirls_gen_scale_waves.py` (25 each; full roster **250**).
+- Ops snapshot: `data/camgirls_ops_state.json` (assignment / wallet wave progress).
 
-### Baseline (local, 2026-11-22)
+### Baseline (dev, 2026-11-22)
 
 | Check | Result |
 |-------|--------|
 | `--milestone 50` / `100` / `250` | PASS (250 performers, agents + media ready) |
-| `list_performers_catalog(lite=True)` @100 | **~101 ms** local |
+| `list_performers_catalog(lite=True)` @100 | **~101 ms** cold | <!-- pragma: allowlist secret -->
 | Phase-2 `gallery-1.webp` | **250/250** slugs |
 - CSV is also supported (`display_name` required; optional `slug`, `initials`, `c1`, `c2`, prices).
 
@@ -46,6 +47,20 @@ bash scripts/camgirls_batch_onboard.sh --file data/camgirls_waves/wave2.json --b
 - `--provision-addresses` calls `provision_payout_rails(performer_ids=…)` (MN2 `getnewaddress` + PayPal checkout metadata).
 - On production: `bash scripts/camgirls_py.sh scripts/camgirls_provision_payout_addresses.py --check-rpc`
 - Per-id repair: `scripts/camgirls_provision_payout_addresses.py --performer performer_wave2_studio_host_a`
+
+### Scale paused — wallets, assignments, MN2 rewards
+
+Roster wave 4+ is paused (`data/camgirls_ops_state.json` → `scale_paused`). Ops focus:
+
+```bash
+.venv/bin/python scripts/camgirls_assign_and_reward.py --audit --no-rpc
+
+bash scripts/camgirls_py.sh scripts/camgirls_provision_payout_addresses.py --check-rpc
+bash scripts/camgirls_py.sh scripts/camgirls_assign_and_reward.py --provision --assign --reward --amount 0.0001
+```
+
+- State: `data/camgirls_assignments.json`, checkout flags in `data/camgirls_payout_addresses.json` (MN2 `address` filled on server)
+- Ops APIs: `GET/POST /api/camgirls/ops/wallet-audit`, `GET/POST /api/camgirls/ops/assign-agents`
 
 ### Media
 
