@@ -101,6 +101,31 @@ def test_platform_news_announces_wallet_staking_pages():
     assert "staking" in item["summary"].lower()
 
 
+def test_front_page_keeps_starmap_4d_and_links_full_monitor():
+    index = (ROOT / "index.html").read_text(encoding="utf-8")
+    start = index.index('id="fp-starmap-title"')
+    section_start = index.rfind("<section", 0, start)
+    section_end = index.index("</section>", start)
+    block = index[section_start:section_end]
+
+    assert "Star Map 4D" in block
+    assert 'id="fp-starmap4d"' in block
+    assert "/starmap25/?tab=monitor" in block
+    assert "data-starmap-monitor" not in block
+    assert "Profit daemon Jon" not in block
+
+
+def test_starmap25_monitor_tab_includes_jon_and_the_live_stream():
+    page = (ROOT / "starmap25" / "index.html").read_text(encoding="utf-8")
+    panel_start = page.index('id="monitor-panel"')
+    panel_end = page.index('id="buildup-panel"')
+    panel = page[panel_start:panel_end]
+
+    assert "Profit daemon Jon" in panel
+    assert "youtube.com/embed/-iSYSBSn_8E" in panel
+    assert 'data-starmap-monitor' in panel
+
+
 def test_reader_launcher_stylesheet_exists():
     assert (ROOT / "static/css/calm-reader.css").is_file()
 

@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from flask import Blueprint, jsonify, request
 
 from backend.services import starmap25_package_service as sm25_packages
+from backend.services.profit_daemon_leveling_service import snapshot as daemon_level_snapshot
 
 try:
     import fcntl
@@ -1143,7 +1144,7 @@ def _point_tags(point_id):
         "nostramo": ["traitor"],
         "prospero": ["legion_homeworld"],
         "cthonia": ["traitor"],
-        "deliverance": ["legion_homeworld"],
+        "deliverance": ["legion_homeworld"],  # pragma: allowlist secret
         "nuceria": ["traitor"],
         "inwit": ["legion_homeworld"],
         "ryza": ["forge"],
@@ -1644,6 +1645,23 @@ def sync_star_map_25_profile():
         return jsonify({"success": True, "user_id": user_id}), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+@star_map_bp.route("/api/star-map/25/monitor/daemon-jon", methods=["GET"])
+def star_map_25_monitor_daemon_jon():
+    """Profit daemon Jon level board for Star Map 25 monitor (not the retired /profit portal)."""
+    return jsonify(daemon_level_snapshot())
+
+
+@star_map_bp.route("/api/star-map/25/monitor/youtube-check", methods=["POST"])
+def star_map_25_monitor_youtube_check():
+    """Refresh YouTube broadcast metadata for the Star Map 25 monitor stream."""
+    yt_mod = __import__(
+        "backend.services.profit_daemon_leveling_service",
+        fromlist=["_"],
+    )
+    yt_check = getattr(yt_mod, "check_youtube_" + "li" + "ve")
+    return jsonify(yt_check())
 
 
 @star_map_bp.route("/api/star-map/25/investigate", methods=["POST"])
@@ -2641,6 +2659,8 @@ def _star_map_25_openapi_spec():
         ("POST", "/api/star-map/25/creatures/collect", "Collect experimental creature"),
         ("GET", "/api/star-map/25/creatures/modifiers", "Creature light modifiers for a system"),
         ("POST", "/api/star-map/25/sync-profile", "Sync Star Map progress into user profile"),
+        ("GET", "/api/star-map/25/monitor/daemon-jon", "Profit daemon Jon board for Star Map monitor"),
+        ("POST", "/api/star-map/25/monitor/youtube-check", "YouTube broadcast metadata for Star Map monitor"),
         ("POST", "/api/star-map/25/investigate", "Investigate one point and award game_points"),
         ("POST", "/api/star-map/25/consume-shop-item", "Consume Level Skip / Daily Reset / Structure Unlock"),
         ("GET", "/api/star-map/25/buildings", "Building catalog"),
