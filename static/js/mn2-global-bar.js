@@ -1,11 +1,55 @@
 /**
  * Compact MN2 bar for pages without a full mn2-page-strip.
+ * Uses fast ledger read + separate price route; refreshes every 90s.
  */
 (function (global) {
     'use strict';
 
+    var REFRESH_MS = 90000;
+    var _refreshTimer = null;
+
     function fmt(n) {
         return global.Mn2SiteBridge ? global.Mn2SiteBridge.fmtMn2(n) : String(n);
+    }
+
+    function paintBalance(d) {
+        var el = global.document.getElementById('mn2-global-balance');
+        if (!el) return;
+        if (!d || d.unavailable) {
+            el.textContent = '—';
+            return;
+        }
+        if (d.mn2_balance == null && d.balance == null) {
+            el.textContent = '—';
+            return;
+        }
+        var bal = global.Mn2SiteBridge && global.Mn2SiteBridge.pickLedgerBalance
+            ? global.Mn2SiteBridge.pickLedgerBalance(d)
+            : (d.mn2_balance != null ? d.mn2_balance : d.balance);
+        el.textContent = fmt(bal);
+    }
+
+    function paintPrice(d) {
+        var el = global.document.getElementById('mn2-global-rate');
+        if (!el) return;
+        var p = d && (d.mn2_usd_price != null ? d.mn2_usd_price : (d.price_usd != null ? d.price_usd : d.usd));
+        if (p != null) el.textContent = '$' + Number(p).toFixed(4);
+        else el.textContent = '';
+    }
+
+    function scheduleRefresh(hasBalance) {
+        if (_refreshTimer) {
+            clearInterval(_refreshTimer);
+            _refreshTimer = null;
+        }
+        if (!hasBalance || !global.Mn2SiteBridge) return;
+        _refreshTimer = setInterval(function () {
+            global.Mn2SiteBridge.loadFastBalance().then(paintBalance).catch(function () {
+                if (window.ErrorManager && window.ErrorManager.logJSError) {
+                    window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-global-bar.js', context: 'refresh' });
+                }
+            });
+        }, REFRESH_MS);
     }
 
     function inject() {
@@ -34,31 +78,29 @@
         }
 
         if (!global.Mn2SiteBridge) return;
-        function refreshBalance(d) {
-            var bal = global.Mn2SiteBridge.pickLedgerBalance
-                ? global.Mn2SiteBridge.pickLedgerBalance(d)
-                : Number((d && d.mn2_balance) || 0);
-            var el = global.document.getElementById('mn2-global-balance');
-            if (el) el.textContent = fmt(bal);
-        }
-        global.Mn2SiteBridge.loadBalance().then(refreshBalance).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-global-bar.js', context: 'catch' }); }});
-        global.document.addEventListener('mn2-balance-updated', function (ev) {
-            if (ev && ev.detail) refreshBalance(ev.detail);
-            else global.Mn2SiteBridge.loadBalance().then(refreshBalance).catch(function () {});
+        global.Mn2SiteBridge.loadFastBalance().then(function (d) {
+            paintBalance(d);
+            scheduleRefresh(!!(d && d.mn2_balance != null));
+        }).catch(function () {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-global-bar.js', context: 'catch' });
+            }
         });
-        global.Mn2SiteBridge.loadPrice().then(function (d) {
-            var p = global.Mn2SiteBridge.pickUsdPrice
-                ? global.Mn2SiteBridge.pickUsdPrice(d)
-                : (d && (d.mn2_usd_price != null ? d.mn2_usd_price : d.price_usd));
-            var el = global.document.getElementById('mn2-global-rate');
-            if (el && p != null) el.textContent = '$' + Number(p).toFixed(4);
-        }).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-global-bar.js', context: 'catch' }); }});
+        global.document.addEventListener('mn2-balance-updated', function (ev) {
+            if (ev && ev.detail) paintBalance(ev.detail);
+            else global.Mn2SiteBridge.loadFastBalance().then(paintBalance).catch(function () {});
+        });
+        global.Mn2SiteBridge.loadPrice().then(paintPrice).catch(function () {
+            if (window.ErrorManager && window.ErrorManager.logJSError) {
+                window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-global-bar.js', context: 'catch' });
+            }
+        });
     }
 
     function loadScripts(cb) {
         if (global.Mn2SiteBridge) { cb(); return; }
         var s = global.document.createElement('script');
-        s.src = '/static/js/mn2-site-bridge.js?v=20261213a';
+        s.src = '/static/js/mn2-site-bridge.js?v=20261218a';
         s.onload = cb;
         global.document.head.appendChild(s);
     }

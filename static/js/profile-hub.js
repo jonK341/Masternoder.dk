@@ -195,12 +195,12 @@
       var shortId = uid.length > 18 ? uid.slice(0, 8) + '…' + uid.slice(-4) : uid;
       pill.textContent = String(display).slice(0, 24) + (String(display).length > 24 ? '…' : '') + ' · ' + shortId;
     }
-    fetch('/api/mn2/balance?lite=1&user_id=' + encodeURIComponent(uid))
-      .then(function (r) {
-        return r.json();
-      })
+    var glanceFetch = (global.Mn2SiteBridge && global.Mn2SiteBridge.loadFastBalance)
+      ? global.Mn2SiteBridge.loadFastBalance()
+      : fetch('/api/mn2/balance/fast?user_id=' + encodeURIComponent(uid), { credentials: 'same-origin' }).then(function (r) { return r.json(); });
+    glanceFetch
       .then(function (b) {
-        var bal = b && b.success ? Number(b.mn2_balance) : NaN;
+        var bal = b && b.mn2_balance != null ? Number(b.mn2_balance) : NaN;
         updateMn2Glow(bal);
         if (isFinite(bal)) setElText('profile-glance-mn2', window.MnWallet ? window.MnWallet.fmt.mn2(bal) : String(bal));
         else setElText('profile-glance-mn2', '—');

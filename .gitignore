@@ -130,3 +130,10 @@ data/crypto_exchange/profit_daemon_jon_tech.json
 
 # Star Map / JSON state flock sidecars (Top 25 #24)
 data/*.json.lock
+
+# Android wallet local/build
+android/masternoder2-wallet/local.properties
+android/masternoder2-wallet/.gradle/
+android/masternoder2-wallet/app/build/
+android/masternoder2-wallet/build/
+android/masternoder2-wallet/.idea/

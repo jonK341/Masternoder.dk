@@ -18,7 +18,7 @@
     }
 
     function fetchJson(url) {
-        return fetch(url).then(function (r) {
+        return fetch(url, { credentials: 'same-origin' }).then(function (r) {
             if (!r.ok) {
                 return { success: false, unavailable: true, status: r.status };
             }
@@ -26,6 +26,12 @@
         }).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'mn2-site-bridge.js', context: 'catch' }); }
             return { success: false, unavailable: true, status: 0 };
         });
+    }
+
+    function fastBalanceUrl() {
+        var id = uid();
+        var q = id ? ('?user_id=' + encodeURIComponent(id)) : '';
+        return BASE + '/api/mn2/balance/fast' + q;
     }
 
     function fmtMn2(n, digits) {
@@ -71,6 +77,15 @@
         fmtMn2: fmtMn2,
         pickLedgerBalance: pickLedgerBalance,
         pickUsdPrice: pickUsdPrice,
+        fastBalanceUrl: fastBalanceUrl,
+        loadFastBalance: function () {
+            return fetchJson(fastBalanceUrl());
+        },
+        loadOnchainBalance: function () {
+            var id = uid();
+            var q = id ? ('?user_id=' + encodeURIComponent(id)) : '';
+            return fetchJson(BASE + '/api/mn2/balance/onchain' + q);
+        },
         loadBalance: function () {
             // One shared read (MnWallet) so every widget shows the same snapshot; legacy fetch as fallback.
             if (global.MnWallet) return global.MnWallet.get();
@@ -78,6 +93,12 @@
         },
         loadPrice: function () {
             return fetchJson(BASE + '/api/mn2/price');
+        },
+        loadSporks: function () {
+            return fetchJson(BASE + '/api/mn2/sporks');
+        },
+        loadReleases: function () {
+            return fetchJson(BASE + '/api/mn2/releases');
         },
         loadNetworkOverview: function () {
             return fetchJson(BASE + '/api/mn2/network-overview');

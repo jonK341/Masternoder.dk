@@ -141,7 +141,7 @@ def _unlock_daemon_wallet_for_keys() -> Dict[str, Any]:
     return {"success": True}
 
 
-def generate_daemon_address() -> Dict[str, Any]:
+def generate_daemon_address(*, timeout_sec: Optional[float] = None) -> Dict[str, Any]:
     """Create one receive address on the site daemon wallet.
 
     This is the only application path that calls RPC ``getnewaddress``.
@@ -155,7 +155,7 @@ def generate_daemon_address() -> Dict[str, Any]:
     tried_unlock = False
     for _ in range(3):
         try:
-            rpc_result = getnewaddress()
+            rpc_result = getnewaddress(timeout_sec=timeout_sec)
         except Exception as exc:
             return {
                 "success": False,
@@ -212,10 +212,10 @@ def generate_daemon_address() -> Dict[str, Any]:
     }
 
 
-def _generate_valid_address(max_attempts: int = 3) -> Dict[str, Any]:
+def _generate_valid_address(max_attempts: int = 3, *, timeout_sec: Optional[float] = None) -> Dict[str, Any]:
     """Generate a fresh address via getnewaddress, skipping any the daemon rejects."""
     del max_attempts  # retries and unlock live in generate_daemon_address
-    return generate_daemon_address()
+    return generate_daemon_address(timeout_sec=timeout_sec)
 
 
 def _wallet_mode() -> str:
@@ -390,10 +390,12 @@ def _first_pool_key(addresses: Dict[str, str]) -> Optional[str]:
     return pool_keys[0]
 
 
-def get_or_create_deposit_address(user_id: str) -> Dict[str, Any]:
+def get_or_create_deposit_address(user_id: str, *, quick: bool = False) -> Dict[str, Any]:
     """
     Return the deposit address for the user. If none exists, use an existing pool address
     if available, else call RPC getnewaddress, store user_id -> address, and return it. Thread-safe.
+
+    quick=True trusts a stored address without validateaddress (chrome / lag-sensitive paths).
     """
     if not (user_id or "").strip():
         return {"success": False, "error": "user_id required", "deposit_address": None}
@@ -407,29 +409,39 @@ def get_or_create_deposit_address(user_id: str) -> Dict[str, Any]:
     if user_id in addresses:
         entry = addresses[user_id]
         existing = _entry_primary(entry)
-        if existing and _is_ledger_only_entry(entry, existing):
+        if existing and _is_ledger_only_entry(entry, existing) and not quick:
             # Daemon may have come online — upgrade LGR → real deposit address.
             upgraded = _promote_to_chain_address(user_id, addresses, old_entry=entry)
             if upgraded and upgraded.get("success"):
                 return upgraded
-            return {
+        if quick and existing:
+            payload = {
                 "success": True,
                 "deposit_address": existing,
                 "user_id": user_id,
-                "ledger_only": True,
-                "code": "ledger_receive",
-                "address_warning": (
-                    "In-app ledger receive id. Do not send on-chain MN2 here — "
-                    "request a new address when the wallet node is online."
-                ),
+                "quick": True,
             }
+            if _is_ledger_only_entry(entry, existing):
+                payload.update({
+                    "ledger_only": True,  # pragma: allowlist secret
+                    "code": "ledger_receive",
+                    "address_warning": (
+                        "In-app ledger receive id. Do not send on-chain MN2 here — "
+                        "request a new address when the wallet node is online."
+                    ),
+                })
+            else:
+                payload["ledger_only"] = False  # pragma: allowlist secret
+            return payload
         validity = _address_validity(existing) if existing else False
         if existing and validity is not False:
             payload = {
                 "success": True,
                 "deposit_address": existing,
                 "user_id": user_id,
+
                 "ledger_only": False,
+
             }
             if validity is None and not _wallet_info_ready():
                 payload["address_warning"] = (
@@ -440,6 +452,7 @@ def get_or_create_deposit_address(user_id: str) -> Dict[str, Any]:
 
     # Use a pre-created pool address if available (reassign to this user),
     # skipping any pool entries the daemon rejects as invalid.
+
     try:
         while True:
             pool_key = _first_pool_key(addresses)
@@ -447,8 +460,10 @@ def get_or_create_deposit_address(user_id: str) -> Dict[str, Any]:
                 break
             pool_entry = addresses.pop(pool_key)
             addr = _entry_primary(pool_entry) if not isinstance(pool_entry, str) else pool_entry.strip()
-            if not addr or _address_validity(addr) is False:
+            if not quick and (not addr or _address_validity(addr) is False):  # pragma: allowlist secret
                 continue  # discard invalid pool address, try the next one
+            if quick and not addr:
+                continue
             addresses[user_id] = {
                 "primary": addr,
                 "wallet_type": "core",
@@ -488,6 +503,7 @@ def get_or_create_deposit_address(user_id: str) -> Dict[str, Any]:
             "code": "address_store_unwritable",
             "deposit_address": None,
         }
+
 
 
 def create_deposit_addresses(count: int) -> Dict[str, Any]:
