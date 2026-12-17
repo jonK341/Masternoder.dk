@@ -677,6 +677,10 @@
     var more = $('cg-more');
     if (more) more.style.display = hasMore ? 'inline-block' : 'none';
     setCount();
+    if (window.CamgirlsStudio) window.CamgirlsStudio.enhanceCards(grid, performers);
+    if (window.CamgirlsGiga && typeof window.CamgirlsGiga.onGridRendered === 'function') {
+      window.CamgirlsGiga.onGridRendered(performers, performers);
+    }
   }
 
   function renderPerformerPageMedia(p) {
