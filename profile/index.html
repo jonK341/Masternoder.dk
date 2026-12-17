@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en" data-agent-skill-sets="enriched">
 <head>
+    <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
+    <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=20261207b">
+
     <script>window._pageLoadStart = performance.now();</script>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -8,18 +13,16 @@
     <meta name="version" content="20260304">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Profile - MasterNoder</title>
+    <title>MasterNoder Profile</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="/static/css/modern-design-system.css?v=20260114110612">
-    <link rel="stylesheet" href="/static/css/navigation-toolbar.css?v=20260114110612">
-    <link rel="stylesheet" href="/static/css/nav-portal-themes.css?v=20261002">
     <link rel="stylesheet" href="/static/css/page-shell.css?v=20260623">
     <link rel="stylesheet" href="/static/css/frontpage-home.css?v=20260909b">
-    <link rel="stylesheet" href="/static/css/profile-hub.css?v=20261001c">
-    <link rel="stylesheet" href="/static/css/profile-mn2-wallet.css?v=20261113a">
+    <link rel="stylesheet" href="/static/css/profile-hub.css?v=20261121sync">
     <link rel="stylesheet" href="/static/css/shop.css?v=20261001">
     <link rel="stylesheet" href="/static/css/podcast-portal-strip.css?v=20260621">
     <link rel="stylesheet" href="/static/css/intelligence-widget.css?v=20260305100000">
+    <link rel="stylesheet" href="/static/css/profile-v2.css?v=20261208a">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
     <link rel="stylesheet" href="/static/css/page-layout-metrics.css" media="print" onload="this.media='all'">
@@ -492,6 +495,17 @@
             min-width: 180px;
         }
         .account-status { font-size: 0.85rem; color: #00ff88; }
+        .account-action-banner {
+            margin: 0 0 12px 0;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 170, 0, 0.45);
+            background: rgba(255, 170, 0, 0.12);
+            color: #ffcc66;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        .account-action-banner[hidden] { display: none !important; }
         .social-status { color: #00d4ff; }
         .social-login-label { font-size: 0.9rem; opacity: 0.9; }
         .social-btn {
@@ -763,10 +777,14 @@
     </style>
     <link rel="stylesheet" href="/static/css/agent-skill-sets.css">
 </head>
-<body class="layout-standard mn-no-hypnotic profile-frontpage-match">
+<body class="layout-standard mn-no-hypnotic profile-frontpage-match profile-v2" data-page-length="unlimited" data-profile-theme="shop_gold">
     <div class="frontpage-bg" aria-hidden="true"></div>
     <div class="profile-page">
         <main class="profile-container profile-shell fp-main profile-fp-main">
+            <div class="profile-v2-banner" role="status">
+                <span><strong>MasterNoder Profile</strong> — data-first layout. All wallet, points, account, and play tools stay below.</span>
+                <a href="/profile/legacy">Open previous layout</a>
+            </div>
             <header class="fp-hero profile-fp-hero" aria-labelledby="profile-hero-title">
                 <div class="fp-hero-core profile-fp-core" aria-hidden="true">
                     <div class="fp-core-ring fp-core-ring-a"></div>
@@ -777,14 +795,15 @@
                     <div class="fp-core-node fp-core-node-c">XP</div>
                 </div>
                 <div class="fp-hero-copy">
-                    <p class="fp-kicker"><span>Profile hub</span><span id="profile-hero-user-pill">Loading…</span></p>
-                    <h1 id="profile-hero-title">Your control room</h1>
-                    <p class="fp-tagline">Account · wallet · shop · agents · progress</p>
-                    <p class="fp-hero-text">Same visual language as the start page — big numbers first, one tap to the task you need. Your ID works everywhere on MasterNoder.</p>
+                    <p class="fp-kicker"><span>MasterNoder</span><span id="profile-hero-user-pill">Loading…</span></p>
+                    <h1 id="profile-hero-title">Profile</h1>
+                    <p class="fp-tagline">Balances, progress, and account tools in one place</p>
+                    <p class="fp-hero-text">Read your numbers first, then open Wallet, Account, Progress, or Play for the tools behind them.</p>
                     <div class="fp-hero-actions" aria-label="Profile actions">
                         <button type="button" class="fp-primary-action" id="profile-hero-refresh">Refresh data</button>
-                        <a class="fp-secondary-action" href="/shop#shop-profile">Shop profile</a>
-                        <a class="fp-secondary-action" href="/">Start page</a>
+                        <a class="fp-secondary-action" href="/shop#shop-mn2">MN2 shop</a>
+                        <a class="fp-secondary-action" href="/ops#aggregator">Ops / Aggregator</a>
+                        <a class="fp-secondary-action" href="/">Home</a>
                     </div>
                 </div>
             </header>
@@ -800,35 +819,32 @@
 
             <section class="fp-game-hub fp-section-compact profile-hub-tabs-wrap" aria-label="Profile sections">
                 <div class="fp-game-hub-head">
-                    <p class="fp-kicker"><span>Sections</span><span id="profile-hub-status">Pick one focus</span></p>
-                    <h2 class="profile-hub-tabs-title">Where do you want to go?</h2>
+                    <p class="fp-kicker"><span>Navigate</span><span id="profile-hub-status">Home</span></p>
+                    <h2 class="profile-hub-tabs-title">One section at a time</h2>
                 </div>
-                <nav class="gh-tabs gh-tabs--compact" id="profile-hub-nav" aria-label="Profile hub sections" role="tablist">
-                    <button type="button" class="gh-tab is-active" data-hub-scroll="overview" role="tab" aria-selected="true"><span class="gh-tab-icon" aria-hidden="true">📊</span><span class="gh-tab-label">Overview</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="avatar" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">👤</span><span class="gh-tab-label">Avatar</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="pictures" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🖼️</span><span class="gh-tab-label">Pictures</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="account" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🔐</span><span class="gh-tab-label">Account</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="wallet" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">💠</span><span class="gh-tab-label">Wallet</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="shop" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🛒</span><span class="gh-tab-label">Shop</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="points" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">💎</span><span class="gh-tab-label">Points</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="agents" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🤖</span><span class="gh-tab-label">Agents</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="security" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🛡️</span><span class="gh-tab-label">Security</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="skills" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">⚡</span><span class="gh-tab-label">Skills</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="trophies" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🏆</span><span class="gh-tab-label">Trophies</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="leaderboard" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🥇</span><span class="gh-tab-label">Rank</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="activity" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">📡</span><span class="gh-tab-label">Activity</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="lab" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🔬</span><span class="gh-tab-label">Lab</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="battle" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">⚔️</span><span class="gh-tab-label">Battle</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="progress" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">📈</span><span class="gh-tab-label">Progress</span></button>
-                    <button type="button" class="gh-tab" data-hub-scroll="settings" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">⚙️</span><span class="gh-tab-label">Settings</span></button>
+                <nav class="gh-tabs gh-tabs--compact profile-hub-primary" id="profile-hub-nav" aria-label="Profile destinations" role="tablist">
+                    <button type="button" class="gh-tab is-active" data-hub-group="home" role="tab" aria-selected="true"><span class="gh-tab-icon" aria-hidden="true">🏠</span><span class="gh-tab-label">Home</span></button>
+                    <button type="button" class="gh-tab" data-hub-group="wallet" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">💠</span><span class="gh-tab-label">Wallet</span></button>
+                    <button type="button" class="gh-tab" data-hub-group="account" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">👤</span><span class="gh-tab-label">Account</span></button>
+                    <button type="button" class="gh-tab" data-hub-group="progress" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">📈</span><span class="gh-tab-label">Progress</span></button>
+                    <button type="button" class="gh-tab" data-hub-group="play" role="tab" aria-selected="false"><span class="gh-tab-icon" aria-hidden="true">🎮</span><span class="gh-tab-label">Play</span></button>
                 </nav>
+                <nav id="profile-hub-jump" class="profile-hub-jump" aria-label="Jump within section" hidden></nav>
             </section>
-            <div id="profile-route-note" class="profile-route-note">One section per tab — green pill = you are here.</div>
+            <div id="profile-route-note" class="profile-route-note" hidden aria-hidden="true"></div>
+            <nav class="profile-hub-dock" id="profile-hub-dock" aria-label="Profile quick nav">
+                <button type="button" class="profile-hub-dock-btn is-active" data-hub-group="home"><span aria-hidden="true">🏠</span><span>Home</span></button>
+                <button type="button" class="profile-hub-dock-btn" data-hub-group="wallet"><span aria-hidden="true">💠</span><span>Wallet</span></button>
+                <button type="button" class="profile-hub-dock-btn" data-hub-group="account"><span aria-hidden="true">👤</span><span>Account</span></button>
+                <button type="button" class="profile-hub-dock-btn" data-hub-group="progress"><span aria-hidden="true">📈</span><span>Progress</span></button>
+                <button type="button" class="profile-hub-dock-btn" data-hub-group="play"><span aria-hidden="true">🎮</span><span>Play</span></button>
+            </nav>
 
             <!-- Account & Login first so it works even when profile is loading -->
-            <div class="section-card account-card-top" id="profile-section-account" data-profile-route="account" style="margin-bottom: 20px;">
+            <div class="section-card account-card-top" id="profile-section-account" data-profile-route="account">
                 <h2 class="section-title">Account &amp; Login</h2>
-                <p style="font-size: 0.9rem; opacity: 0.8; margin-bottom: 12px;">Create an account or sign in. Your user ID is stored in this browser until you clear it.</p>
+                <p class="profile-lede">Create makes a new ID. Login / Use this ID signs you in. Logout clears this browser and stays guest until you sign in again.</p>
+                <div id="account-action-banner" class="account-action-banner" hidden role="status" aria-live="polite"></div>
                 <div class="account-row">
                     <label style="font-weight: 600;">User ID:</label>
                     <input type="text" id="account-user-id" placeholder="default_user" class="account-input">
@@ -858,9 +874,9 @@
             </div>
 
             <!-- User account & identity: all user ID data and where progress is stored -->
-            <div class="section-card" id="user-identity-card" data-profile-route="account" style="margin-bottom: 20px;">
-                <h2 class="section-title">🔐 User account &amp; identity</h2>
-                <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 12px;">Server view of your user ID, session, and where your progress is saved. Use <strong>Sync session</strong> so the server stores progress under this account.</p>
+            <div class="section-card" id="user-identity-card" data-profile-route="account">
+                <h2 class="section-title">User account &amp; identity</h2>
+                <p class="profile-lede">Server view of your user ID, session, and where progress is saved. Use <strong>Sync session</strong> so the server stores progress under this account.</p>
                 <div id="user-identity-content"><span class="loading-inline">Loading identity…</span></div>
                 <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
                     <button type="button" class="btn-primary" id="sync-session-btn">Sync session</button>
@@ -868,7 +884,7 @@
                 </div>
             </div>
 
-            <div class="section-card" id="discord-link-card" data-profile-route="account" style="margin-bottom: 20px;">
+            <div class="section-card" id="discord-link-card" data-profile-route="account">
                 <h2 class="section-title">Discord link</h2>
                 <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 12px;">
                     Use <strong>Sign in with Discord</strong> above for verified OAuth login, or paste your Discord user ID manually below for casino VIP checks and quest rewards.
@@ -885,7 +901,7 @@
                 <span id="discord-link-status" class="account-status"></span>
             </div>
 
-            <div class="section-card" id="account-privacy-card" data-profile-route="account settings" style="margin-bottom: 20px;">
+            <div class="section-card" id="account-privacy-card" data-profile-route="settings">
                 <h2 class="section-title">Account privacy &amp; profile settings</h2>
                 <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 12px;">Control what your profile shows, how the account behaves, and review linked providers and active devices.</p>
                 <div class="account-settings-grid">
@@ -962,7 +978,7 @@
             <!-- Profile Header -->
             <div class="profile-header" id="profile-header"></div>
 
-            <div class="section-card" id="profile-section-avatar" data-profile-route="avatar overview">
+            <div class="section-card" id="profile-section-avatar" data-profile-route="avatar">
                 <h2 class="section-title">Avatar</h2>
                 <p style="font-size:0.9rem;opacity:0.85;margin-bottom:12px;">Choose a preset or paste an image URL. Same pattern as agent avatars on the platform.</p>
                 <div class="profile-avatar-panel">
@@ -984,18 +1000,18 @@
 
             <div class="section-card" id="profile-hub-overview" data-profile-route="overview">
                 <h2 class="section-title">Unified overview</h2>
-                <p style="font-size:0.9rem;opacity:0.85;margin-bottom:8px;">Points, shop, and rankings for this profile ID (same data as Shop and Game).</p>
+                <p class="profile-lede">Points, shop, and rankings for this profile ID — same data as Shop and Game.</p>
                 <div class="fp-agent-grid profile-overview-shortcuts" aria-label="Quick navigation">
-                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="account"><span>🔐</span>Account</button>
                     <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="wallet"><span>💠</span>Wallet</button>
-                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="shop"><span>🛒</span>Shop</button>
-                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="security"><span>🛡️</span>Security</button>
+                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="account"><span>👤</span>Account</button>
+                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="progress"><span>📈</span>Progress</button>
+                    <button type="button" class="fp-agent-card profile-overview-shortcut" data-profile-go-tab="play"><span>🎮</span>Play</button>
                 </div>
                 <div id="profile-hub-summary">Loading…</div>
                 <div id="profile-completeness-card" class="profile-completeness-card">Loading profile setup checklist…</div>
             </div>
             <div class="section-card" id="profile-section-leaderboard" data-profile-route="leaderboard">
-                <h2 class="section-title">🏅 Top players (XP)</h2>
+                <h2 class="section-title">Top players (XP)</h2>
                 <div id="profile-hub-leaderboard-snippet" style="font-size:0.95rem;">Loading…</div>
             </div>
 
@@ -1012,8 +1028,8 @@
                     </div>
 
                     <!-- Player profiler pictures -->
-                    <div class="section-card" id="profile-section-profiler-pictures" data-profile-route="pictures overview">
-                        <h2 class="section-title">🖼️ Player profiler pictures</h2>
+                    <div class="section-card" id="profile-section-profiler-pictures" data-profile-route="pictures">
+                        <h2 class="section-title">Profiler pictures</h2>
                         <p style="font-size:0.9rem;opacity:0.85;margin-bottom:12px;">Studio portraits from unlocked camgirl rooms sync here. Save URLs or set your profiler avatar.</p>
                         <div class="profiler-pictures-layout">
                             <img id="profiler-pictures-hero" class="profiler-pictures-hero" src="/static/img/default-avatar.png" alt="Profiler avatar">
@@ -1039,14 +1055,14 @@
                     </div>
 
                     <div class="section-card" id="profile-section-lab-logbook" data-profile-route="lab">
-                        <h2 class="section-title">🔬 Lab research logbook</h2>
+                        <h2 class="section-title">Lab research logbook</h2>
                         <p style="font-size:0.9rem;opacity:0.85;margin-bottom:10px;">Research progress, project cooldowns, lab point results, and latest lab events for this profile.</p>
                         <div id="profile-lab-logbook">Loading…</div>
                     </div>
 
                     <!-- Trophies progress -->
                     <div class="section-card" id="profile-trophies-card" data-profile-route="trophies">
-                        <h2 class="section-title">🏆 Trophies</h2>
+                        <h2 class="section-title">Trophies</h2>
                         <div id="profile-showcase" style="display:none; margin-bottom:14px;">
                             <h3 style="font-size:1rem; color:#FFD700; margin:0 0 10px;">📌 Showcase</h3>
                             <div id="profile-showcase-grid" style="display:flex; flex-wrap:wrap; gap:10px;"></div>
@@ -1056,9 +1072,10 @@
                     </div>
                     <!-- Points system: connected Game, Shop, Star Map 25, Points -->
                     <div class="section-card" id="profile-section-points" data-profile-route="points">
-                        <h2 class="section-title">💎 Points system</h2>
-                        <p style="color: rgba(255,255,255,0.8); margin-bottom: 14px;">All progress uses the same profile and unified points. Earn game_points in Hunter Game and Star Map 25; spend in Shop.</p>
-                        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                        <h2 class="section-title">Points system</h2>
+                        <p style="color: rgba(255,255,255,0.8); margin-bottom: 14px;">Core counters first — secondary stats only when they carry progress. Earn in Game / Star Map 25; spend in Shop.</p>
+                        <div id="profile-points-panel" class="profile-points-panel" aria-label="Unified points">Loading useful stats…</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px;">
                             <a href="/game" class="stat-card" style="text-decoration: none; color: inherit; padding: 14px 18px; min-width: 140px;">
                                 <div class="stat-value" style="font-size: 1.4em;">🎮</div>
                                 <div class="stat-label">Hunter Game</div>
@@ -1090,160 +1107,178 @@
 
                     <!-- Shop v4 inventory (same API as /shop; merges local shadow backup from Shop) -->
                     <div class="section-card" id="profile-section-shop" data-profile-route="shop">
-                        <h2 class="section-title">🛒 Shop inventory</h2>
-                        <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 10px;">Same account as the <a href="/shop#shop-profile">shop profile manager</a> and <code>/api/shop/inventory</code>.</p>
+                        <h2 class="section-title">Shop inventory</h2>
+                        <p class="profile-lede">Same account as the <a href="/shop#shop-profile">shop profile manager</a> and <code>/api/shop/inventory</code>.</p>
                         <div id="profile-shop-v9-inventory">Loading…</div>
                         <p style="margin-top: 12px; font-size: 0.9rem;"><a href="/shop#shop-profile">Manage account in Shop</a> · <a href="/shop#shop-account">Stall, inventory, orders</a></p>
                     </div>
 
-                    <!-- MN2 Wallet — single profile wallet surface -->
-                    <div class="section-card profile-mn2-wallet-card mn2-pw" id="profile-mn2-wallet-card" data-profile-route="wallet">
-                        <a id="mn2-wallet" class="mn2-pw-anchor" aria-hidden="true"></a>
-                        <div class="mn2-pw-hero">
-                            <p class="mn2-pw-kicker">MasterNoder · MN2</p>
-                            <h2 class="section-title mn2-pw-title">Your MN2 Wallet</h2>
-                            <p class="mn2-pw-lead">One wallet for deposits, spends, gifts, and withdrawals. Shop, casino, hosting, and games all settle here.</p>
-                            <div id="profile-mn2-showcase" class="mn2-pw-balance-block">
-                                <div class="mn2-pw-balance-label">Available balance</div>
-                                <div id="profile-mn2-showcase-balance" class="mn2-pw-balance-value">—</div>
-                                <div class="mn2-pw-balance-meta">
-                                    <span><strong id="profile-mn2-balance">--</strong> MN2</span>
-                                    <span id="profile-mn2-balance-fiat"></span>
-                                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:0.78rem;">
-                                        <input type="checkbox" id="mn2-fiat-toggle"> Show USD
-                                    </label>
-                                </div>
-                                <div id="profile-mn2-onchain" class="mn2-pw-hint"></div>
-                                <div id="profile-mn2-hold-breakdown" class="mn2-pw-hint" style="display:none;"></div>
-                                <div id="profile-mn2-status-badges" class="mn2-pw-badges"></div>
-                            </div>
+                    <!-- MN2 Wallet (Phase 6): balance, deposit, withdraw, transactions -->
+                    <div class="section-card section-card--accent profile-mn2-wallet-card" id="mn2-wallet" data-profile-route="wallet">
+                        <h2 class="section-title">Wallets</h2>
+                        <p class="profile-lede">On-chain MN2 plus custodial balances for every coin on the <a href="/exchange">exchange</a>. Deposit/withdraw MN2 here; trade and move other coins on the exchange desk.</p>
+                        <div id="profile-mn2-showcase" class="profile-mn2-showcase">
+                            <div class="profile-mn2-showcase-label">MN2 balance</div>
+                            <div id="profile-mn2-showcase-balance" class="profile-mn2-showcase-value">—</div>
                         </div>
-                        <div class="mn2-pw-body">
                         <nav id="profile-wallet-subnav" class="profile-wallet-subnav page-tabs" role="tablist" aria-label="Wallet sections">
                             <button type="button" class="tab-btn active" data-wallet-tab="overview" role="tab" aria-selected="true">Overview</button>
-                            <button type="button" class="tab-btn" data-wallet-tab="deposit" role="tab" aria-selected="false">Receive</button>
-                            <button type="button" class="tab-btn" data-wallet-tab="withdraw" role="tab" aria-selected="false">Send</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="coins" role="tab" aria-selected="false">All coins</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="agents" role="tab" aria-selected="false">Agent wallets</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="deposit" role="tab" aria-selected="false">Deposit</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="withdraw" role="tab" aria-selected="false">Withdraw</button>
                             <button type="button" class="tab-btn" data-wallet-tab="trusted" role="tab" aria-selected="false">Trusted</button>
-                            <button type="button" class="tab-btn" data-wallet-tab="transactions" role="tab" aria-selected="false">Activity</button>
-                            <button type="button" class="tab-btn" data-wallet-tab="security" role="tab" aria-selected="false">Security</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="transactions" role="tab" aria-selected="false">Transactions</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="security" role="tab" aria-selected="false">Withdraw 2FA</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="nft" role="tab" aria-selected="false">NFT wallet</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="settings" role="tab" aria-selected="false">Wallet settings</button>
                         </nav>
-
-                        <div data-wallet-panel="overview">
-                            <div class="mn2-pw-chart">
-                                <div class="mn2-pw-panel-title">5-day activity</div>
-                                <p class="mn2-pw-hint" style="margin-top:0;">Ledger flow: green deposits · orange spends/withdrawals</p>
+                        <div data-wallet-panel="overview" style="margin-bottom: 14px;">
+                            <strong style="color: #00d4ff;">Balance:</strong>
+                            <span id="profile-mn2-balance" style="font-size: 1.2rem; font-weight: 700;">--</span> MN2
+                            <span id="profile-mn2-balance-fiat" style="font-size: 0.85rem; opacity: 0.75; margin-left: 6px;"></span>
+                            <div id="profile-mn2-onchain" style="font-size: 0.8rem; opacity: 0.85; margin-top: 4px;"></div>
+                            <label style="display:inline-flex; align-items:center; gap:6px; margin-left:12px; font-size:0.78rem; opacity:0.85; cursor:pointer;">
+                                <input type="checkbox" id="mn2-fiat-toggle"> Show USD
+                            </label>
+                            <div id="profile-exchange-wallet-preview" class="profile-coin-wallet-grid" style="margin-top:14px;" aria-label="Exchange coin balances">Loading coin wallets…</div>
+                            <div style="margin-top: 14px;">
+                                <strong style="color: #00d4ff;">5-day wallet monitor (UTC)</strong>
+                                <p style="font-size: 0.78rem; opacity: 0.78; margin: 4px 0 0;">From your MN2 ledger: <span style="color:#00ff88;">green</span> = deposits, <span style="color:#ffaa44;">orange</span> = shop + withdrawals.</p>
                                 <div id="profile-mn2-5d-chart" class="mn2-5d-chart" aria-label="MN2 activity last 5 days">Loading…</div>
                             </div>
-                            <p class="mn2-pw-foot mn2-disclaimer">MN2 can be volatile. Not financial advice. Confirmed transfers are final. <a href="/terms">Terms</a> · <a href="/explorer/">Explorer</a> · <a href="/nft">NFT hub</a></p>
                         </div>
-
-                        <div data-wallet-panel="deposit" style="display:none;">
-                            <div class="mn2-pw-panel-title">Receive MN2</div>
-                            <p id="profile-mn2-deposit-error" style="display:none;font-size:0.85rem;color:#ffaa00;margin:6px 0;"></p>
-                            <p id="profile-mn2-deposit-hint" class="mn2-pw-hint" style="display:none;">No address yet. Request one below.</p>
-                            <div class="mn2-pw-row" style="align-items:flex-start;margin-top:8px;">
-                                <div id="profile-mn2-qr" class="mn2-pw-qr"></div>
-                                <div style="flex:1;min-width:0;">
-                                    <code id="profile-mn2-deposit-address" class="mn2-pw-code">--</code>
-                                    <div class="mn2-pw-actions">
-                                        <button type="button" id="profile-mn2-copy" class="mn2-pw-btn"><i class="fas fa-copy"></i> Copy</button>
-                                        <button type="button" id="profile-mn2-request-addr" class="mn2-pw-btn mn2-pw-btn-mint"><i class="fas fa-plus-circle"></i> Request address</button>
-                                        <button type="button" id="profile-mn2-deposit-retry" class="mn2-pw-btn mn2-pw-btn-mint" style="display:none;"><i class="fas fa-sync-alt"></i> Retry</button>
-                                        <a id="profile-mn2-explorer-link" href="#" target="_blank" rel="noopener" style="color:var(--mn2-cyan);font-size:0.85rem;">View on explorer</a>
+                        <div data-wallet-panel="coins" style="margin-bottom: 14px; display:none;">
+                            <strong style="color:#00d4ff;">Multi-wallet (all tradeable coins)</strong>
+                            <p style="font-size:0.82rem;opacity:0.85;margin:6px 0 10px;">Deposit and withdraw every market coin from one wallet. MN2 is on-chain; other coins use Binance custody. One multi-daemon runs balances + deposits + withdraws for all coins.</p>
+                            <div id="profile-exchange-wallet-all" class="profile-coin-wallet-grid">Loading…</div>
+                            <div style="margin-top:14px;padding:12px;border-radius:12px;border:1px solid rgba(0,212,255,0.25);background:rgba(0,212,255,0.06);">
+                                <strong style="color:#00d4ff;">Quick deposit / withdraw</strong>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center;">
+                                    <select id="profile-mw-asset" style="padding:6px 10px;border-radius:8px;background:#161b22;color:#fff;border:1px solid rgba(255,255,255,0.2);"></select>
+                                    <input id="profile-mw-amount" type="number" min="0" step="any" placeholder="amount" style="width:110px;padding:6px 10px;border-radius:8px;background:#161b22;color:#fff;border:1px solid rgba(255,255,255,0.2);">
+                                    <button type="button" id="profile-mw-deposit-btn" style="padding:6px 12px;border-radius:8px;border:1px solid #00ff88;background:rgba(0,255,136,0.15);color:#00ff88;cursor:pointer;">Deposit address</button>
+                                    <a href="/exchange?tab=withdraw" style="padding:6px 12px;border-radius:8px;border:1px solid #00d4ff;color:#00d4ff;text-decoration:none;">Full deposit/withdraw desk →</a>
+                                </div>
+                                <div id="profile-mw-deposit-info" style="margin-top:8px;font-size:0.8rem;opacity:0.9;word-break:break-all;"></div>
+                            </div>
+                            <p id="profile-mw-daemon-status" style="margin-top:10px;font-size:0.78rem;opacity:0.75;">Checking multi-daemon…</p>
+                        </div>
+                        <div data-wallet-panel="agents" style="margin-bottom: 14px; display:none;">
+                            <strong style="color:#00d4ff;">Exchange agent wallets</strong>
+                            <p style="font-size:0.82rem;opacity:0.85;margin:6px 0 10px;">Each trading agent keeps separate balances across all coins.</p>
+                            <div id="profile-exchange-agent-wallets">Loading…</div>
+                        </div>
+                        <div data-wallet-panel="deposit" style="margin-bottom: 14px; display:none;">
+                        <div style="margin-bottom: 14px;">
+                            <strong style="color: #00d4ff;">Deposit address:</strong>
+                            <p id="profile-mn2-deposit-error" style="display: none; font-size: 0.85rem; color: #ffaa00; margin: 6px 0;"></p>
+                            <p id="profile-mn2-deposit-hint" style="display: none; font-size: 0.8rem; opacity: 0.85; margin: 4px 0;">No address yet. Click <strong>Request address</strong> to get one (from pool or wallet).</p>
+                            <div style="display: flex; align-items: flex-start; gap: 12px; margin-top: 6px; flex-wrap: wrap;">
+                                <div id="profile-mn2-qr" style="flex-shrink: 0; width: 100px; height: 100px; background: #fff; border-radius: 6px;"></div>
+                                <div style="flex: 1; min-width: 0;">
+                                    <code id="profile-mn2-deposit-address" style="word-break: break-all; padding: 6px; background: rgba(0,0,0,0.3); border-radius: 6px; font-size: 0.85rem;">--</code>
+                                    <div style="margin-top: 6px;">
+                                        <button type="button" id="profile-mn2-copy" style="padding: 6px 12px; border-radius: 8px; border: 1px solid #00d4ff; background: rgba(0,212,255,0.15); color: #00d4ff; cursor: pointer; font-size: 0.85rem;"><i class="fas fa-copy"></i> Copy</button>
+                                        <button type="button" id="profile-mn2-request-addr" style="padding: 6px 12px; border-radius: 8px; border: 1px solid #00ff88; background: rgba(0,255,136,0.15); color: #00ff88; cursor: pointer; font-size: 0.85rem; margin-left: 6px;"><i class="fas fa-plus-circle"></i> Request address</button>
+                                        <button type="button" id="profile-mn2-deposit-retry" style="display: none; padding: 6px 12px; border-radius: 8px; border: 1px solid #00ff88; background: rgba(0,255,136,0.15); color: #00ff88; cursor: pointer; font-size: 0.85rem; margin-left: 6px;"><i class="fas fa-sync-alt"></i> Retry</button>
+                                        <a id="profile-mn2-explorer-link" href="#" target="_blank" rel="noopener" style="color: #00d4ff; font-size: 0.85rem; margin-left: 8px;">View on explorer</a>
                                     </div>
                                 </div>
                             </div>
-                            <p class="mn2-pw-hint">Credits after confirmations. Pending receives show below.</p>
-                            <div id="profile-mn2-pending-deposits" class="mn2-pw-hint"></div>
+                            <p style="font-size: 0.8rem; opacity: 0.8; margin-top: 6px;">Credits appear after 6 confirmations.</p>
                         </div>
-
-                        <div data-wallet-panel="withdraw" style="display:none;">
-                            <div class="mn2-pw-split">
-                                <div>
-                                    <div class="mn2-pw-panel-title">Withdraw on-chain</div>
-                                    <p id="profile-mn2-withdraw-verification-msg" style="display:none;margin:6px 0;color:#ffaa00;font-size:0.9rem;">Account verification required to withdraw.</p>
-                                    <div class="mn2-pw-row" style="margin-top:8px;">
-                                        <input type="text" id="profile-mn2-withdraw-address" class="mn2-pw-input" placeholder="MN2 address" style="min-width:240px;flex:1;">
-                                        <input type="number" id="profile-mn2-withdraw-amount" class="mn2-pw-input" placeholder="Amount" step="0.00000001" min="0" style="width:110px;min-width:110px;">
-                                        <input type="text" id="profile-mn2-withdraw-totp" class="mn2-pw-input" placeholder="2FA code" inputmode="numeric" autocomplete="one-time-code" style="width:100px;min-width:90px;">
-                                        <button type="button" id="profile-mn2-withdraw-btn" class="mn2-pw-btn mn2-pw-btn-primary"><i class="fas fa-paper-plane"></i> Withdraw</button>
-                                    </div>
-                                    <p class="mn2-pw-hint">Network fee 0.001 MN2 deducted from the amount. 2FA code required when enabled.</p>
-                                </div>
-                                <div>
-                                    <div class="mn2-pw-panel-title">Send in-app</div>
-                                    <p class="mn2-pw-hint" style="margin-top:0;">Gift to a user_id or deposit address. Caps apply.</p>
-                                    <div class="mn2-pw-row" style="margin-top:8px;">
-                                        <input type="text" id="mn2-gift-to" class="mn2-pw-input" placeholder="user_id or address" style="flex:1;">
-                                        <input type="number" id="mn2-gift-amount" class="mn2-pw-input" placeholder="Amount" step="0.00000001" min="0" style="width:110px;min-width:110px;">
-                                        <button type="button" id="mn2-gift-send" class="mn2-pw-btn mn2-pw-btn-mint">Send</button>
-                                    </div>
-                                    <p id="mn2-gift-msg" class="mn2-pw-hint" style="color:#ffaa44;"></p>
-                                </div>
+                        </div>
+                        <div data-wallet-panel="withdraw" style="margin-bottom: 14px; display:none;">
+                        <div style="margin-bottom: 14px;">
+                            <strong style="color: #00d4ff;">Withdraw:</strong>
+                            <p id="profile-mn2-withdraw-verification-msg" style="display: none; margin: 6px 0; color: #ffaa00; font-size: 0.9rem;">Account verification required to withdraw. Contact support to verify.</p>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px;">
+                                <input type="text" id="profile-mn2-withdraw-address" placeholder="MN2 address" style="min-width: 240px; padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.3); color: #fff;">
+                                <input type="number" id="profile-mn2-withdraw-amount" placeholder="Amount" step="0.00000001" min="0" style="width: 100px; padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.3); color: #fff;">
+                                <button type="button" id="profile-mn2-withdraw-btn" style="padding: 8px 14px; border-radius: 8px; border: none; background: linear-gradient(135deg, #00d4ff, #0099cc); color: #000; font-weight: 600; cursor: pointer;"><i class="fas fa-paper-plane"></i> Withdraw</button>
                             </div>
+                            <p style="font-size: 0.8rem; opacity: 0.8; margin-top: 4px;">Fee 0.001 MN2 deducted.</p>
                         </div>
-
-                        <div data-wallet-panel="trusted" style="display:none;">
-                            <div class="mn2-pw-panel-title">Trusted addresses</div>
-                            <p class="mn2-pw-hint" style="margin-top:0;">Save payout addresses for faster withdraws. Confirm with your profile password once.</p>
-                            <div class="mn2-pw-row" style="margin-top:8px;">
-                                <input type="text" id="mn2-addrbook-address" class="mn2-pw-input" placeholder="MN2 address" style="flex:1;min-width:200px;">
-                                <input type="text" id="mn2-addrbook-label" class="mn2-pw-input" placeholder="Label" style="width:110px;min-width:110px;">
-                                <input type="password" id="mn2-addrbook-password" class="mn2-pw-input" placeholder="Profile password" style="width:150px;min-width:140px;">
-                                <button type="button" id="mn2-addrbook-add" class="mn2-pw-btn">Add trusted</button>
+                        <div style="margin-bottom: 14px;">
+                            <strong style="color: #00d4ff;">Send MN2 (internal):</strong>
+                            <p style="font-size:0.76rem; opacity:0.75; margin:4px 0;">Gift to another user by user_id or deposit address. Caps apply; not withdrawable-held MN2.</p>
+                            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px;">
+                                <input type="text" id="mn2-gift-to" placeholder="user_id or address" style="min-width:200px; padding:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
+                                <input type="number" id="mn2-gift-amount" placeholder="Amount" step="0.00000001" min="0" style="width:100px; padding:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
+                                <button type="button" id="mn2-gift-send" style="padding:6px 12px; border-radius:6px; border:none; background:linear-gradient(135deg,#00ff88,#00cc66); color:#000; font-weight:600; cursor:pointer;">Send</button>
                             </div>
-                            <div id="mn2-addrbook-list" class="mn2-pw-hint">Loading…</div>
-                            <p class="mn2-pw-hint"><a href="#password-protection-card" style="color:var(--mn2-cyan);">Set profile password</a> for trusted-address adds.</p>
+                            <p id="mn2-gift-msg" style="font-size:0.78rem; margin:6px 0 0; color:#ffaa44;"></p>
                         </div>
-
+                        </div>
+                        <div data-wallet-panel="trusted" style="margin-bottom: 14px; display:none;">
+                        <div style="margin-bottom: 14px;">
+                            <strong style="color: #00d4ff;">Trusted addresses:</strong>
+                            <p style="font-size:0.76rem; opacity:0.75; margin:4px 0;">Save payout addresses — pick from list when withdrawing. Verify with your profile password once.</p>
+                            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px;">
+                                <input type="text" id="mn2-addrbook-address" placeholder="MN2 address" style="min-width:200px; padding:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
+                                <input type="text" id="mn2-addrbook-label" placeholder="Label" style="width:100px; padding:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
+                                <input type="password" id="mn2-addrbook-password" placeholder="Profile password" style="width:140px; padding:6px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
+                                <button type="button" id="mn2-addrbook-add" style="padding:6px 12px; border-radius:6px; border:1px solid #00d4ff; background:rgba(0,212,255,0.12); color:#00d4ff; cursor:pointer;">Add trusted</button>
+                            </div>
+                            <div id="mn2-addrbook-list" style="margin-top:8px; font-size:0.8rem; opacity:0.9;">Loading…</div>
+                            <p style="font-size:0.72rem;opacity:0.65;margin-top:8px;"><a href="#password-protection-card" style="color:#00d4ff;">Set profile password</a> for faster trusted-address adds.</p>
+                        </div>
+                        </div>
                         <div data-wallet-panel="transactions" style="display:none;">
-                            <div id="profile-mn2-revenue-block" style="margin-bottom:14px;display:none;">
-                                <div class="mn2-pw-panel-title">Shop revenue address</div>
-                                <div class="mn2-pw-row" style="margin-top:6px;">
-                                    <code id="profile-mn2-revenue-address" class="mn2-pw-code" style="flex:1;"></code>
-                                    <button type="button" id="profile-mn2-copy-revenue" class="mn2-pw-btn"><i class="fas fa-copy"></i> Copy</button>
-                                    <a id="profile-mn2-revenue-explorer" href="#" target="_blank" rel="noopener" style="color:var(--mn2-cyan);font-size:0.85rem;">Explorer</a>
-                                </div>
-                            </div>
-                            <div class="mn2-pw-panel-title">Recent activity</div>
-                            <div id="profile-mn2-transactions" class="mn2-pw-hint" style="max-height:240px;overflow-y:auto;">Loading…</div>
-                            <div style="margin-top:14px;">
-                                <div class="mn2-pw-panel-title">Statement &amp; tax export</div>
-                                <select id="mn2-statement-year" class="mn2-pw-input" style="min-width:120px;width:auto;">
-                                    <option value="">All time</option>
-                                </select>
-                                <a id="mn2-statement-csv" href="/api/mn2/statement?format=csv" style="font-size:0.78rem;color:var(--mn2-cyan);margin-left:8px;">export CSV</a>
-                                <div id="mn2-statement-summary" class="mn2-pw-hint"></div>
-                                <div id="mn2-statement-rows" class="mn2-pw-hint" style="max-height:260px;overflow-y:auto;">Loading…</div>
+                        <div id="profile-mn2-revenue-block" style="margin-bottom: 14px; display: none;">
+                            <strong style="color: #00d4ff;">Shop revenue address:</strong>
+                            <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
+                                <code id="profile-mn2-revenue-address" style="word-break: break-all; padding: 6px; background: rgba(0,0,0,0.3); border-radius: 6px; font-size: 0.85rem;"></code>
+                                <button type="button" id="profile-mn2-copy-revenue" style="padding: 6px 10px; border-radius: 8px; border: 1px solid #00d4ff; background: rgba(0,212,255,0.15); color: #00d4ff; cursor: pointer; font-size: 0.85rem;"><i class="fas fa-copy"></i> Copy</button>
+                                <a id="profile-mn2-revenue-explorer" href="#" target="_blank" rel="noopener" style="color: #00d4ff; font-size: 0.85rem;">View on explorer</a>
                             </div>
                         </div>
+                        <div>
+                            <strong style="color: #00d4ff;">Recent transactions:</strong>
+                            <div id="profile-mn2-transactions" style="margin-top: 6px; max-height: 240px; overflow-y: auto; font-size: 0.85rem; opacity: 0.9;">Loading…</div>
+                        </div>
 
-                        <div data-wallet-panel="security" style="display:none;">
+                        <!-- Full statement & tax export (Top-10 #4) -->
+                        <div style="margin-top: 14px;">
+                            <strong style="color: #00d4ff;">Statement &amp; tax export:</strong>
+                            <select id="mn2-statement-year" style="margin-left: 8px; background: rgba(0,0,0,0.3); color: #e8eefc; border: 1px solid rgba(0,212,255,0.3); border-radius: 6px; padding: 2px 6px; font-size: 0.8rem;">
+                                <option value="">All time</option>
+                            </select>
+                            <a id="mn2-statement-csv" href="/api/mn2/statement?format=csv" style="font-size: 0.78rem; color: #00d4ff; margin-left: 8px;">export CSV</a>
+                            <div id="mn2-statement-summary" style="font-size: 0.75rem; opacity: 0.75; margin-top: 4px;"></div>
+                            <div id="mn2-statement-rows" style="margin-top: 6px; max-height: 260px; overflow-y: auto; font-size: 0.8rem; opacity: 0.92;">Loading…</div>
+                        </div>
+                        </div>
+                        <div data-wallet-panel="security" style="display:none; margin-bottom:14px;">
                             <div id="mn2-withdraw-security">
-                                <div class="mn2-pw-panel-title">Withdrawal security</div>
-                                <p id="mn2-whitelist-required" class="mn2-pw-hint"></p>
-                                <p class="mn2-pw-hint">2FA: <span id="mn2-2fa-status">—</span></p>
-                                <div class="mn2-pw-row" style="margin:8px 0;">
-                                    <button type="button" id="mn2-2fa-setup" class="mn2-pw-btn">Setup 2FA</button>
-                                    <input type="text" id="mn2-2fa-code" class="mn2-pw-input" placeholder="Confirm 2FA code" inputmode="numeric" style="width:140px;min-width:120px;">
-                                    <button type="button" id="mn2-2fa-enable" class="mn2-pw-btn mn2-pw-btn-mint">Enable 2FA</button>
+                                <strong style="color:#00d4ff;">Withdrawal security</strong>
+                                <p id="mn2-whitelist-required" style="font-size:0.8rem;opacity:0.75;"></p>
+                                <p style="font-size:0.85rem;">2FA: <span id="mn2-2fa-status">—</span></p>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;">
+                                    <button type="button" id="mn2-2fa-setup" style="padding:6px 12px;border-radius:6px;border:1px solid #00d4ff;background:rgba(0,212,255,0.12);color:#00d4ff;cursor:pointer;">Setup 2FA</button>
+                                    <input type="text" id="mn2-whitelist-address" placeholder="Whitelist MN2 address" style="min-width:200px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:#fff;">
+                                    <button type="button" id="mn2-whitelist-add" style="padding:6px 12px;border-radius:6px;border:1px solid #00ff88;background:rgba(0,255,136,0.12);color:#00ff88;cursor:pointer;">Add whitelist</button>
                                 </div>
-                                <code id="mn2-2fa-secret" class="mn2-pw-hint"></code>
-                                <div class="mn2-pw-row" style="margin:8px 0;">
-                                    <input type="text" id="mn2-whitelist-address" class="mn2-pw-input" placeholder="Whitelist MN2 address" style="flex:1;min-width:200px;">
-                                    <button type="button" id="mn2-whitelist-add" class="mn2-pw-btn mn2-pw-btn-mint">Add whitelist</button>
-                                </div>
-                                <div id="mn2-whitelist-list" class="mn2-pw-hint"></div>
-                            </div>
-                            <!-- Keep NFT hooks mounted for JS without a separate tab -->
-                            <div style="display:none;">
-                                <div id="profile-mn2-nft-wallet"></div>
-                                <div id="profile-mn2-nft-emblems"></div>
+                                <code id="mn2-2fa-secret" style="font-size:0.75rem;opacity:0.7;"></code>
+                                <div id="mn2-whitelist-list" style="margin-top:10px;font-size:0.82rem;"></div>
                             </div>
                         </div>
+                        <div data-wallet-panel="nft" style="display:none; margin-bottom:14px;">
+                            <strong style="color:#c08cff;">NFT wallet (v2)</strong>
+                            <p style="font-size:0.88rem;opacity:0.85;">Mint and trade on the <a href="/nft" style="color:#c08cff;">NFT hub</a> · <a href="/market" style="color:#c08cff;">MN2 market</a> · <a href="/exchange#cex-nft-exchange-market" style="color:#00d4ff;">Exchange</a>. Equip an owned edition as your profile avatar.</p>
+                            <p style="margin:8px 0;"><a href="/nft#nft-wallet" style="color:#c08cff;font-weight:600;">Manage editions →</a></p>
+                            <div id="profile-mn2-nft-wallet" style="font-size:0.88rem;">Loading NFT wallet…</div>
+                            <div id="profile-mn2-nft-emblems" style="margin-top:10px;font-size:0.85rem;"></div>
                         </div>
-                    </div>
+                        <div data-wallet-panel="settings" style="display:none; margin-bottom:14px;">
+                            <p style="font-size:0.85rem;opacity:0.85;">Wallet display and export settings. Fiat toggle is on the Overview tab.</p>
+                            <p class="mn2-disclaimer" style="margin-top: 14px; font-size: 0.75rem; opacity: 0.75; color: rgba(255,255,255,0.7);">MN2 value can be volatile. Not financial advice.</p>
+                            <p style="margin-top: 10px;"><a href="/shop#shop-mn2" style="color: #00ff88;">Shop v4 — MN2 wallet tab</a> · <a href="/explorer/" style="color:#00d4ff;">MN2 Explorer</a></p>
+                        </div>
 
+                        <p class="mn2-disclaimer" data-wallet-panel="overview" style="margin-top: 14px; font-size: 0.75rem; opacity: 0.75; color: rgba(255,255,255,0.7); border-top: 1px solid rgba(0,212,255,0.2); padding-top: 10px;">MN2 value can be volatile. This is not financial advice. Transactions are final once confirmed. <a href="/legal/terms" style="color: #00d4ff;">Terms</a>.</p>
+                    </div>
                     <script>
                     (function () {
                       var rowsEl = document.getElementById('mn2-statement-rows');
@@ -1328,18 +1363,11 @@
                         var to = (document.getElementById('mn2-gift-to') || {}).value || '';
                         var amt = (document.getElementById('mn2-gift-amount') || {}).value || 0;
                         var msg = document.getElementById('mn2-gift-msg');
-                        var token = '';
-                        try { token = localStorage.getItem('casino_security_token') || sessionStorage.getItem('mn2_security_token') || ''; } catch (e) {}
-                        var body = { to: to, amount: amt };
-                        if (token) body.verification_token = token;
                         fetch('/api/mn2/transfer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify(body) })
+                          body: JSON.stringify({ to: to, amount: amt }) })
                           .then(function(r) { return r.json(); }).then(function(d) {
-                            var err = d.error || 'Failed';
-                            if (d.code === 'password_verification_required') err = 'Verify password in Profile → Security, then send again.';
-                            if (msg) { msg.textContent = d.success ? ('Sent ' + d.amount_mn2 + ' MN2 to ' + d.to_user + (d.mode ? ' (' + d.mode + ')' : '')) : err; msg.style.color = d.success ? '#00ff88' : '#ffaa44'; }
-                            if (d.success && window.ProfileMn2Wallet) window.ProfileMn2Wallet.load();
-                            else if (d.success && window.profileManager) window.profileManager.loadProfileMn2Wallet();
+                            if (msg) { msg.textContent = d.success ? ('Sent ' + d.amount_mn2 + ' MN2 to ' + d.to_user) : (d.error || 'Failed'); msg.style.color = d.success ? '#00ff88' : '#ffaa44'; }
+                            if (d.success && window.profileManager) window.profileManager.loadProfileMn2Wallet();
                           });
                       });
                       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadAddrBook); else loadAddrBook();
@@ -1347,9 +1375,9 @@
                     </script>
 
                     <!-- MN2 Staking: stake/unstake, browser rig, longevity, calculator -->
-                    <div class="section-card" id="profile-mn2-staking-card" data-profile-route="wallet" style="border: 2px solid rgba(0,255,136,0.4); background: linear-gradient(135deg, rgba(0,255,136,0.06), rgba(0,212,255,0.04));">
-                        <h2 class="section-title" style="color: #00ff88;">⚡ MN2 Staking</h2>
-                        <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 12px;">Stake your MN2 to earn rewards from realized pool yield. Run the optional browser <strong>staking rig</strong> on your own processor to boost your share. Unstake any time.</p>
+                    <div class="section-card section-card--accent" id="profile-mn2-staking-card" data-profile-route="wallet">
+                        <h2 class="section-title">MN2 Staking</h2>
+                        <p class="profile-lede">Stake MN2 to earn from pool yield. Optional browser staking rig boosts your share. Unstake any time.</p>
 
                         <!-- Buy MN2 with PayPal (on-ramp Model A) -->
                         <div id="mn2-onramp-panel" style="display:none; margin-bottom:14px; padding:12px; border-radius:10px; background:rgba(0,112,186,0.10); border:1px solid rgba(0,112,186,0.4);">
@@ -1445,7 +1473,7 @@
                             <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
                                 <input type="text" id="mn2-leaderboard-name" placeholder="Display name (opt-in)" maxlength="32" style="padding:5px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.3); color:#fff;">
                                 <a href="/api/mn2/staking/share-card" target="_blank" rel="noopener" style="color:#00d4ff;">Share card ↗</a>
-                                <a href="/staking-leaderboard" style="color:#00d4ff;">Leaderboard →</a>
+                                <a href="/explorer?tab=leaderboard" style="color:#00d4ff;">Leaderboard →</a>
                             </div>
                         </div>
 
@@ -1468,7 +1496,7 @@
                                 <button type="button" id="mn2-team-leave" style="margin-top:8px; padding:4px 10px; border-radius:6px; border:1px solid #ffaa44; background:transparent; color:#ffaa44; cursor:pointer; font-size:0.75rem;">Leave team</button>
                             </div>
                             <p id="mn2-team-msg" style="font-size:0.75rem; margin:6px 0 0; color:#ffaa44;"></p>
-                            <p style="margin:8px 0 0; font-size:0.72rem;"><a href="/staking-teams" style="color:#4fa8ff;">Team leaderboard →</a></p>
+                            <p style="margin:8px 0 0; font-size:0.72rem;"><a href="/explorer?tab=teams" style="color:#4fa8ff;">Team leaderboard →</a></p>
                         </div>
 
                         <!-- Reward dashboard charts (Top-10 #2) -->
@@ -1497,12 +1525,12 @@
                             <div id="mn2-staking-rewards-table" style="margin-top:6px; max-height:220px; overflow-y:auto; font-size:0.8rem; opacity:0.92;">No rewards yet.</div>
                         </div>
 
-                        <p style="margin-top:12px; font-size:0.75rem; opacity:0.75; border-top:1px solid rgba(0,255,136,0.2); padding-top:10px;">Rewards are variable, estimated, and not guaranteed. Staked MN2 is custodial and not insured. Not financial advice. <a href="/staking-monitor" style="color:#00d4ff;">Live staking monitor →</a></p>
+                        <p style="margin-top:12px; font-size:0.75rem; opacity:0.75; border-top:1px solid rgba(0,255,136,0.2); padding-top:10px;">Rewards are variable, estimated, and not guaranteed. Staked MN2 is custodial and not insured. Not financial advice. <a href="/explorer?tab=staking" style="color:#00d4ff;">Live staking monitor →</a></p>
                     </div>
 
                     <!-- Trader staking agents: follow for mirrored stake + reward share -->
-                    <div class="section-card" id="profile-trader-staking-card" data-profile-route="wallet" style="border: 2px solid rgba(0,212,255,0.35); background: linear-gradient(135deg, rgba(0,212,255,0.06), rgba(0,255,136,0.04));">
-                        <h2 class="section-title">🤖 Trader staking agents</h2>
+                    <div class="section-card section-card--accent" id="profile-trader-staking-card" data-profile-route="wallet">
+                        <h2 class="section-title">Trader staking agents</h2>
                         <p style="font-size:0.85rem; opacity:0.88; margin-bottom:12px;">Six treasury-funded trader agents stake ~25k MN2 each (±10k). Follow one to mirror stake changes and earn a proportional reward share when they earn.</p>
                         <div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px;">
                             <div class="stat-card" style="padding:12px 16px; min-width:160px;"><div style="opacity:0.7; font-size:0.72rem;">Pool staked by traders</div><div style="font-size:1.15rem; font-weight:700;"><span id="trader-staking-pool-total">--</span> MN2</div></div>
@@ -1530,7 +1558,7 @@
                 <div class="sidebar">
                     <!-- Recent clip: 5 min download (loads in background, no spinner) -->
                     <div class="section-card" id="recent-clip-download-card" data-profile-route="activity">
-                        <h2 class="section-title">⬇️ Download din clip (5 min)</h2>
+                        <h2 class="section-title">Download clip (5 min)</h2>
                         <p style="font-size: 0.9rem; opacity: 0.85; margin-bottom: 12px;">Nye videoer slettes efter 5 min. Download her hvis linket på generator-siden ikke virker.</p>
                         <div id="recent-clip-download-list"></div>
                         <p id="recent-clip-no-videos" style="display:none; font-size: 0.9rem; opacity: 0.7;">Ingen videoer i download-vinduet lige nu.</p>
@@ -1538,7 +1566,7 @@
 
                     <!-- My Agents Section -->
                     <div class="section-card" id="my-agents-card" data-profile-route="agents">
-                        <h2 class="section-title">🤖 My Agents</h2>
+                        <h2 class="section-title">My Agents</h2>
                         <div id="profile-crypto-wallet-agents" style="font-size:0.82rem;opacity:0.88;margin-bottom:10px;padding:10px;border-radius:10px;background:rgba(0,212,255,0.08);border:1px solid rgba(0,212,255,0.25);">
                             <strong style="color:#00d4ff;">Crypto wallet shoppers</strong>
                             <p style="margin:6px 0 0;opacity:0.85;">Headless agents can buy coin-priced items with MN2 balance via API when <code style="font-size:0.75rem;">AGENT_MN2_SHOP_SECRET</code> is set.</p>
@@ -1555,7 +1583,7 @@
 
                     <!-- Agent control: assign tasks from profile -->
                     <div class="section-card" id="agent-control-card" data-profile-route="agents">
-                        <h2 class="section-title">🎛️ Agent control</h2>
+                        <h2 class="section-title">Agent control</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">Assign an agent to a task. Tasks award XP and activity points.</p>
                         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
                             <label style="display:flex;align-items:center;gap:6px;">
@@ -1584,7 +1612,7 @@
 
                     <!-- Quick Battle (competition) -->
                     <div class="section-card" id="quick-battle-profile-card" data-profile-route="battle">
-                        <h2 class="section-title">⚔️ Quick Battle</h2>
+                        <h2 class="section-title">Quick Battle</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">Fight vs AI: pick rock/paper/scissors for a skill duel, or Fight for a quick skirmish. Hunter XP on every outcome when the game DB is available.</p>
                         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
                             <button type="button" class="profile-rps" data-move="rock" style="padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:#161b22;color:#fff;cursor:pointer;font-size:0.85rem;">🪨 Rock</button>
@@ -1611,8 +1639,8 @@
                     </div>
 
                     <!-- Pro plan + usage (PayPal subscription) -->
-                    <div class="section-card" id="profile-pro-plan-card" data-profile-route="wallet account">
-                        <h2 class="section-title">⭐ Pro plan &amp; usage</h2>
+                    <div class="section-card" id="profile-pro-plan-card" data-profile-route="account">
+                        <h2 class="section-title">Pro plan &amp; usage</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">Your generation tier, monthly allowance, and PayPal Pro subscription status.</p>
                         <div id="profile-pro-plan-status" style="font-size:0.9rem;margin-bottom:10px;">Loading…</div>
                         <div id="profile-pro-plan-usage" style="font-size:0.82rem;opacity:0.9;margin-bottom:10px;"></div>
@@ -1621,7 +1649,7 @@
 
                     <!-- Monetization 25: AI + agents hooked to make money -->
                     <div class="section-card" id="monetization-25-card" data-profile-route="agents">
-                        <h2 class="section-title">💰 Monetization 25</h2>
+                        <h2 class="section-title">Monetization 25</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">25 levers hooked to AI and agents to drive revenue. AI recommends levers; assign agents to work them.</p>
                         <div id="monetization-25-ai-recommendations" style="font-size:0.85rem;margin-bottom:10px;min-height:24px;">Loading…</div>
                         <div style="margin-bottom:8px;font-weight:600;font-size:0.85rem;">Assign agent to lever</div>
@@ -1641,7 +1669,7 @@
                     <!-- Password protection (reward for completing / earning points) -->
                     <!-- Layered security overview + account protections -->
                     <div class="section-card" id="profile-section-security-layer" data-profile-route="security">
-                        <h2 class="section-title">🛡️ Layered security</h2>
+                        <h2 class="section-title">Layered security</h2>
                         <p style="font-size:0.9rem;opacity:0.85;margin-bottom:8px;">Three layers protect your account and MN2: profile password, real-money account rules, and withdrawal 2FA / whitelist (Wallet tab → Withdraw 2FA).</p>
                         <div class="profile-layer-security-grid">
                             <div class="profile-layer-card">
@@ -1659,8 +1687,8 @@
                         </div>
                     </div>
 
-                    <div class="section-card" id="password-protection-card" data-profile-route="security account">
-                        <h2 class="section-title">🔐 Password protection</h2>
+                    <div class="section-card" id="password-protection-card" data-profile-route="security">
+                        <h2 class="section-title">Password protection</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">Unlock by earning points or completing Star Map investigations; set a password and get a small reward.</p>
                         <div id="password-protection-status" style="font-size:0.9rem;margin-bottom:10px;">Loading…</div>
                         <div id="password-protection-actions" style="display:flex;flex-direction:column;gap:8px;">
@@ -1675,8 +1703,8 @@
                         <p id="password-protection-policy" style="font-size:0.8rem;opacity:0.76;margin-top:10px;">Recovery policy: loading...</p>
                     </div>
 
-                    <div class="section-card" id="account-security-card" data-profile-route="security account">
-                        <h2 class="section-title">🛡️ Real-money security</h2>
+                    <div class="section-card" id="account-security-card" data-profile-route="security">
+                        <h2 class="section-title">Real-money security</h2>
                         <p style="font-size:0.85rem;opacity:0.85;margin-bottom:10px;">Protect accounts with MN2 or casino USD balance. Enable password-on-login and require verification before real-money casino bets.</p>
                         <div id="account-security-status" style="font-size:0.9rem;margin-bottom:10px;">Loading…</div>
                         <div id="account-security-recommendations" style="font-size:0.82rem;color:#fbbf24;margin-bottom:10px;"></div>
@@ -1725,7 +1753,7 @@
 
                     <!-- Communication Psychology (25 theories) -->
                     <div class="section-card comm-psych-profile-card" id="comm-psych-profile-card" data-profile-route="progress">
-                        <h2 class="section-title comm-psych-profile-title">🧠 Communication Psychology</h2>
+                        <h2 class="section-title comm-psych-profile-title">Communication Psychology</h2>
                         <div id="comm-psych-profile-content"></div>
                     </div>
 
@@ -1742,15 +1770,15 @@
                     </div>
 
                     <!-- Geo reference (GPS) -->
-                    <div class="section-card" id="profile-geo-ref-card" data-profile-route="account settings">
-                        <h2 class="section-title">📍 Geo Reference</h2>
+                    <div class="section-card" id="profile-geo-ref-card" data-profile-route="settings">
+                        <h2 class="section-title">Geo reference</h2>
                         <div id="profile-geo-ref" style="font-size: 0.9rem; opacity: 0.9;">—</div>
                         <button type="button" class="btn-primary" id="profile-geo-ref-btn" style="margin-top: 10px; padding: 6px 12px; font-size: 0.85rem;">Update location</button>
                     </div>
 
                     <!-- PayPal Conversion Control Panel (loads in background) -->
                     <div class="section-card" id="paypal-control-panel-card" data-profile-route="wallet">
-                        <h2 class="section-title">💰 PayPal Conversion Control</h2>
+                        <h2 class="section-title">PayPal conversion control</h2>
                         <div id="paypal-control-panel-content"></div>
                     </div>
                 </div>
@@ -1791,16 +1819,17 @@
     </div>
 
         <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-        <script src="/static/js/user-id.js?v=20261010b"></script>
-        <script src="/static/js/mn2-wallet.js?v=20261010"></script>
-        <script src="/static/js/profile-mn2-wallet.js?v=20261113a"></script>
+        <script src="/static/js/user-id.js?v=20261213b"></script>
+        <script src="/static/js/user-auth-flow.js?v=20261213b"></script>
+        <script src="/static/js/mn2-wallet.js?v=20261213a"></script>
+        <script src="/static/js/profile-mn2-wallet.js?v=20261213a"></script>
         <script src="/static/js/mn2-withdrawal-security.js?v=20260618a"></script>
         <script src="/static/js/load-time-measurement.js?v=20260227100000" defer></script>
         <script src="/static/js/error-manager.js"></script>
     <script src="/static/js/nav-portal-template.js?v=20261002"></script>
-    <script src="/static/js/navigation-toolbar.js?v=20260114110612"></script>
-    <script src="/static/js/user-identification.js?v=20260122020000"></script>
-    <script src="/static/js/backend-connector.js?v=20260122020000"></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/user-identification.js?v=20261213b"></script>
+    <script src="/static/js/backend-connector.js?v=20261213b"></script>
     <!-- Core Template System Scripts -->
     <!-- P4: defer non-critical scripts for faster parse -->
     <script src="/static/js/image-support.js?v=20260304" defer></script>
@@ -1891,10 +1920,13 @@
                         body: JSON.stringify({ user_id: this.userId })
                     }).catch(function() {});
 
+                    // Wallet must not wait on the heavy aggregated profile call.
+                    this.loadProfileMn2Wallet();
+
                     var data = await Promise.race([
                         backendConnector.getUserProfileAggregated(this.userId),
                         new Promise(function(_, reject) {
-                            setTimeout(function() { reject(new Error('Profile load timeout (45s)')); }, 45000);
+                            setTimeout(function() { reject(new Error('Profile load timeout (20s)')); }, 20000);
                         })
                     ]).catch(function(err) {
                         if (err && err.message && err.message.indexOf('timeout') !== -1) {
@@ -2304,7 +2336,9 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Session revoke failed');
-                    if (status) status.textContent = 'Session revoked.';
+                    if (status) {
+                        status.textContent = 'Other device revoked. You stay signed in here. Use Logout to sign out this browser.';
+                    }
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Session revoke failed.';
@@ -2330,7 +2364,9 @@
                     });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.error || 'Delete failed');
-                    if (status) status.textContent = 'Account soft-deleted. Profile is now private.';
+                    if (status) {
+                        status.textContent = 'Account soft-deleted. Profile is private; data is retained (hard-delete not available yet).';
+                    }
                     await this.loadAccountPrivacyControls();
                 } catch (e) {
                     if (status) status.textContent = e.message || 'Delete failed.';
@@ -2904,19 +2940,41 @@
             async loadUserIdentity() {
                 const content = document.getElementById('user-identity-content');
                 const syncBtn = document.getElementById('sync-session-btn');
-                const syncStatus = document.getElementById('sync-session-status');
-                const browserUid = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId();
-                if (!browserUid) return;
+                const actionBanner = document.getElementById('account-action-banner');
+                const browserUid = (window.MnUserId && typeof window.MnUserId.read === 'function')
+                    ? (window.MnUserId.read() || '')
+                    : (localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || profileResolvedUserId() || '');
                 try {
-                    const r = await fetch(`${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`);
+                    const url = browserUid
+                        ? `${window.location.origin}/api/user/identity?user_id=${encodeURIComponent(browserUid)}`
+                        : `${window.location.origin}/api/user/identity`;
+                    const r = await fetch(url, { credentials: 'same-origin' });
                     const data = r.ok ? await r.json() : {};
                     if (!content) return;
                     if (!data.success) {
                         content.innerHTML = '<p class="info-message">Could not load identity. Progress is still stored under your user_id when you use the site.</p>';
                         return;
                     }
+                    const signedOut = data.signed_out === true || data.auth_state === 'guest';
+                    if (actionBanner) {
+                        if (signedOut) {
+                            actionBanner.hidden = false;
+                            actionBanner.textContent = 'Guest mode — logged out on this browser. Use this ID / Login / Create to sign in. Logout does not revoke other devices.';
+                        } else {
+                            actionBanner.hidden = true;
+                            actionBanner.textContent = '';
+                        }
+                    }
+                    if (signedOut) {
+                        content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
+                            '<div><strong>Auth</strong>: Guest (signed out)</div>' +
+                            '<div><strong>Browser</strong>: <code>(cleared)</code></div>' +
+                            '<div>Fingerprint will not auto-bind until you Use this ID, Login, or Create.</div>' +
+                            '</div>';
+                        return;
+                    }
                     const serverUid = data.user_id || '—';
-                    const match = (serverUid === browserUid);
+                    const match = browserUid && (serverUid === browserUid);
                     const sessionBound = data.session_bound === true;
                     const source = data.resolution_source || '—';
                     let storesHtml = '';
@@ -2936,7 +2994,7 @@
                     }
                     content.innerHTML = '<div class="identity-grid" style="display:grid; gap:10px; font-size:0.95rem;">' +
                         '<div><strong>Server user_id</strong>: <code>' + profileEscapeHtml(serverUid) + '</code></div>' +
-                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid) + '</code> ' +
+                        '<div><strong>Browser (this device)</strong>: <code>' + profileEscapeHtml(browserUid || '—') + '</code> ' +
                         (match ? '<span style="color:#00ff88;">✓ Match</span>' : '<span style="color:#ffa500;">Session not synced — click Sync session</span>') + '</div>' +
                         '<div><strong>Session bound</strong>: ' + (sessionBound ? 'Yes' : 'No') + ' &nbsp;|&nbsp; <strong>Resolution</strong>: ' + profileEscapeHtml(source) + '</div>' +
                         (idsHtml ? '<div><strong>Stored identifiers</strong>' + idsHtml + '</div>' : '') +
@@ -3043,8 +3101,13 @@
                     });
                     const data = r.ok ? await r.json() : {};
                     if (data.success) {
-                        localStorage.setItem('game_user_id', uid);
-                        localStorage.setItem('user_id', uid);
+                        if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                            window.MnUserId.set(uid);
+                        } else {
+                            localStorage.setItem('game_user_id', uid);
+                            localStorage.setItem('user_id', uid);
+                            localStorage.setItem('mn_user_id', uid);
+                        }
                         if (input) input.value = uid;
                         if (syncStatus) syncStatus.textContent = 'Session synced. Reloading profile for this account...';
                         this.userId = uid;
@@ -3104,9 +3167,17 @@
                         if (!uid) return;
                         try {
                             const out = await bindSession(uid);
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Saved locally. Reloading profile...';
+                            if (out.ok) {
+                                if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                                    window.MnUserId.set(uid);
+                                } else {
+                                    localStorage.setItem('game_user_id', uid);
+                                    localStorage.setItem('user_id', uid);
+                                    localStorage.setItem('mn_user_id', uid);
+                                }
+                            }
+                            if (status) status.textContent = out.ok ? 'Session saved. Reloading profile for this account...' : (out.data && out.data.error) || 'Could not bind session.';
+                            if (!out.ok) return;
                             await this.loadUserIdentity();
                             this.userId = uid;
                             await this.loadProfile();
@@ -3117,16 +3188,32 @@
                 if (logoutBtn && !logoutBtn._bound) {
                     logoutBtn._bound = true;
                     logoutBtn.addEventListener('click', async () => {
+                        let message = 'Signed out. Browsing as guest — Login or Create to continue.';
+                        if (window.MnUserAuth) {
+                            const out = await window.MnUserAuth.logout();
+                            message = out.message || message;
+                        } else {
+                            try {
+                                await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
+                            } catch (e) { /* ignore */ }
+                            if (window.MnUserId && typeof window.MnUserId.clear === 'function') {
+                                window.MnUserId.clear();
+                            } else {
+                                localStorage.removeItem('game_user_id');
+                                localStorage.removeItem('user_id');
+                                localStorage.removeItem('mn_user_id');
+                                localStorage.removeItem('user_token');
+                            }
+                        }
+                        this.userId = null;
+                        this.currentProfile = null;
+                        if (input) input.value = '';
+                        if (displayNameInput) displayNameInput.value = '';
+                        if (status) status.textContent = message;
+                        // Stay on guest shell; do not re-resolve fingerprint identity into the form.
                         try {
-                            await fetch('/api/user/logout', { method: 'POST', credentials: 'same-origin' });
-                        } catch (e) { /* ignore */ }
-                        localStorage.removeItem('game_user_id');
-                        localStorage.removeItem('user_id');
-                        if (status) status.textContent = 'Logged out on this device.';
-                        input.value = profileResolvedUserId();
-                        this.userId = profileResolvedUserId();
-                        await this.loadUserIdentity();
-                        await this.loadProfile();
+                            await this.loadUserIdentity();
+                        } catch (e2) { /* ignore */ }
                         if (typeof window.refreshProfileHubSummary === 'function') {
                             window.refreshProfileHubSummary('default_user', { animate: true });
                         }
@@ -3137,38 +3224,33 @@
                     createBtn._bound = true;
                     createBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        if (!uid) {
-                            if (status) status.textContent = 'Enter a user ID first.';
+                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
+                        if (!window.MnUserAuth) {
+                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
                             return;
                         }
-                        const displayName = (displayNameInput && displayNameInput.value || '').trim();
                         try {
-                            if (status) status.textContent = 'Creating account...';
-                            const payload = {
-                                user_id: uid,
-                                preferences: displayName ? { display_name: displayName } : {}
-                            };
-                            const res = await fetch('/api/user/create', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(payload)
+                            if (status) status.textContent = 'Creating account…';
+                            const result = await window.MnUserAuth.create(uid, {
+                                displayName: displayName,
+                                referralSource: 'profile',
+                                landingPage: '/profile'
                             });
-                            const data = await res.json();
-                            if (!data.success) {
-                                if (status) status.textContent = data.error || 'Create failed';
+                            if (!result.ok) {
+                                if (status) status.textContent = result.message || 'Could not create the account.';
                                 return;
                             }
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            await fetch('/api/user/bind-session', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ user_id: uid })
-                            }).catch(() => {});
-                            if (status) status.textContent = 'Account created. Session synced. Reloading…';
-                            setTimeout(() => location.reload(), 500);
+                            if (input) input.value = result.user_id || uid;
+                            if (displayNameInput && result.display_name) {
+                                displayNameInput.value = result.display_name;
+                            }
+                            this.userId = result.user_id || uid;
+                            if (status) {
+                                status.textContent = (result.message || 'Account ready.') + ' Reloading…';
+                            }
+                            setTimeout(() => location.reload(), 450);
                         } catch (e) {
-                            if (status) status.textContent = 'Create error: ' + (e.message || e);
+                            if (status) status.textContent = 'Could not create the account right now. Please try again.';
                         }
                     });
                 }
@@ -3177,44 +3259,26 @@
                     loginBtn._bound = true;
                     loginBtn.addEventListener('click', async () => {
                         const uid = (input.value || '').trim() || '';
-                        if (!uid) {
-                            if (status) status.textContent = 'Enter a user ID first.';
+                        if (!window.MnUserAuth) {
+                            if (status) status.textContent = 'Auth module still loading — try again in a moment.';
                             return;
                         }
                         try {
-                            if (status) status.textContent = 'Logging in...';
-                            var loginBody = { user_id: uid, auto_create: false };
-                            var res = await fetch('/api/user/login', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(loginBody)
-                            });
-                            var data = await res.json();
-                            if (!data.success && data.requires_password) {
-                                var pwd = window.prompt('This account requires a password to log in:');
-                                if (!pwd) {
-                                    if (status) status.textContent = 'Password required to log in.';
-                                    return;
-                                }
-                                loginBody.password = pwd;
-                                res = await fetch('/api/user/login', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(loginBody)
-                                });
-                                data = await res.json();
-                            }
-                            if (!data.success) {
-                                if (status) status.textContent = data.error || 'Login failed';
+                            if (status) status.textContent = 'Signing in…';
+                            const result = await window.MnUserAuth.login(uid, {});
+                            if (!result.ok) {
+                                if (status) status.textContent = result.message || 'Could not sign in.';
                                 return;
                             }
-                            localStorage.setItem('game_user_id', uid);
-                            localStorage.setItem('user_id', uid);
-                            await bindSession(uid, loginBody.password || undefined);
-                            if (status) status.textContent = 'Logged in. Session synced. Reloading…';
+                            if (input) input.value = result.user_id || uid;
+                            if (displayNameInput && result.display_name) {
+                                displayNameInput.value = result.display_name;
+                            }
+                            this.userId = result.user_id || uid;
+                            if (status) status.textContent = (result.message || 'Signed in.') + ' Reloading…';
                             setTimeout(() => location.reload(), 400);
                         } catch (e) {
-                            if (status) status.textContent = 'Login error: ' + (e.message || e);
+                            if (status) status.textContent = 'Could not sign in right now. Please try again.';
                         }
                     });
                 }
@@ -3263,8 +3327,13 @@
                     const provider = params.get('provider');
                     if (ok !== '1' || !userId) return;
 
-                    localStorage.setItem('game_user_id', userId);
-                    localStorage.setItem('user_id', userId);
+                    if (window.MnUserId && typeof window.MnUserId.set === 'function') {
+                        window.MnUserId.set(userId);
+                    } else {
+                        localStorage.setItem('game_user_id', userId);
+                        localStorage.setItem('user_id', userId);
+                        localStorage.setItem('mn_user_id', userId);
+                    }
                     if (input) input.value = userId;
                     fetch('/api/user/bind-session', {
                         method: 'POST',
@@ -3789,7 +3858,7 @@
                     (events.length ? events.slice(0, 8).map(function(e) {
                         return '<div class="activity-item" style="border-left:3px solid #FFD700;padding-left:10px;"><strong>' + profileEscapeHtml(e.label || e.type || 'Lab') + '</strong> — ' + profileEscapeHtml(e.detail || '') + '<span class="activity-time">' + profileEscapeHtml(e.at ? formatDate(e.at) : '') + '</span></div>';
                     }).join('') : '<div class="info-message">No lab events yet.</div>') +
-                    '<p style="margin-top:12px;"><a href="/lab" style="color:#00ff88;">Open Lab research table →</a></p>';
+                    '<p style="margin-top:12px;"><a href="/ops#research" style="color:#00ff88;">Open Ops / Lab research →</a></p>';
             }
 
             async loadActivity() {
@@ -4261,7 +4330,7 @@
             }
         }
     </script>
-    <script src="/static/js/profile-hub.js?v=20261001c"></script>
+    <script src="/static/js/profile-hub.js?v=20261213a"></script>
     <script src="/static/js/profile-profiler-pictures.js?v=20261029a"></script>
 
     <script>
@@ -4380,5 +4449,8 @@
     })();
     </script>
     <script src="/static/js/podcast-portal-lines.js?v=20260621" data-site="profile" defer></script>
+    <script src="/static/js/mobile-install.js?v=20261207pwa" defer></script>
+    <script src="/static/js/mn-app-shell.js?v=20261207pwa" defer></script>
+<script src="/static/js/mn2-wallet-core.js?v=20261213a" defer></script>
 </body>
 </html>

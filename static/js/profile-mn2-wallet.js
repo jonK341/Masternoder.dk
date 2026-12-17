@@ -17,47 +17,23 @@
     return global.location.origin;
   }
 
-  function readSecurityToken() {
-    try {
-      var casino = localStorage.getItem('casino_security_token') || '';
-      if (casino) return casino;
-    } catch (e) { /* ignore */ }
-    try {
-      var sess = sessionStorage.getItem('mn2_security_token') || sessionStorage.getItem('security_verification_token') || '';
-      if (sess) return sess;
-    } catch (e2) { /* ignore */ }
-    var input = document.getElementById('profile-mn2-withdraw-security-token')
-      || document.getElementById('profile-security-verify-token');
-    return (input && input.value) ? String(input.value).trim() : '';
-  }
-
-  function readTotpCode() {
-    var input = document.getElementById('profile-mn2-withdraw-totp')
-      || document.getElementById('mn2-withdraw-totp');
-    return (input && input.value) ? String(input.value).trim() : '';
-  }
-
-  function ensureSessionBound(user) {
-    if (!user) return Promise.resolve();
-    return fetchJson(base() + '/api/user/bind-session', {
-      method: 'POST',
-      body: { user_id: user },
-      timeout: 8000,
-    }).catch(function () {
-      return { ok: false, data: {} };
-    });
-  }
-
   function fetchJson(url, opts) {
     opts = opts || {};
     var ctrl = new AbortController();
     var timer = setTimeout(function () {
       ctrl.abort();
     }, opts.timeout || TIMEOUT_MS);
+    var method = opts.method || 'GET';
+    var headers = Object.assign({}, opts.headers || {});
+    // Only set JSON Content-Type when sending a body. A GET with
+    // Content-Type: application/json triggers middleware Bad Request.
+    if (opts.body != null) {
+      headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+    }
     return fetch(url, {
-      method: opts.method || 'GET',
+      method: method,
       credentials: 'same-origin',
-      headers: Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {}),
+      headers: headers,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: ctrl.signal,
     })
@@ -86,11 +62,17 @@
     tg.checked = localStorage.getItem('mn2_fiat_display') === '1';
     tg.addEventListener('change', function () {
       localStorage.setItem('mn2_fiat_display', tg.checked ? '1' : '0');
-      fetchJson(base() + '/api/mn2/balance?user_id=' + encodeURIComponent(uid())).then(function (res) {
+      fetchJson(base() + '/api/mn2/balance?lite=1&user_id=' + encodeURIComponent(uid())).then(function (res) {
         renderBalance(res.data);
+      });
+      fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + encodeURIComponent(uid()), { timeout: 10000 }).then(function (res) {
+        if (res && res.data && res.data.success) renderBalance(res.data);
       });
     });
   }
+
+  // Same MN2 string as every other widget (grouped, 4 decimals) via the shared MnWallet module.
+  function wfmt(n) { return global.MnWallet ? global.MnWallet.fmt.mn2(n) : Number(n || 0).toFixed(4); }
 
   function renderBalance(balData) {
     var balanceEl = document.getElementById('profile-mn2-balance');
@@ -102,27 +84,17 @@
       return;
     }
     var balNum = Number(balData.mn2_balance) || 0;
-    if (balanceEl) balanceEl.textContent = balNum.toFixed(8);
+    if (balanceEl) balanceEl.textContent = global.MnWallet ? global.MnWallet.fmt.mn2Full(balNum) : balNum.toFixed(8);
     if (global.Mn2Wallet) {
       global.Mn2Wallet.renderOnchain(document.getElementById('profile-mn2-onchain'), balData);
     }
     var showcase = document.getElementById('profile-mn2-showcase-balance');
-    if (showcase) showcase.textContent = balNum.toFixed(4) + ' MN2';
-    var heldNum = balData.held_mn2 != null ? Number(balData.held_mn2) : null;
-    var liquidNum = balData.liquid_mn2 != null ? Number(balData.liquid_mn2) : null;
-    var withdrawableNum = balData.withdrawable_mn2 != null ? Number(balData.withdrawable_mn2) : null;
-    var holdHint = document.getElementById('profile-mn2-hold-breakdown');
-    if (holdHint) {
-      if (heldNum != null && heldNum > 0) {
-        holdHint.style.display = '';
-        holdHint.textContent =
-          'Liquid ' + (liquidNum != null ? liquidNum.toFixed(4) : '—') +
-          ' · Held ' + heldNum.toFixed(4) +
-          (withdrawableNum != null ? (' · Withdrawable ' + withdrawableNum.toFixed(4)) : '') +
-          ' MN2';
+    var chainBal = balData.onchain && balData.onchain.available ? Number(balData.onchain.confirmed_mn2) : NaN;
+    if (showcase) {
+      if (isFinite(chainBal) && chainBal > balNum + 0.00000001) {
+        showcase.textContent = wfmt(balNum) + ' MN2 spendable · ' + wfmt(chainBal) + ' on-chain';
       } else {
-        holdHint.style.display = 'none';
-        holdHint.textContent = '';
+        showcase.textContent = wfmt(balNum) + ' MN2';
       }
     }
     if (fiatEl && localStorage.getItem('mn2_fiat_display') === '1') {
@@ -169,97 +141,6 @@
     }
   }
 
-  function badge(label, kind) {
-    var colors = {
-      ok: 'background:rgba(0,255,136,0.18);color:#00ff88;border:1px solid rgba(0,255,136,0.35)',
-      warn: 'background:rgba(255,170,0,0.16);color:#ffaa00;border:1px solid rgba(255,170,0,0.35)',
-      bad: 'background:rgba(255,80,80,0.16);color:#ff8888;border:1px solid rgba(255,80,80,0.35)',
-      info: 'background:rgba(0,212,255,0.14);color:#00d4ff;border:1px solid rgba(0,212,255,0.35)',
-    };
-    return '<span style="padding:3px 8px;border-radius:999px;' + (colors[kind] || colors.info) + ';">' + label + '</span>';
-  }
-
-  function renderStatusBadges(frameData) {
-    var el = document.getElementById('profile-mn2-status-badges');
-    if (!el || !frameData) return;
-    var parts = [];
-    var mode = frameData.wallet_mode || 'ledger';
-    parts.push(badge('mode ' + mode, 'info'));
-    if (frameData.ledger_only) {
-      parts.push(badge('ledger receive', 'warn'));
-    } else {
-      parts.push(badge('chain deposit', 'ok'));
-    }
-    var rpc = frameData.rpc_status || 'unknown';
-    parts.push(badge('RPC ' + rpc, rpc === 'up' ? 'ok' : rpc === 'unconfigured' ? 'warn' : 'bad'));
-    if (frameData.fee_payer_configured === false && mode === 'onchain') {
-      parts.push(badge('fee payer missing', 'bad'));
-    } else if (frameData.fee_payer_configured) {
-      parts.push(badge('fee payer ready', 'ok'));
-    }
-    if (frameData.last_scan && frameData.last_scan.end) {
-      parts.push(badge('scan ok', frameData.last_scan.error ? 'bad' : 'ok'));
-    }
-    el.innerHTML = parts.join('');
-  }
-
-  function renderPendingDeposits(frameData) {
-    var el = document.getElementById('profile-mn2-pending-deposits');
-    if (!el) return;
-    var rows = (frameData && frameData.pending_deposits) || [];
-    if (!rows.length) {
-      el.innerHTML = frameData && frameData.ledger_only
-        ? '<span style="opacity:0.75;">No on-chain pending deposits while using a ledger receive id.</span>'
-        : '<span style="opacity:0.75;">No pending deposits awaiting confirmations.</span>';
-      return;
-    }
-    el.innerHTML =
-      '<strong style="color:#00d4ff;">Pending deposits</strong><ul style="margin:6px 0 0;padding-left:1.1rem;">' +
-      rows
-        .map(function (r) {
-          return (
-            '<li>' +
-            (Number(r.amount_mn2) || 0).toFixed(4) +
-            ' MN2 · ' +
-            (r.progress || r.confirmations + '/' + r.required_confirmations) +
-            ' conf' +
-            (r.txid ? ' · ' + String(r.txid).slice(0, 10) + '…' : '') +
-            '</li>'
-          );
-        })
-        .join('') +
-      '</ul>';
-  }
-
-  var _upgradePollTimer = null;
-  function maybeStartUpgradePoll(frameData) {
-    if (_upgradePollTimer) {
-      clearInterval(_upgradePollTimer);
-      _upgradePollTimer = null;
-    }
-    if (!(frameData && frameData.ledger_only)) return;
-    var ticks = 0;
-    _upgradePollTimer = setInterval(function () {
-      ticks += 1;
-      if (ticks > 20) {
-        clearInterval(_upgradePollTimer);
-        _upgradePollTimer = null;
-        return;
-      }
-      fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + encodeURIComponent(uid()), { timeout: 12000 }).then(function (res) {
-        var data = res.data || {};
-        if (data.success && !data.ledger_only && data.deposit_address) {
-          clearInterval(_upgradePollTimer);
-          _upgradePollTimer = null;
-          renderDeposit(data);
-          renderStatusBadges(data);
-          renderPendingDeposits(data);
-          if (typeof toast !== 'undefined') toast.success('Chain deposit address ready');
-        }
-      });
-    }, 45000);
-  }
-
   function renderDeposit(addrData) {
     var addrEl = document.getElementById('profile-mn2-deposit-address');
     var qrEl = document.getElementById('profile-mn2-qr');
@@ -268,9 +149,6 @@
     var depositHintEl = document.getElementById('profile-mn2-deposit-hint');
     var depositRetryBtn = document.getElementById('profile-mn2-deposit-retry');
     var requestAddrBtn = document.getElementById('profile-mn2-request-addr');
-    renderStatusBadges(addrData || {});
-    renderPendingDeposits(addrData || {});
-    maybeStartUpgradePoll(addrData || {});
     if (addrData && addrData.success && addrData.deposit_address) {
       if (addrEl) addrEl.textContent = addrData.deposit_address;
       if (depositErrEl) {
@@ -278,11 +156,8 @@
         depositErrEl.textContent = '';
       }
       if (depositHintEl) {
-        depositHintEl.style.display = '';
-        if (addrData.ledger_only || addrData.address_warning) {
-          depositHintEl.textContent = addrData.address_warning
-            || 'In-app ledger wallet — balance and peer transfers work; do not send on-chain MN2 here.';
-        } else if (addrData.mn2_coins != null) {
+        if (addrData.mn2_coins != null) {
+          depositHintEl.style.display = '';
           depositHintEl.textContent = 'One wallet · ' + addrData.mn2_coins + ' MN2 coins';
         } else {
           depositHintEl.style.display = 'none';
@@ -293,18 +168,14 @@
       if (explorerLink && addrData.explorer_address_url) {
         explorerLink.href = addrData.explorer_address_url;
         explorerLink.style.display = '';
-      } else if (explorerLink) {
-        explorerLink.style.display = 'none';
       }
-      if (qrEl && typeof QRCode !== 'undefined' && !addrData.ledger_only) {
+      if (qrEl && typeof QRCode !== 'undefined') {
         qrEl.innerHTML = '';
         try {
           new QRCode(qrEl, { text: addrData.deposit_address, width: 96, height: 96 });
         } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'profile-mn2-wallet.js', context: 'catch' }); }
           qrEl.innerHTML = '';
         }
-      } else if (qrEl && addrData.ledger_only) {
-        qrEl.innerHTML = '';
       }
     } else {
       if (addrEl) addrEl.textContent = '—';
@@ -472,21 +343,10 @@
         withdrawBtn.disabled = true;
         var origHtml = withdrawBtn.innerHTML;
         withdrawBtn.textContent = 'Sending…';
-        var body = {
-          user_id: uid(),
-          address: address,
-          amount: amount,
-        };
-        var token = readSecurityToken();
-        if (token) body.verification_token = token;
-        var totp = readTotpCode();
-        if (totp) body.totp_code = totp;
-        ensureSessionBound(uid()).then(function () {
-          return fetchJson(base() + '/api/mn2/withdraw', {
-            method: 'POST',
-            body: body,
-            timeout: 20000,
-          });
+        fetchJson(base() + '/api/mn2/withdraw', {
+          method: 'POST',
+          body: { user_id: uid(), address: address, amount: amount },
+          timeout: 20000,
         })
           .then(function (res) {
             var data = res.data || {};
@@ -495,26 +355,7 @@
               document.getElementById('profile-mn2-withdraw-address').value = '';
               document.getElementById('profile-mn2-withdraw-amount').value = '';
               load();
-              return;
-            }
-            var code = data.code || '';
-            var err = data.error || 'Withdrawal failed';
-            if (code === 'password_verification_required') {
-              err = 'Verify your password in Profile → Security, then withdraw again.';
-            } else if (code === 'whitelist_required') {
-              err = 'Add this address to your withdrawal whitelist first (security panel below).';
-              fetchJson(base() + '/api/mn2/withdraw/whitelist', {
-                method: 'POST',
-                body: { action: 'add', address: address, user_id: uid() },
-              }).then(function (wl) {
-                if (wl.data && wl.data.success && typeof toast !== 'undefined') {
-                  toast.success('Address added to whitelist. Retry after cooldown if prompted.');
-                }
-              });
-            } else if (code === 'rpc_unconfigured' || code === 'rpc_error') {
-              err = (data.error || err) + ' Tip: send to another user with Transfer (ledger mode).';
-            }
-            if (typeof toast !== 'undefined') toast.error(err);
+            } else if (typeof toast !== 'undefined') toast.error(data.error || 'Withdrawal failed');
           })
           .finally(function () {
             withdrawBtn.disabled = false;
@@ -596,13 +437,155 @@
     });
   }
 
+  function fmtCoin(n, d) {
+    var x = Number(n || 0);
+    if (!isFinite(x)) return '—';
+    if (x === 0) return '0';
+    if (x > 0 && x < 0.0001) return x.toExponential(3);
+    return x.toLocaleString(undefined, { maximumFractionDigits: d == null ? 6 : d });
+  }
+
+  function renderCoinGrid(el, wallet, opts) {
+    if (!el) return;
+    opts = opts || {};
+    if (!wallet || !wallet.success) {
+      el.innerHTML = '<p style="opacity:0.75;margin:0;">Exchange wallets unavailable.</p>';
+      return;
+    }
+    var rows = wallet.wallets || [];
+    if (!rows.length) {
+      var assets = wallet.assets || {};
+      rows = Object.keys(assets).sort().map(function (sym) {
+        return { symbol: sym, name: sym, balance: assets[sym], usd_value: 0 };
+      });
+      if (wallet.mn2_balance != null) {
+        rows.unshift({ symbol: 'MN2', name: 'MasterNoder2', balance: wallet.mn2_balance, usd_value: 0 });
+      }
+    }
+    if (opts.nonzeroOnly) {
+      rows = rows.filter(function (r) { return Number(r.balance || 0) > 0; });
+    }
+    if (!rows.length) {
+      el.innerHTML = '<p style="opacity:0.75;margin:0;">No coin balances yet.</p>';
+      return;
+    }
+    var limit = opts.limit || rows.length;
+    var shown = rows.slice(0, limit);
+    el.innerHTML = shown.map(function (r) {
+      var bal = Number(r.balance || 0);
+      var usd = Number(r.usd_value || 0);
+      var cls = bal > 0 ? 'profile-coin-chip is-funded' : 'profile-coin-chip';
+      return '<div class="' + cls + '" title="' + (r.name || r.symbol) + '">' +
+        '<span class="sym">' + (r.symbol || '?') + '</span>' +
+        '<strong>' + fmtCoin(bal, bal < 1 ? 6 : 4) + '</strong>' +
+        (usd > 0 ? '<span class="usd">$' + fmtCoin(usd, 2) + '</span>' : '<span class="usd">$0</span>') +
+        '</div>';
+    }).join('') +
+      (rows.length > limit
+        ? '<p style="grid-column:1/-1;margin:4px 0 0;font-size:0.78rem;opacity:0.75;">+' +
+          (rows.length - limit) + ' more on All coins · total ~$' + fmtCoin(wallet.total_usd, 2) + '</p>'
+        : '<p style="grid-column:1/-1;margin:4px 0 0;font-size:0.78rem;opacity:0.75;">' +
+          (wallet.wallet_count || rows.length) + ' wallets · ~$' + fmtCoin(wallet.total_usd, 2) + '</p>');
+  }
+
+  function renderAgentWallets(el, data) {
+    if (!el) return;
+    if (!data || !data.success || !(data.agents || []).length) {
+      el.innerHTML = '<p style="opacity:0.75;margin:0;">No exchange agents configured.</p>';
+      return;
+    }
+    el.innerHTML = data.agents.map(function (a) {
+      var w = a.wallet || {};
+      var rows = w.wallets || [];
+      var funded = rows.filter(function (r) { return Number(r.balance || 0) > 0; });
+      var chips = (funded.length ? funded : rows.slice(0, 8)).map(function (r) {
+        return '<span class="profile-agent-bal">' + r.symbol + ' ' + fmtCoin(r.balance, 4) + '</span>';
+      }).join(' ');
+      return '<div class="profile-agent-wallet-card">' +
+        '<div class="profile-agent-wallet-head"><strong>' + (a.name || a.id) + '</strong>' +
+        '<span>' + ((a.assets || []).join(', ') || 'all coins') + '</span></div>' +
+        '<div class="profile-agent-wallet-bals">' + (chips || 'All coin slots ready (0)') + '</div>' +
+        '<div class="profile-agent-wallet-meta">MN2 ' + fmtCoin(w.mn2_balance, 4) +
+        ' · ~$' + fmtCoin(w.total_usd, 2) + ' · ' + (w.wallet_count || 0) + ' wallets</div></div>';
+    }).join('');
+  }
+
+  function fillProfileMwAssets(wallet) {
+    var sel = document.getElementById('profile-mw-asset');
+    if (!sel) return;
+    var rows = (wallet && wallet.wallets) || [];
+    if (!rows.length) return;
+    var cur = sel.value;
+    sel.innerHTML = rows.map(function (r) {
+      return '<option value="' + r.symbol + '">' + r.symbol + '</option>';
+    }).join('');
+    if (cur) sel.value = cur;
+  }
+
+  function loadExchangeWallets() {
+    var user = encodeURIComponent(uid());
+    fetchJson(base() + '/api/exchange/wallet?user_id=' + user).then(function (res) {
+      var wallet = res.data || res;
+      renderCoinGrid(document.getElementById('profile-exchange-wallet-preview'), wallet, { nonzeroOnly: false, limit: 8 });
+      renderCoinGrid(document.getElementById('profile-exchange-wallet-all'), wallet, { nonzeroOnly: false });
+      fillProfileMwAssets(wallet);
+    });
+    fetchJson(base() + '/api/exchange/agents').then(function (res) {
+      renderAgentWallets(document.getElementById('profile-exchange-agent-wallets'), res.data || res);
+    });
+    fetchJson(base() + '/api/exchange/multi-wallet/daemon').then(function (res) {
+      var el = document.getElementById('profile-mw-daemon-status');
+      var d = res.data || res;
+      if (!el) return;
+      if (!d || !d.success) {
+        el.textContent = 'Multi-daemon status unavailable.';
+        return;
+      }
+      el.textContent = 'One multi-daemon for all coins · ticks=' + (d.tick_count || 0) +
+        (d.last_tick_at ? ' · last ' + String(d.last_tick_at).slice(0, 19) : '') +
+        ' · script ' + (d.daemon_script || 'exchange_multi_wallet_daemon.py');
+    });
+    var depBtn = document.getElementById('profile-mw-deposit-btn');
+    if (depBtn && !depBtn._mwWired) {
+      depBtn._mwWired = true;
+      depBtn.addEventListener('click', function () {
+        var asset = (document.getElementById('profile-mw-asset') || {}).value || 'USDT';
+        var amount = (document.getElementById('profile-mw-amount') || {}).value;
+        var info = document.getElementById('profile-mw-deposit-info');
+        var path = base() + '/api/exchange/deposit?asset=' + encodeURIComponent(asset) +
+          '&user_id=' + encodeURIComponent(uid()) +
+          (amount ? '&amount=' + encodeURIComponent(amount) : '');
+        fetchJson(path).then(function (res) {
+          var d = res.data || res;
+          if (!info) return;
+          if (!d || !d.success) {
+            info.textContent = (d && (d.message || d.error)) || 'Could not load deposit address.';
+            return;
+          }
+          info.innerHTML = '<strong>' + d.asset + '</strong> (' + (d.network || '') + ')<br><code>' +
+            (d.address || '—') + '</code>' +
+            (d.tag ? '<br>Memo: <code>' + d.tag + '</code>' : '') +
+            '<br><span style="opacity:0.8">' + (d.message || '') + '</span>';
+        });
+      });
+    }
+  }
+
   function load() {
     var user = uid();
-    var q = encodeURIComponent(user);
     var chartEl = document.getElementById('profile-mn2-5d-chart');
     var balanceEl = document.getElementById('profile-mn2-balance');
     var txList = document.getElementById('profile-mn2-transactions');
-    if (balanceEl && balanceEl.textContent === '--') balanceEl.textContent = '…';
+    var showcase = document.getElementById('profile-mn2-showcase-balance');
+    if (!user) {
+      if (balanceEl) balanceEl.textContent = '—';
+      if (showcase) showcase.textContent = 'Sign in to load wallet';
+      if (txList) txList.innerHTML = '<p style="margin:0;opacity:0.7;">Sign in to see transactions.</p>';
+      return;
+    }
+    var q = encodeURIComponent(user);
+    if (balanceEl && (balanceEl.textContent === '--' || balanceEl.textContent === '—')) balanceEl.textContent = '…';
+    if (showcase && (showcase.textContent === '—' || !showcase.textContent)) showcase.textContent = 'Loading…';
     if (chartEl && chartEl.textContent.indexOf('Loading') >= 0) {
       chartEl.innerHTML = '<span style="opacity:0.6;font-size:0.85rem;">Loading activity…</span>';
     }
@@ -614,23 +597,47 @@
     wireFiatToggle();
     initWalletSubTabs();
 
-    ensureSessionBound(user).then(function () {
-      fetchJson(base() + '/api/mn2/balance?user_id=' + q).then(function (res) {
-        renderBalance(res.data);
-      });
-      fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + q, { timeout: 18000 }).then(function (res) {
-        renderDeposit(res.data);
-      });
-      fetchJson(base() + '/api/mn2/transactions?user_id=' + q + '&limit=20').then(function (res) {
-        renderTransactions(res.data);
-      });
-      fetchJson(base() + '/api/mn2/wallet-activity?user_id=' + q + '&days=5').then(function (res) {
-        renderActivity(res.data);
-      });
-      fetchJson(base() + '/api/nft/wallet?user_id=' + q).then(function (res) {
-        renderNftWallet(res.data);
-      });
+    // Fast first paint: ledger only, then enrich on-chain/price in the background.
+    fetchJson(base() + '/api/mn2/balance?lite=1&user_id=' + q, { timeout: 6000 }).then(function (res) {
+      renderBalance(res.data);
     });
+    fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + q, { timeout: 10000 }).then(function (res) {
+      if (res && res.data && res.data.success) renderBalance(res.data);
+    });
+    // Re-render when any other widget, tab or spend changes the wallet (MnWallet publishes a new version).
+    if (!global.__profileWalletSub) {
+      global.__profileWalletSub = true;
+      var seenVersion = null;
+      var subscribeWallet = function (n) {
+        if (!global.MnWallet) { if ((n || 0) < 10) setTimeout(function () { subscribeWallet((n || 0) + 1); }, 500); return; }
+        global.MnWallet.subscribe(function (s) {
+          if (!s || !s.success) return;
+          if (seenVersion === null) { seenVersion = s.version; return; }
+          if (s.version === seenVersion) return;
+          seenVersion = s.version;
+          fetchJson(base() + '/api/mn2/balance?enrich=1&user_id=' + encodeURIComponent(uid()), { timeout: 10000 }).then(function (res) {
+            if (res && res.data && res.data.success) renderBalance(res.data);
+          });
+        });
+      };
+      subscribeWallet(0);
+    }
+    fetchJson(base() + '/api/mn2/wallet-frame?user_id=' + q, { timeout: 12000 }).then(function (res) {
+      renderDeposit(res.data);
+    });
+    fetchJson(base() + '/api/mn2/transactions?user_id=' + q + '&limit=20', { timeout: 8000 }).then(function (res) {
+      renderTransactions(res.data);
+    });
+    fetchJson(base() + '/api/mn2/wallet-activity?user_id=' + q + '&days=5', { timeout: 8000 }).then(function (res) {
+      renderActivity(res.data);
+    });
+    fetchJson(base() + '/api/nft/wallet?user_id=' + q, { timeout: 8000 }).then(function (res) {
+      renderNftWallet(res.data);
+    });
+    // Defer exchange multi-wallet grid so MN2 balance wins the network queue.
+    setTimeout(function () {
+      loadExchangeWallets();
+    }, 250);
   }
 
   global.ProfileMn2Wallet = { load: load, requestDepositAddress: requestDepositAddress };

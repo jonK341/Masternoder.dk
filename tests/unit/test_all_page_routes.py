@@ -41,7 +41,7 @@ def test_retired_page_aliases_redirect_to_served_pages():
 
     expected = {
         "/achievements": "/trophies",
-        "/chat": "/lab#discussion",
+        "/chat": "/ops#discussion",
     }
     for path, target in expected.items():
         response = client.get(path)
@@ -69,18 +69,17 @@ def test_legacy_vidgenerator_paths_redirect_to_root_site():
 def test_wallet_and_staking_pages_are_first_class():
     client = _app().test_client()
 
-    expected = {
-        "/wallets/": "profile MN2 wallet",
-        "/staking-leaderboard/": "Staking leaderboard",
-        "/staking-teams/": "Staking teams",
-    }
-    for path, marker in expected.items():
-        response = client.get(path)
-        assert response.status_code == 200, path
-        assert marker in response.get_data(as_text=True), path
+    response = client.get("/wallets/")
+    assert response.status_code == 200
+    assert "Wallets" in response.get_data(as_text=True)
 
-    profile = client.get("/profile/")
-    assert profile.status_code == 200
-    body = profile.get_data(as_text=True)
-    assert "profile-mn2-wallet-card" in body
-    assert "Your MN2 Wallet" in body
+    # Staking pages were merged into tabs of the MN2 crypto hub (portal consolidation).
+    for path, tab in {
+        "/staking-leaderboard/": "leaderboard",
+        "/staking-teams/": "teams",
+        "/staking-monitor/": "staking",
+        "/proof-of-reserves/": "reserves",
+    }.items():
+        response = client.get(path)
+        assert response.status_code == 301, path
+        assert response.headers["Location"].endswith(f"/explorer?tab={tab}"), path

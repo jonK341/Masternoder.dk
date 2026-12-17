@@ -7,9 +7,14 @@
   function uid() {
     if (global.Mn2SiteBridge && global.Mn2SiteBridge.uid) return global.Mn2SiteBridge.uid();
     try {
-      return localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || 'default_user';
+      if (global.MnUserId && typeof global.MnUserId.read === 'function') {
+        return global.MnUserId.read() || '';
+      }
+      var raw = localStorage.getItem('game_user_id') || localStorage.getItem('user_id') || '';
+      if (!raw || String(raw).toLowerCase() === 'default_user') return '';
+      return String(raw).trim();
     } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'wallet-swoop-hub.js', context: 'catch' }); }
-      return 'default_user';
+      return '';
     }
   }
 
@@ -25,7 +30,18 @@
     if (global.Mn2SiteBridge && global.Mn2SiteBridge.loadWalletHub) {
       return global.Mn2SiteBridge.loadWalletHub();
     }
-    var u = encodeURIComponent(uid());
+    var id = uid();
+    // Guests: no fingerprint/default_user wallet lookups — balances stay empty until bind/login.
+    if (!id) {
+      return Promise.all([
+        Promise.resolve({ success: false, guest: true, balances: {} }),
+        fetch('/api/exchange/mn2-pool/status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+        fetch('/api/exchange/swoop/assets', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+      ]).then(function (res) {
+        return { wallet: res[0], pool: res[1], swoop: res[2], success: false, guest: true };
+      });
+    }
+    var u = encodeURIComponent(id);
     return Promise.all([
       fetch('/api/exchange/wallet?user_id=' + u, { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
       fetch('/api/exchange/mn2-pool/status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
@@ -56,16 +72,23 @@
       el.innerHTML = '<p class="wallet-muted">Exchange wallet unavailable.</p>';
       return;
     }
-    var assets = wallet.assets || {};
-    var rows = [
-      { sym: 'MN2 (profile ledger)', val: wallet.mn2_balance },
-      { sym: 'USDT (exchange book)', val: assets.USDT },
-      { sym: 'USDC (exchange book)', val: assets.USDC },
-    ];
-    el.innerHTML = '<p class="wallet-muted" style="margin:0 0 8px">MN2 is the same profile ledger as game claims and shop spends. USDT/USDC are the exchange custodial book.</p>' +
-      rows.map(function (row) {
-        return '<div class="wallet-balance-row"><span>' + row.sym + '</span><strong>' + fmt(row.val, 6) + '</strong></div>';
-      }).join('');
+    var rows = wallet.wallets || [];
+    if (!rows.length) {
+      var assets = wallet.assets || {};
+      rows = [
+        { symbol: 'MN2', balance: wallet.mn2_balance },
+        { symbol: 'USDT', balance: assets.USDT },
+        { symbol: 'USDC', balance: assets.USDC },
+      ].concat(Object.keys(assets).filter(function (k) {
+        return k !== 'USDT' && k !== 'USDC';
+      }).sort().map(function (k) { return { symbol: k, balance: assets[k] }; }));
+    }
+    el.innerHTML = '<p class="wallet-muted" style="margin:0 0 8px">' +
+      (wallet.wallet_count || rows.length) + ' coin wallets · ~$' + fmt(wallet.total_usd, 2) +
+      '</p>' + rows.map(function (row) {
+      return '<div class="wallet-balance-row"><span>' + (row.symbol || row.sym) +
+        '</span><strong>' + ((row.symbol || row.sym) === 'MN2' && window.MnWallet ? window.MnWallet.fmt.mn2(row.balance != null ? row.balance : row.val) : fmt(row.balance != null ? row.balance : row.val, 6)) + '</strong></div>';
+    }).join('');
   }
 
   function renderPool(el, pool) {
