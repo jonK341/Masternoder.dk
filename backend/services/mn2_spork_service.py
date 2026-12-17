@@ -56,6 +56,13 @@ SPORK_IDS: Dict[str, int] = {
     "SPORK_113_CASINO_REAL_MONEY": 10113,
     "SPORK_114_PAYOUT_LIVE": 10114,
     "SPORK_115_MAINTENANCE_MODE": 10115,
+    # Exchange-wallet mega gates (v32.6.6.0) — daemon patch mn2-daemon-v1.3.2-wallet-exchange-sporks.patch
+    "SPORK_116_WALLET_ONCHAIN_WITHDRAW": 10116,
+    "SPORK_117_EXCHANGE_VENUE_FAILOVER": 10117,
+    "SPORK_118_ANOMALY_HARD_ENFORCE": 10118,
+    "SPORK_119_POR_PUBLIC_EXPORT": 10119,
+    "SPORK_120_GUIDED_TRADE_EXECUTE": 10120,
+    "SPORK_121_WITHDRAW_WHITELIST_REQUIRED": 10121,
 }
 
 SPORK_DEFAULTS: Dict[str, int] = {
@@ -92,6 +99,12 @@ SPORK_DEFAULTS: Dict[str, int] = {
     "SPORK_113_CASINO_REAL_MONEY": 1703122560,
     "SPORK_114_PAYOUT_LIVE": SPORK_OFF,
     "SPORK_115_MAINTENANCE_MODE": SPORK_OFF,
+    "SPORK_116_WALLET_ONCHAIN_WITHDRAW": SPORK_OFF,  # OFF until ops enables on-chain withdraw broadcast
+    "SPORK_117_EXCHANGE_VENUE_FAILOVER": SPORK_OFF,  # OFF until ops trusts auto promote
+    "SPORK_118_ANOMALY_HARD_ENFORCE": 1703122560,  # ON — fail closed on high anomaly
+    "SPORK_119_POR_PUBLIC_EXPORT": SPORK_OFF,  # OFF — public PoR export gated
+    "SPORK_120_GUIDED_TRADE_EXECUTE": SPORK_OFF,  # OFF — guided trade execute gated
+    "SPORK_121_WITHDRAW_WHITELIST_REQUIRED": SPORK_OFF,  # OFF — whitelist fence optional
 }
 
 _ID_TO_NAME = {v: k for k, v in SPORK_IDS.items()}
@@ -249,6 +262,75 @@ def payout_live_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
     return True, ""
 
 
+def wallet_onchain_withdraw_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_116 — site on-chain MN2 withdraw broadcast (X-40 execute)."""
+    if not gates_enabled():
+        return True, ""
+    if maintenance_mode(now=now):
+        return False, "maintenance_mode"
+    if not spork_is_active("SPORK_116_WALLET_ONCHAIN_WITHDRAW", now=now, default=False):
+        return False, "spork_wallet_onchain_withdraw_off"
+    return True, ""
+
+
+def exchange_venue_failover_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_117 — auto venue/RPC promote (X-08). Ranking always allowed."""
+    if not gates_enabled():
+        return True, ""
+    if maintenance_mode(now=now):
+        return False, "maintenance_mode"
+    if not spork_is_active("SPORK_117_EXCHANGE_VENUE_FAILOVER", now=now, default=False):
+        return False, "spork_exchange_venue_failover_off"
+    return True, ""
+
+
+def anomaly_hard_enforce_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_118 — when active, high anomaly hard-blocks (default ON)."""
+    if not gates_enabled():
+        return True, ""
+    if not spork_is_active("SPORK_118_ANOMALY_HARD_ENFORCE", now=now, default=True):
+        return False, "spork_anomaly_hard_enforce_off"
+    return True, ""
+
+
+def por_public_export_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_119 — public PoR/ledger export (X-03)."""
+    if not gates_enabled():
+        return True, ""
+    if maintenance_mode(now=now):
+        return False, "maintenance_mode"
+    if not spork_is_active("SPORK_119_POR_PUBLIC_EXPORT", now=now, default=False):
+        return False, "spork_por_public_export_off"
+    return True, ""
+
+
+def guided_trade_execute_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_120 — guided custodial trade execute (X-40). Quote/status always ok."""
+    if not gates_enabled():
+        return True, ""
+    if maintenance_mode(now=now):
+        return False, "maintenance_mode"
+    if not spork_is_active("SPORK_120_GUIDED_TRADE_EXECUTE", now=now, default=False):
+        return False, "spork_guided_trade_execute_off"
+    return True, ""
+
+
+def withdraw_whitelist_required(*, now: Optional[int] = None) -> bool:
+    """True when SPORK_121 is active — withdrawals must use the address whitelist."""
+    if not gates_enabled():
+        return False
+    return spork_is_active("SPORK_121_WITHDRAW_WHITELIST_REQUIRED", now=now, default=False)
+
+
+def withdraw_whitelist_required_spork_ok(*, now: Optional[int] = None) -> Tuple[bool, str]:
+    """SPORK_121 fence status: (enforced, reason). Not an allow/deny money gate."""
+    if not gates_enabled():
+        return False, "gates_disabled"
+    if not spork_is_active("SPORK_121_WITHDRAW_WHITELIST_REQUIRED", now=now, default=False):
+        return False, "spork_withdraw_whitelist_required_off"
+    return True, ""
+
+
 def show_sporks(*, timeout_sec: Optional[float] = None) -> Dict[str, Any]:
     """RPC spork show — current values for all known sporks."""
     if timeout_sec is not None:
@@ -289,224 +371,76 @@ def interpret_spork(name: str, value: int, *, now: Optional[int] = None) -> Dict
 
 
 def gate_status(*, now: Optional[int] = None) -> Dict[str, Any]:
-    """Ops snapshot for exchange/casino/payout spork gates."""
+    """Ops snapshot for exchange/casino/payout + wallet-mega spork gates."""
     ex_ok, ex_reason = exchange_live_spork_ok(now=now)
     cas_ok, cas_reason = casino_real_money_spork_ok(now=now)
     pay_ok, pay_reason = payout_live_spork_ok(now=now)
+    w_ok, w_reason = wallet_onchain_withdraw_spork_ok(now=now)
+    f_ok, f_reason = exchange_venue_failover_spork_ok(now=now)
+    a_ok, a_reason = anomaly_hard_enforce_spork_ok(now=now)
+    p_ok, p_reason = por_public_export_spork_ok(now=now)
+    g_ok, g_reason = guided_trade_execute_spork_ok(now=now)
+    wl_ok, wl_reason = withdraw_whitelist_required_spork_ok(now=now)
     return {
         "gates_enabled": gates_enabled(),
         "maintenance_mode": maintenance_mode(now=now),
         "exchange_live": {"allowed": ex_ok, "reason": ex_reason or None},
         "casino_real_money": {"allowed": cas_ok, "reason": cas_reason or None},
         "payout_live": {"allowed": pay_ok, "reason": pay_reason or None},
+        "wallet_onchain_withdraw": {"allowed": w_ok, "reason": w_reason or None},
+        "exchange_venue_failover": {"allowed": f_ok, "reason": f_reason or None},
+        "anomaly_hard_enforce": {"allowed": a_ok, "reason": a_reason or None},
+        "por_public_export": {"allowed": p_ok, "reason": p_reason or None},
+        "guided_trade_execute": {"allowed": g_ok, "reason": g_reason or None},
+        "withdraw_whitelist_required": {"enforced": wl_ok, "reason": wl_reason or None},
         "sporks": {
             "SPORK_112_EXCHANGE_LIVE_TRADING": spork_is_active("SPORK_112_EXCHANGE_LIVE_TRADING", now=now, default=False),
             "SPORK_113_CASINO_REAL_MONEY": spork_is_active("SPORK_113_CASINO_REAL_MONEY", now=now, default=True),
             "SPORK_114_PAYOUT_LIVE": spork_is_active("SPORK_114_PAYOUT_LIVE", now=now, default=False),
             "SPORK_115_MAINTENANCE_MODE": maintenance_mode(now=now),
+            "SPORK_116_WALLET_ONCHAIN_WITHDRAW": spork_is_active("SPORK_116_WALLET_ONCHAIN_WITHDRAW", now=now, default=False),
+            "SPORK_117_EXCHANGE_VENUE_FAILOVER": spork_is_active("SPORK_117_EXCHANGE_VENUE_FAILOVER", now=now, default=False),
+            "SPORK_118_ANOMALY_HARD_ENFORCE": spork_is_active("SPORK_118_ANOMALY_HARD_ENFORCE", now=now, default=True),
+            "SPORK_119_POR_PUBLIC_EXPORT": spork_is_active("SPORK_119_POR_PUBLIC_EXPORT", now=now, default=False),
+            "SPORK_120_GUIDED_TRADE_EXECUTE": spork_is_active("SPORK_120_GUIDED_TRADE_EXECUTE", now=now, default=False),
+            "SPORK_121_WITHDRAW_WHITELIST_REQUIRED": spork_is_active(
+                "SPORK_121_WITHDRAW_WHITELIST_REQUIRED", now=now, default=False
+            ),
         },
+        "unused_app_sporks_note": (
+            "Most SPORK_2–111 flags are daemon/consensus only; site gates start at 112+."
+        ),
+        "new_wallet_gates": [
+            "SPORK_116_WALLET_ONCHAIN_WITHDRAW",
+            "SPORK_117_EXCHANGE_VENUE_FAILOVER",
+            "SPORK_118_ANOMALY_HARD_ENFORCE",
+            "SPORK_119_POR_PUBLIC_EXPORT",
+            "SPORK_120_GUIDED_TRADE_EXECUTE",
+            "SPORK_121_WITHDRAW_WHITELIST_REQUIRED",
+        ],
     }
 
 
-# Threshold / numeric sporks are not unix activation times.
-_THRESHOLD_SPORKS = frozenset({
-    "SPORK_5_MAX_VALUE",
-    "SPORK_104_MAX_BLOCK_TIME",
-})
-
-_SPORK_INTELLIGENCE: Dict[str, Dict[str, str]] = {
-    "SPORK_2_SWIFTTX": {
-        "summary": "Instant transaction (SwiftTX) relay",
-        "surface": "daemon",
-    },
-    "SPORK_3_SWIFTTX_BLOCK_FILTERING": {
-        "summary": "Filter SwiftTX conflicts in blocks",
-        "surface": "daemon",
-    },
-    "SPORK_5_MAX_VALUE": {
-        "summary": "Max SwiftTX value threshold (coins)",
-        "surface": "daemon",
-    },
-    "SPORK_6_ENABLE_DIP0001": {
-        "summary": "DIP0001 transaction size rules",
-        "surface": "daemon",
-    },
-    "SPORK_7_MASTERNODE_SCANNING": {
-        "summary": "Masternode list scanning",
-        "surface": "daemon",
-    },
-    "SPORK_8_MASTERNODE_PAYMENT_ENFORCEMENT": {
-        "summary": "Enforce masternode block payments",
-        "surface": "daemon",
-    },
-    "SPORK_9_MASTERNODE_BUDGET_ENFORCEMENT": {
-        "summary": "Enforce masternode budget payments",
-        "surface": "daemon",
-    },
-    "SPORK_10_MASTERNODE_PAY_UPDATED_NODES": {
-        "summary": "Prefer payments to updated nodes",
-        "surface": "daemon",
-    },
-    "SPORK_13_ENABLE_SUPERBLOCKS": {
-        "summary": "Superblock budget windows",
-        "surface": "daemon",
-    },
-    "SPORK_14_NEW_PROTOCOL_ENFORCEMENT": {
-        "summary": "Require peers on the new protocol",
-        "surface": "daemon",
-    },
-    "SPORK_15_NEW_PROTOCOL_ENFORCEMENT_2": {
-        "summary": "Second protocol enforcement stage",
-        "surface": "daemon",
-    },
-    "SPORK_16_ZEROCOIN_MAINTENANCE_MODE": {
-        "summary": "Zerocoin maintenance kill-switch",
-        "surface": "daemon",
-    },
-    "SPORK_17_QUORUM_DKG_ENABLED": {
-        "summary": "Quorum distributed key generation",
-        "surface": "daemon",
-    },
-    "SPORK_18_ENABLE_VOTING_SYSTEM": {
-        "summary": "On-chain voting / governance",
-        "surface": "daemon",
-    },
-    "SPORK_19_CHAINLOCKS_ENABLED": {
-        "summary": "ChainLocks finality",
-        "surface": "daemon",
-    },
-    "SPORK_20_DEVELOPER_PAYMENT_ENFORCEMENT": {
-        "summary": "Developer payment enforcement",
-        "surface": "daemon",
-    },
-    "SPORK_21_QUORUM_ALL_CONNECTED": {
-        "summary": "Require full quorum connectivity",
-        "surface": "daemon",
-    },
-    "SPORK_22_ENABLE_TX_COMPRESSION": {
-        "summary": "Transaction compression",
-        "surface": "daemon",
-    },
-    "SPORK_23_QUORUM_POSE": {
-        "summary": "Proof-of-service quorum checks",
-        "surface": "daemon",
-    },
-    "SPORK_24_ENABLE_SIPHASH": {
-        "summary": "SipHash address hashing",
-        "surface": "daemon",
-    },
-    "SPORK_25_ENABLE_MASTERNODER2_SERVER": {
-        "summary": "MasterNoder2 server feature set",
-        "surface": "daemon",
-    },
-    "SPORK_28_ENABLE_TIMELOCK": {
-        "summary": "Timelock transactions",
-        "surface": "daemon",
-    },
-    "SPORK_29_ENABLE_ANONYMITY": {
-        "summary": "Anonymity / privacy features",
-        "surface": "daemon",
-    },
-    "SPORK_101_SERVICES_ENFORCEMENT": {
-        "summary": "Service bit enforcement",
-        "surface": "daemon",
-    },
-    "SPORK_104_MAX_BLOCK_TIME": {
-        "summary": "Max block time threshold (seconds)",
-        "surface": "daemon",
-    },
-    "SPORK_106_STAKING_SKIP_MN_SYNC": {
-        "summary": "Allow staking before full MN sync",
-        "surface": "daemon",
-    },
-    "SPORK_109_FORCE_ENABLED_VOTED_MASTERNODE": {
-        "summary": "Force enabled state for voted masternodes",
-        "surface": "daemon",
-    },
-    "SPORK_110_FORCE_ENABLED_MASTERNODE_PAYMENT": {
-        "summary": "Force masternode payment enablement",
-        "surface": "daemon",
-    },
-    "SPORK_111_ALLOW_DUPLICATE_MN_IPS": {
-        "summary": "Allow duplicate masternode IPs",
-        "surface": "daemon",
-    },
-    "SPORK_112_EXCHANGE_LIVE_TRADING": {
-        "summary": "Live cross-venue exchange trading",
-        "surface": "site+daemon",
-    },
-    "SPORK_113_CASINO_REAL_MONEY": {
-        "summary": "Casino real-money MN2 stakes",
-        "surface": "site+daemon",
-    },
-    "SPORK_114_PAYOUT_LIVE": {
-        "summary": "Live exchange payouts and sweeps",
-        "surface": "site+daemon",
-    },
-    "SPORK_115_MAINTENANCE_MODE": {
-        "summary": "Platform maintenance kill-switch",
-        "surface": "site+daemon",
-    },
-}
-
-
-def _spork_kind(name: str) -> str:
-    if name in _THRESHOLD_SPORKS:
-        return "threshold"
-    return "gate"
-
-
-def _spork_source(name: str, value: int) -> str:
-    overrides = _override_values()
-    if name in overrides:
-        return "override"
-    if name in (_cache.get("values") or {}):
-        return "rpc"
-    return "default"
-
-
-def spork_catalog_snapshot(*, now: Optional[int] = None, force_refresh: bool = True) -> Dict[str, Any]:
-    """
-    Read-only intelligence snapshot for every known spork.
-    Refreshes RPC cache once (2s timeout) unless overrides are set.
-    """
-    ts = int(now if now is not None else time.time())
-    if force_refresh:
-        _refresh_cache(now=ts, force=True)
-    rows = []
-    for name, wire_id in sorted(SPORK_IDS.items(), key=lambda kv: kv[1]):
-        value = spork_value(name, now=ts)
-        kind = _spork_kind(name)
-        meta = _SPORK_INTELLIGENCE.get(name) or {}
-        active = is_spork_active(value, now=ts) if kind == "gate" else False
-        rows.append({
-            "name": name,
-            "id": wire_id,
-            "value": int(value),
-            "default": int(SPORK_DEFAULTS.get(name, SPORK_OFF)),
-            "active": active,
-            "off": is_spork_off(value) if kind == "gate" else False,
-            "kind": kind,
-            "source": _spork_source(name, value),
-            "summary": meta.get("summary") or "",
-            "surface": meta.get("surface") or "daemon",
-        })
-    return {
-        "success": True,
-        "gates_enabled": gates_enabled(),
-        "count": len(rows),
-        "sporks": rows,
-        "gates": gate_status(now=ts),
-        "as_of": ts,
-    }
+def services_enforcement_active(*, now: Optional[int] = None) -> bool:
+    """SPORK_101 — advisory for ops mesh (X-09): services enforcement expected on."""
+    if not gates_enabled():
+        return False
+    return spork_is_active("SPORK_101_SERVICES_ENFORCEMENT", now=now, default=True)
 
 
 def unused_and_new_spork_recap() -> Dict[str, Any]:
     """Inventory for ops: unused-by-app, fixed holds, gaps, and new wallet gates."""
     app_gated = {
-        name
-        for name, wire_id in SPORK_IDS.items()
-        if wire_id >= 10112
+        "SPORK_112_EXCHANGE_LIVE_TRADING",
+        "SPORK_113_CASINO_REAL_MONEY",
+        "SPORK_114_PAYOUT_LIVE",
+        "SPORK_115_MAINTENANCE_MODE",
+        "SPORK_116_WALLET_ONCHAIN_WITHDRAW",
+        "SPORK_117_EXCHANGE_VENUE_FAILOVER",
+        "SPORK_118_ANOMALY_HARD_ENFORCE",
+        "SPORK_119_POR_PUBLIC_EXPORT",
+        "SPORK_120_GUIDED_TRADE_EXECUTE",
+        "SPORK_121_WITHDRAW_WHITELIST_REQUIRED",
     }
     # Fixed: previously unused-by-app but now advisory on the exchange wallet surface.
     fixed_advisory = {
@@ -517,9 +451,8 @@ def unused_and_new_spork_recap() -> Dict[str, Any]:
         },
     }
     intentional_hold = {
-        name: "default_off_until_ops"
-        for name, wire_id in SPORK_IDS.items()
-        if wire_id in (10112, 10114)
+        "SPORK_112_EXCHANGE_LIVE_TRADING": "default_off_until_ops",
+        "SPORK_114_PAYOUT_LIVE": "default_off_until_ops",
     }
     unused = sorted(
         name for name in SPORK_IDS if name not in app_gated and name not in fixed_advisory
