@@ -9,6 +9,12 @@ from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
 
+import pytest
+
+from tests.unit.casino_session_helpers import signed_in_as_body_user  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("signed_in_as_body_user")
+
 _ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 _DATA = os.path.join(_ROOT, "data")
 
@@ -61,7 +67,11 @@ def test_shop_catalog_and_purchase(tmp_path, monkeypatch):
             body = catalog.get_json()
             assert body["success"] is True
             assert body["count"] >= 20
-            item_id = body["items"][0]["id"]
+            sample = body["items"][0]
+            assert "owned" in sample and "purchasable" in sample
+            assert "min_level" in sample and "discounted_price" in sample
+            assert sample["discounted_price"] is not None
+            item_id = sample["id"]
             buy = client.post(
                 "/api/casino/shop/purchase",
                 json={"user_id": "shop-u", "item_id": item_id, "currency": "coins"},
@@ -70,6 +80,19 @@ def test_shop_catalog_and_purchase(tmp_path, monkeypatch):
             assert buy.get_json()["success"] is True
             owned = client.get("/api/casino/shop/owned?user_id=shop-u")
             assert owned.get_json()["count"] >= 1
+
+
+def test_shop_rtp_audit_summary_is_readable_json(tmp_path, monkeypatch):
+    app = _casino_app(tmp_path, monkeypatch)
+    with app.test_client() as client:
+        resp = client.get("/api/casino/shop/rtp-audit")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    assert body["ok"] is True
+    assert body["violations"] == []
+    assert body["item_count"] >= 20
+    assert "cosmetic" in body["policy"].lower()
 
 
 def test_trophies_list(tmp_path, monkeypatch):
@@ -104,6 +127,31 @@ def test_rival_board_and_races(tmp_path, monkeypatch):
         assert len(races.get_json()["races"]) >= 3
         crew = client.get("/api/casino/crew-leaderboard?user_id=rival-u")
         assert crew.status_code == 200
+
+
+def test_rival_board_alias_matches_rivals(tmp_path, monkeypatch):
+    app = _casino_app(tmp_path, monkeypatch)
+    with app.test_client() as client:
+        rivals = client.get("/api/casino/rivals?user_id=rival-u&period=week")
+        alias = client.get("/api/casino/rival-board?user_id=rival-u&period=week")
+    assert rivals.status_code == 200
+    assert alias.status_code == 200
+    assert alias.get_json()["success"] is True
+    assert set(alias.get_json()) == set(rivals.get_json())
+
+
+def test_casino_lootbox_route_is_not_registered(tmp_path, monkeypatch):
+    """KTD5: no casino lootbox surface ships (and no 501 stub)."""
+    app = _casino_app(tmp_path, monkeypatch)
+    rules = {rule.rule for rule in app.url_map.iter_rules()}
+    assert "/api/casino/lootbox/open" not in rules
+    with app.test_client() as client:
+        assert client.post("/api/casino/lootbox/open", json={}).status_code == 404
+
+
+def test_casino_expansion_plan_no_longer_advertises_lootbox_open():
+    with open(os.path.join(_ROOT, "docs", "CASINO_EXPANSION_PLAN.md"), encoding="utf-8") as fh:
+        assert "/lootbox/open" not in fh.read()
 
 
 def test_dice_duel_create(tmp_path, monkeypatch):

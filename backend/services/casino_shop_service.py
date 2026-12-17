@@ -58,14 +58,49 @@ def _find_item(item_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _casino_level(user_id: Optional[str]) -> int:
+    if not user_id:
+        return 1
+    try:
+        from backend.services import casino_progression
+        profile = casino_progression.get_profile(user_id)
+        xp = profile.get("xp") if isinstance(profile.get("xp"), dict) else {}
+        return max(1, int(xp.get("level") or 1))
+    except Exception:
+        return 1
+
+
+def _discounted_price(base: int, level: int) -> int:
+    """Level discount for coin prices (capped at 25%), matching casino_earnings_service."""
+    if base <= 0:
+        return 0
+    discount = min(0.25, max(0, (level - 4) * 0.02))
+    return max(0, int(round(base * (1 - discount))))
+
+
 def list_catalog(user_id: Optional[str] = None) -> Dict[str, Any]:
     owned = set(_load_owned().get(user_id or "", []) or [])
+    level = _casino_level(user_id)
     items = []
     for item in _load_catalog().get("items") or []:
         if not isinstance(item, dict):
             continue
-        items.append({**item, "owned": item.get("id") in owned})
-    return {"success": True, "items": items, "count": len(items)}
+        iid = item.get("id")
+        min_lv = int(item.get("min_level") or 1)
+        raw_price = item.get("price_coins")
+        try:
+            base = int(raw_price) if raw_price is not None else None
+        except (TypeError, ValueError):
+            base = None
+        discounted = _discounted_price(base, level) if base is not None else None
+        items.append({
+            **item,
+            "owned": iid in owned,
+            "min_level": min_lv,
+            "purchasable": bool(iid) and level >= min_lv and iid not in owned,
+            "discounted_price": discounted,
+        })
+    return {"success": True, "items": items, "count": len(items), "user_level": level}
 
 
 def list_owned(user_id: str) -> Dict[str, Any]:
@@ -95,6 +130,17 @@ def purchase(user_id: str, item_id: str, currency: str = "coins") -> Dict[str, A
     if currency == "fiat":
         currency = "usd"
 
+    level = _casino_level(user_id)
+    min_lv = int(item.get("min_level") or 1)
+    if level < min_lv:
+        return {
+            "success": False,
+            "error": f"Requires casino level {min_lv}",
+            "code": "LEVEL_LOCKED",
+            "min_level": min_lv,
+            "user_level": level,
+        }
+
     with _LOCK:
         owned = _load_owned()
         user_owned = set(owned.get(user_id) or [])
@@ -109,6 +155,9 @@ def purchase(user_id: str, item_id: str, currency: str = "coins") -> Dict[str, A
         price = item.get("price_coins")
     if price is None or float(price) <= 0:
         return {"success": False, "error": "Invalid price"}
+    # Coin purchases use the same level discount the catalog advertises.
+    if currency == "coins":
+        price = _discounted_price(int(price), level)
 
     try:
         from backend.services.casino_service import _apply_balance_delta, _normalize_currency, _validate_bet

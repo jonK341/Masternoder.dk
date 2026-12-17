@@ -1,9 +1,22 @@
 """Wave 5 casino ideas — video poker ladder and PayPal deposit bundles."""
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
+
+
+@pytest.fixture(autouse=True)
+def _guest_identification_honors_seed(monkeypatch):
+    """Play routes are session-bound; anonymous test clients claim a user_id via the body."""
+    from backend.services.user_identification import user_identification
+
+    def _fake(request_obj=None, localstorage_user_id=None):
+        return {"success": True, "user_id": localstorage_user_id or "ident-user"}
+
+    monkeypatch.setattr(user_identification, "identify_or_create_user", _fake)
 
 
 def _wave5_app(tmp_path, monkeypatch):

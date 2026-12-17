@@ -265,7 +265,12 @@ def client(dbapp, tmp_path, monkeypatch):
     awarded = []
     monkeypatch.setattr(upd.unified_points_db, "add_points",
                         lambda uid, kind, amount, source="system", metadata=None: awarded.append((uid, kind, amount, source)) or {})
-    monkeypatch.setattr("backend.services.mn2_onchain_wallet.ensure_user_address", lambda uid: None, raising=False)
+    # provision_signup_deposit_address() reads .get() on the result, so the stub must return a dict.
+    monkeypatch.setattr(
+        "backend.services.mn2_onchain_wallet.ensure_user_address",
+        lambda uid: {"success": True, "deposit_address": "LGR" + str(uid), "ledger_only": True},
+        raising=False,
+    )
     # Side effects that boot extra Flask apps are not under test and made the first create
     # take >15 s (the CI per-test timeout).
     import backend.services.unified_points_sync as ups

@@ -23,10 +23,21 @@
     if (!isUsable(id)) return false;
     var value = String(id).trim();
     try {
+      var previous = '';
+      try {
+        var rawPrev = global.localStorage.getItem(KEYS[0]);
+        if (isUsable(rawPrev)) previous = rawPrev.trim();
+      } catch (ePrev) { /* ignore */ }
       for (var i = 0; i < KEYS.length; i++) {
         if (global.localStorage.getItem(KEYS[i]) !== value) global.localStorage.setItem(KEYS[i], value);
       }
       try { global.localStorage.removeItem(LOGOUT_FLAG); } catch (e0) { /* ignore */ }
+      // Same-tab listeners (e.g. casino.js) need a signal; storage events only fire cross-tab.
+      if (previous !== value && global.dispatchEvent) {
+        try {
+          global.dispatchEvent(new CustomEvent('mn:login', { detail: { userId: value } }));
+        } catch (eLogin) { /* ignore */ }
+      }
       return true;
     } catch (e) { return false; }
   }

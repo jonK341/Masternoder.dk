@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
 
 from backend.services.account_resolution_service import resolve_user_id
+from backend.services.points_api_auth import session_uid
+from backend.services.user_identification import user_identification
 import backend.services.casino_service as casino_service
 
 
@@ -19,9 +21,115 @@ _MARKETING_PATH = os.path.join(
     "casino_marketing.json",
 )
 
+# Play / reward mutators resolve identity from the session. Deposits, withdrawals,
+# callbacks and ops routes keep their own auth and are intentionally not listed here.
+_SESSION_BOUND_PREFIXES = (
+    "/api/casino/play/",
+    "/api/casino/duels/",
+    "/api/casino/crash-crew/",
+    "/api/casino/keno-syndicate/",
+)
+_SESSION_BOUND_PATHS = frozenset({
+    "/api/casino/quests/claim",
+    "/api/casino/double-or-nothing",
+    "/api/casino/daily-wheel/spin",
+    "/api/casino/shop/purchase",
+    "/api/casino/tournaments/join",
+    "/api/casino/blackjack-tournaments/join",
+    "/api/casino/streak-shield/apply",
+    "/api/casino/coupons/redeem",
+    "/api/casino/coupons/redeem-lab",
+    # Real-money / reward / fairness mutators: never trust a client-named user_id.
+    "/api/casino/mn2/buyin",
+    "/api/casino/social/referral/daily-share",
+    "/api/casino/social/referral/register",
+    "/api/casino/fairness/client-seed",
+    "/api/casino/fairness/rotate",
+})
+
+
+# Own-state reads that must agree with the session instead of trusting a query user_id.
+_SESSION_BOUND_READ_PATHS = frozenset({"/api/casino/daily-wheel"})
+
+
+def _is_session_bound_request() -> bool:
+    path = request.path
+    if request.method == "GET":
+        return path in _SESSION_BOUND_READ_PATHS
+    if request.method != "POST":
+        return False
+    return path in _SESSION_BOUND_PATHS or path.startswith(_SESSION_BOUND_PREFIXES)
+
+
+def _claimed_user_ids() -> list:
+    """user_id values the client put in the query string or JSON body (default_user ignored)."""
+    claimed = [request.args.get("user_id")]
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        claimed.append(data.get("user_id"))
+    cleaned = [str(c).strip() for c in claimed if c is not None and str(c).strip()]
+    return [c for c in cleaned if c.lower() != "default_user"]
+
+
+def _mismatch_response():
+    return jsonify({
+        "success": False,
+        "error": "user_id does not match the signed-in or identified account.",
+        "code": "USER_MISMATCH",
+    }), 403
+
+
+def _identify_guest_user_id(claimed_ids: list) -> str:
+    """Anonymous identity via identification, seeding the browser MnUserId as localStorage.
+
+    Casino clients send ``user_id`` (not ``localstorage_user_id``). Seeding uses the same
+    rules as ``/api/user/identify``: an existing, non-password-protected id wins over a
+    stale fingerprint so reads (query user_id) and writes hit the same account. A claim
+    that fails those rules is ignored and fingerprint/default identification applies.
+    """
+    seed = claimed_ids[0] if claimed_ids else None
+    result = user_identification.identify_or_create_user(request, localstorage_user_id=seed)
+    if result.get("success") and result.get("user_id"):
+        return str(result["user_id"]).strip()
+    return resolve_user_id(from_body=False, from_query=False, use_session=False)
+
+
+@casino_bp.before_request
+def _enforce_session_identity():
+    """Session wins; anonymous claims must match identification (no silent A/B split)."""
+    if not _is_session_bound_request():
+        return None
+    signed_in = session_uid()
+    claimed = _claimed_user_ids()
+    if signed_in:
+        if any(c != signed_in for c in claimed):
+            return _mismatch_response()
+        return None
+    # Guest: refuse when the client labels the request as user A but identification
+    # resolves to B (password-protected / unknown claim + different fingerprint).
+    if claimed:
+        acting = _identify_guest_user_id(claimed)
+        if any(c != acting for c in claimed):
+            return _mismatch_response()
+    return None
+
+
+def _resolve_session_bound_user_id() -> str:
+    """Session user when signed in; otherwise identification (MnUserId-seeded for guests)."""
+    signed_in = session_uid()
+    if signed_in:
+        return signed_in
+    return _identify_guest_user_id(_claimed_user_ids())
+
 
 def _resolve_casino_user_id(from_body: bool = False, from_query: bool = True) -> str:
-    """Use explicit user_id from the client; accept default_user without re-identification."""
+    """Use explicit user_id from the client; accept default_user without re-identification.
+
+    On session-bound play/reward routes, from_body/from_query are ignored and the
+    session (or identification/default) wins — client-supplied user_id is never trusted.
+    """
+    if _is_session_bound_request():
+        return _resolve_session_bound_user_id()
     uid = None
     if from_query:
         uid = request.args.get("user_id")
@@ -487,8 +595,38 @@ def casino_rps_counter_pick():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+_LEGACY_SLOT_SUCCESSOR = "/api/casino/play/slot"
+# Default Sunset (RFC 8594). Override with casino_config.json key legacy_slot_sunset
+# or env CASINO_LEGACY_SLOT_SUNSET (HTTP-date string).
+_LEGACY_SLOT_SUNSET_DEFAULT = "Wed, 30 Jun 2027 23:59:59 GMT"
+
+
+def _legacy_slot_sunset() -> str:
+    env = (os.environ.get("CASINO_LEGACY_SLOT_SUNSET") or "").strip()
+    if env:
+        return env
+    try:
+        raw = (casino_service._load_config() or {}).get("legacy_slot_sunset")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    except Exception:
+        pass
+    return _LEGACY_SLOT_SUNSET_DEFAULT
+
+
+def _legacy_slot_response(result: dict):
+    """Legacy slot-classic/slot-diamond aliases: same payload as play/slot plus deprecation headers (KTD6)."""
+    response = jsonify(result)
+    response.status_code = 200 if result.get("success") else 400
+    response.headers["Deprecation"] = "true"
+    response.headers["Sunset"] = _legacy_slot_sunset()
+    response.headers["Link"] = f'<{_LEGACY_SLOT_SUCCESSOR}>; rel="successor-version"'
+    return response
+
+
 @casino_bp.route("/api/casino/play/slot-classic", methods=["POST"])
 def casino_slot_classic():
+    """Deprecated alias: use POST /api/casino/play/slot with slot_id=slot_classic."""
     try:
         data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
@@ -497,13 +635,14 @@ def casino_slot_classic():
             bet=data.get("bet"),
             currency=_currency_from_body(data),
         )
-        return jsonify(result), 200 if result.get("success") else 400
+        return _legacy_slot_response(result)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
 @casino_bp.route("/api/casino/play/slot-diamond", methods=["POST"])
 def casino_slot_diamond():
+    """Deprecated alias: use POST /api/casino/play/slot with slot_id=slot_diamond."""
     try:
         data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
@@ -512,7 +651,7 @@ def casino_slot_diamond():
             bet=data.get("bet"),
             currency=_currency_from_body(data),
         )
-        return jsonify(result), 200 if result.get("success") else 400
+        return _legacy_slot_response(result)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 
@@ -932,13 +1071,30 @@ def casino_achievements():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
+@casino_bp.route("/api/casino/daily-wheel", methods=["GET"])
+def casino_daily_wheel_status():
+    """Wheel status for the signed-in player: available / already spun / locked."""
+    try:
+        user_id = _resolve_casino_user_id(from_body=False, from_query=True)
+        return jsonify(casino_service.get_daily_wheel_status(user_id)), 200
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+_DAILY_WHEEL_ERROR_STATUS = {
+    "DAILY_WHEEL_LOCKED": 403,
+    "DAILY_WHEEL_CREDIT_FAILED": 500,
+}
+
+
 @casino_bp.route("/api/casino/daily-wheel/spin", methods=["POST"])
 def casino_daily_wheel_spin():
     try:
-        data = request.get_json(silent=True) or {}
         user_id = _resolve_casino_user_id(from_body=True, from_query=True)
         result = casino_service.spin_daily_wheel(user_id)
-        return jsonify(result), 200 if result.get("success") else 400
+        if result.get("success"):
+            return jsonify(result), 200
+        return jsonify(result), _DAILY_WHEEL_ERROR_STATUS.get(result.get("code"), 400)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 
@@ -1027,6 +1183,7 @@ def casino_trophies():
 
 
 @casino_bp.route("/api/casino/rivals", methods=["GET"])
+@casino_bp.route("/api/casino/rival-board", methods=["GET"])
 def casino_rivals():
     try:
         user_id = _resolve_casino_user_id(from_body=False, from_query=True)

@@ -2391,6 +2391,12 @@
     cursor: pointer;
     color: inherit;
 }
+.casino-daily-wheel-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.casino-daily-wheel-status { margin: 0 0 8px; font-size: 0.88rem; opacity: 0.9; }
+.casino-daily-wheel-canvas { display: block; margin: 0 auto 8px; max-width: 100%; height: auto; }
+.casino-rtp-audit { font-size: 0.85rem; }
+.casino-rtp-audit.ok { color: #21d07a; }
+.casino-rtp-audit.violations { color: #ff5470; }
 
 .casino-duel-list { font-size: 0.9rem; margin-top: 8px; }
 .casino-duel-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
