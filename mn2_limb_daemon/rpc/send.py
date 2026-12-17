@@ -7,6 +7,23 @@ from typing import Any
 from mn2_limb_daemon.rpc.client import Mn2RpcClient, RpcError
 
 
+def _spend_unlocked(rpc: Mn2RpcClient) -> bool:
+    """True when wallet can sign spends (unlocked_until > 0 or unencrypted)."""
+    try:
+        info = rpc.getwalletinfo()
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(info, dict):
+        return False
+    if "unlocked_until" not in info:
+        # Unencrypted wallets omit unlocked_until on some forks.
+        return True
+    try:
+        return int(info.get("unlocked_until") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def send_mn2(
     rpc: Mn2RpcClient,
     address: str,
@@ -34,6 +51,11 @@ def send_mn2(
             msg = str(exc).lower()
             if "unencrypted" not in msg and "not encrypted" not in msg:
                 raise RuntimeError(f"wallet_unlock_failed:{exc}") from exc
+    elif not _spend_unlocked(rpc):
+        raise RuntimeError(
+            "wallet_spend_locked: set MN2_WALLET_PASSPHRASE in mn2_limb_daemon/.rpc.env "
+            "(or env), or unlock the wallet for sending in MasterNoder2-QT"
+        )
 
     txid = rpc.sendtoaddress(addr, amt)
     return {

@@ -85,6 +85,10 @@ class Mn2RpcClient:
     def getbalance(self) -> float:
         return float(self.call("getbalance") or 0)
 
+    def getwalletinfo(self) -> dict[str, Any]:
+        info = self.call("getwalletinfo")
+        return info if isinstance(info, dict) else {}
+
     def walletpassphrase(
         self,
         passphrase: str,
