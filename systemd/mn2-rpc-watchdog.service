@@ -1,0 +1,11 @@
+[Unit]
+Description=MN2 RPC watchdog (probe vault RPC; recover work-queue depth)
+After=network-online.target masternoder2d.service mn2-limb-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/html
+Environment=PYTHONPATH=/var/www/html
+ExecStart=/var/www/html/.venv/bin/python /var/www/html/mn2_limb_daemon/scripts/rpc_watchdog.py --fix --loops 2 --sleep 5
+Nice=10

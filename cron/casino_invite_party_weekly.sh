@@ -8,7 +8,7 @@ if [[ -f .venv/bin/python ]]; then
 else
   PY="python3"
 fi
-OPS="${DISCORD_OPS_SECRET:-${ADMIN_OPS_SECRET:-}}"
+OPS="${DISCORD_OPS_SECRET:-${ADMIN_OPS_SECRET:-}}"  # pragma: allowlist secret
 if [[ -z "$OPS" ]]; then
   echo "skip: no OPS secret"
   exit 0

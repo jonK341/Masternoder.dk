@@ -1,0 +1,68 @@
+{
+  "version": "1",
+  "updated": "2026-11-22",
+  "hypothesis": "Traffic is not impossible — prove it by exhausting owned + SEO + social + paid rails until acquisition funnels show sessions.",
+  "shipped_this_wave": [
+    "Frontpage hero + casino drive band CTAs with UTM",
+    "Nav favorites: Casino first + Exchange",
+    "Exchange hero Play Casino + post-swap bridge pulse",
+    "Fund & Play above-fold referral invite",
+    "UTM/ref capture into session + Meta custom events",
+    "Sitemap room deep-links /casino/slots/ /casino/small-games/",
+    "Discord-play redirect preserves UTMs",
+    "Cross-promo: shop, profile, camgirls, podcast, portal strip",
+    "Meta Pixel bootstrap API + meta-pixel.js + standard events",
+    "Invite Party: /r/<code>, welcome coins, party levels, daily share",
+    "Meta Pixel live (1446065114390866) sitewide + noscript",
+    "Ads landing /casino/go + room OG pages slots/small-games/crash",
+    "SEO ping API /api/seo/ping-sitemap + weekly Invite Party prize job",
+    "Opt-in weekly win/referral email digest + cron",
+    "Casino PWA push (sw.js + VAPID subscribe + jackpot/daily hooks)",
+    "TikTok/Reels 9:16 big-win clip export (PNG/MP4)",
+    "Partner/streamer affiliate codes on /r/ + ops CRUD"
+  ],
+  "next_features": [
+    {
+      "id": "meta-ads-pixel-live",
+      "title": "Run $5/day Meta traffic test ads to https://masternoder.dk/casino/go/",
+      "load_on": "Ads Manager (pixel already live)",
+      "priority": 1
+    },
+    {
+      "id": "search-console-sitemap",
+      "title": "Submit https://masternoder.dk/sitemap.xml in Google/Bing Search Console (API ping ready)",
+      "load_on": "ops checklist + GET /api/seo/ping-sitemap",
+      "priority": 1
+    },
+    {
+      "id": "discord-activity-embed",
+      "title": "Discord Activity / bot slash /casino with deep link + weekly win fanout",
+      "load_on": "casino_discord_fanout",
+      "priority": 2
+    },
+    {
+      "id": "share-card-og-refresh",
+      "title": "Per-room OG images (slots / crash / small games) for link previews",
+      "load_on": "static/img/casino",
+      "priority": 2
+    },
+    {
+      "id": "localized-dk-landing",
+      "title": "da-DK casino landing for .dk SEO",
+      "load_on": "casino/index + hreflang",
+      "priority": 4
+    },
+    {
+      "id": "ab-hero-cta",
+      "title": "A/B frontpage primary CTA (Casino vs Generator) by UTM cohort",
+      "load_on": "frontpage JS",
+      "priority": 4
+    },
+    {
+      "id": "play-store-aso",
+      "title": "Casino TWA Play listing screenshots + keyword pack",
+      "load_on": "mobile/casino-twa",
+      "priority": 4
+    }
+  ]
+}

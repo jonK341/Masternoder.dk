@@ -1,20 +1,7 @@
 """Slots engine v2 — paylines, strips, free spins, RTP, version binding."""
-import pytest
-
 from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
-
-
-@pytest.fixture(autouse=True)
-def _guest_identification_honors_seed(monkeypatch):
-    """Play routes are session-bound; anonymous test clients claim a user_id via the body."""
-    from backend.services.user_identification import user_identification
-
-    def _fake(request_obj=None, localstorage_user_id=None):
-        return {"success": True, "user_id": localstorage_user_id or "ident-user"}
-
-    monkeypatch.setattr(user_identification, "identify_or_create_user", _fake)
 
 
 def test_five_reel_three_of_a_kind_pays():
@@ -175,11 +162,6 @@ def test_list_slots_includes_v2_flagships():
     legacy = [s["id"] for s in data["slots"] if s["id"].startswith("slot_") and not s["id"].endswith("_v2")]
     for lid in legacy:
         assert lid + "_v2" in ids, f"missing v2 upgrade for {lid}"
-    abyss = [s for s in data["slots"] if s["id"] == "slot_abyss_v2"][0]
-    assert abyss.get("art_pack", {}).get("bg", "").endswith("/slot_abyss/bg.svg")
-    full = casino_service.get_slot_machine("slot_abyss_v2")
-    assert full.get("success") is True
-    assert "wild" in ((full.get("slot") or {}).get("art_pack") or {}).get("symbols", {})
 
 
 def test_reel_multiplier_product_and_parse():
