@@ -125,3 +125,4 @@ masternoder2.conf
 masternode.conf
 .env.*
 !.env.example
+data/crypto_exchange/profit_daemon_jon_tech.json
