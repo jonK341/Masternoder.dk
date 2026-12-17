@@ -105,6 +105,11 @@ def _tune_connectors(*, xeggex_ok: bool = False, xeggex_reason: str = "") -> Non
         vid = str(v.get("id") or "")
         if vid == "binance":
             v["quote"] = binance_quote
+            v["live_trading"] = True
+            v["enabled"] = True
+        elif vid == "nonkyc":
+            v["live_trading"] = True
+            v["enabled"] = True
         elif vid == "xeggex":
             if xeggex_ok:
                 v["live_trading"] = True
@@ -225,6 +230,34 @@ def _tune_profit_path_and_pair_search() -> None:
     _write_json(path, cfg)
 
 
+def _tune_maker_and_market_pack() -> None:
+    """Enable maker buys + Redis market-bus env for the daemon feed loop."""
+    path = os.path.join(ROOT, "data", "exchange_maker_config.json")
+    cfg: dict = {}
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    cfg["execute"] = True
+    cfg["venue"] = str(cfg.get("venue") or "nonkyc").lower()
+    cfg["quote"] = str(cfg.get("quote") or "USDT").upper()
+    symbols = [str(s).upper() for s in (cfg.get("symbols") or []) if str(s).strip()]
+    cfg["symbols"] = symbols or ["XRP", "XLM", "ALGO", "SOL"]
+    sides = [str(s).lower() for s in (cfg.get("sides") or []) if str(s).lower() in ("buy", "sell")]
+    if "buy" not in sides:
+        sides = ["buy"] + sides
+    if "sell" not in sides:
+        sides.append("sell")
+    cfg["sides"] = sides
+    cfg["clip_usd"] = float(cfg.get("clip_usd") or 12.0)
+    if cfg["clip_usd"] > 15:
+        # Keep clips small until NonKYC quote float is healthy.
+        cfg["clip_usd"] = 12.0
+    cfg["yield_to_ladder"] = True
+    _write_json(path, cfg)
+    _ensure_env_flag("EXCHANGE_REDIS_URL", os.environ.get("EXCHANGE_REDIS_URL", "redis://127.0.0.1:6379/0"))
+    _ensure_env_flag("EXCHANGE_DAEMON_OWNS_BOOK", "1")
+
+
 def _tune_treasury_and_payout() -> None:
     tpath = os.path.join(ROOT, "data", "exchange_treasury_config.json")
     with open(tpath, encoding="utf-8") as fh:
@@ -260,16 +293,29 @@ def main() -> int:
 
     load_dotenv()
     _ensure_env_flag("EXCHANGE_ARBITRAGE_LIVE", "1")
+    _ensure_env_flag("EXCHANGE_CROSS_TRADE_LIVE", "1")
+    _ensure_env_flag("EXCHANGE_GRID_LIVE", "1")
     _ensure_env_flag("EXCHANGE_ROTATION_LIVE", "1")
+    _ensure_env_flag("EXCHANGE_TRIANGULAR_LIVE", "1")
+    _ensure_env_flag("MN2_MICRO_CHAIN_LIVE", "1")
+    _ensure_env_flag("EXCHANGE_DAEMON_OWNS_BOOK", "1")
     _ensure_env_flag("EXCHANGE_PROFIT_PAIR_SEARCH", "1")
     _ensure_env_flag("EXCHANGE_PAYOUT_PAYPAL_LIVE", "1")
     _ensure_env_flag("EXCHANGE_PAYOUT_BINANCE_LIVE", "1")
+    _ensure_env_flag("EXCHANGE_DAEMON_MODE", "live")
     _ensure_env_flag("EXCHANGE_PROFIT_PROFILE", "max")
     _ensure_env_flag("EXCHANGE_LIVE_PROFIT_MAX", "1")
     _ensure_env_flag("EXCHANGE_LIVE_MICRO_USD", os.environ.get("EXCHANGE_LIVE_MICRO_USD", "75"))
     _ensure_env_flag("BINANCE_QUOTE", os.environ.get("BINANCE_QUOTE", "USDC"))
     _ensure_env_flag("EXCHANGE_AUTO_PAYPAL_SWEEP", os.environ.get("EXCHANGE_AUTO_PAYPAL_SWEEP", "0"))
     _ensure_env_flag("EXCHANGE_FORCE_IPV4", os.environ.get("EXCHANGE_FORCE_IPV4", "1"))
+    _ensure_env_flag(
+        "MN2_SPORK_OVERRIDE_JSON",
+        os.environ.get(
+            "MN2_SPORK_OVERRIDE_JSON",
+            '{"SPORK_112_EXCHANGE_LIVE_TRADING":1703122560,"SPORK_114_PAYOUT_LIVE":1703122560}',
+        ),
+    )
 
     imported = _import_vault_keys()
     xeggex_ok, xeggex_reason = _probe_xeggex()
@@ -277,6 +323,7 @@ def main() -> int:
     _tune_extended_profit(xeggex_ok=xeggex_ok)
     _tune_ai_trader()
     _tune_profit_path_and_pair_search()
+    _tune_maker_and_market_pack()
     _tune_treasury_and_payout()
 
     if args.fast:

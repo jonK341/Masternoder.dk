@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every local profit daemon in one process (exchange + grid + stuck + casino + micro-chain).
+"""Run every local profit daemon in one process (exchange + grid + stuck + casino + micro-chain + book).
 
 Exchange tick (via exchange_master_daemon.run_once):
   - Cross-venue arbitrage (6+ paper agents + live Binance/NonKYC)
@@ -9,6 +9,12 @@ Exchange tick (via exchange_master_daemon.run_once):
   - User marketplace agents, sales pool, mesh matcher, treasury liquidity
   - PayPal auto-sweep when profit pool is ready
 
+Book loop (daemon-owned; sets EXCHANGE_DAEMON_OWNS_BOOK=1):
+  - Maker quotes + multi-venue ladder (cron limit-tick becomes fallback)
+
+Market feed loop (optional; needs redis + websockets packages):
+  - Binance bookTicker → Redis/file bus for ladder/maker mids
+
 Casino tick (via casino_agent_daemon.run_once):
   - Autonomous casino agents (Nova, Luna, Sage, Ember, Iris)
 
@@ -17,6 +23,7 @@ Profiles (EXCHANGE_PROFIT_PROFILE env or --profile):
   standard  — core extended strategies (default)
   fast      — shorter intervals, aggressive scans
   live-only — exchange live farm only, no casino
+  paypal    — alias of max with PayPal sweep armed (server profile)
 """
 from __future__ import annotations
 
@@ -40,21 +47,39 @@ os.environ.setdefault("PYTHONUNBUFFERED", "1")
 from scripts.daemon_env import daemon_mode_label, load_dotenv
 
 PROFILE_INTERVALS = {
-    "max": {"exchange": 300, "casino": 300, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 45, "circles": 60, "hunter": 20, "pbook": 25, "head": 45, "courier": 60, "latch": 20, "closer": 45, "executor": 30, "datamaxi": 45, "basis": 120, "swing": 300, "momentum": 60, "vwap": 90},
-    "standard": {"exchange": 300, "casino": 300, "fast": 0, "grid": 45, "stuck": 900, "micro": 180, "dual_farm": 60, "circles": 90, "hunter": 30, "pbook": 45, "head": 60, "courier": 90, "latch": 30, "closer": 60, "executor": 45, "datamaxi": 60, "basis": 180, "swing": 600, "momentum": 90, "vwap": 120},
-    "fast": {"exchange": 120, "casino": 180, "fast": 90, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45, "hunter": 15, "pbook": 20, "head": 30, "courier": 45, "latch": 15, "closer": 30, "executor": 20, "datamaxi": 30, "basis": 90, "swing": 180, "momentum": 45, "vwap": 60},
-    "live-only": {"exchange": 180, "casino": 0, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "dual_farm": 30, "circles": 60, "hunter": 15, "pbook": 20, "head": 45, "courier": 45, "latch": 15, "closer": 30, "executor": 25, "datamaxi": 40, "basis": 120, "swing": 300, "momentum": 60, "vwap": 90},
+    # book = ladder + maker (daemon-owned resting strategies; cron becomes fallback).
+    "max": {"exchange": 300, "casino": 300, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "desk": 120, "book": 45},
+    "standard": {"exchange": 300, "casino": 300, "fast": 0, "grid": 45, "stuck": 900, "micro": 180, "desk": 300, "book": 60},
+    "fast": {"exchange": 120, "casino": 180, "fast": 90, "grid": 25, "stuck": 480, "micro": 90, "desk": 90, "book": 30},
+    "live-only": {"exchange": 180, "casino": 0, "fast": 120, "grid": 30, "stuck": 600, "micro": 120, "desk": 60, "book": 45},
+    # Host .env alias: max engines + PayPal sweep + faster order sender (withdraw plan).
+    "paypal": {"exchange": 30, "casino": 300, "fast": 20, "grid": 25, "stuck": 480, "micro": 90, "desk": 60, "book": 30},
 }
 
-# Aggressive live-profit mode (set EXCHANGE_LIVE_PROFIT_MAX=1 in .env)
+_PROFILE_ALIASES = {"paypal": "max"}
+
+# Aggressive live-profit mode (set EXCHANGE_LIVE_PROFIT_MAX=1 in .env).
+# Prefunded gaps die in seconds — keep the order sender near 15–30s (withdraw plan).
 _LIVE_PROFIT_MAX_INTERVALS = {
-    "exchange": 120, "casino": 300, "fast": 60, "grid": 25, "stuck": 480, "micro": 90, "dual_farm": 30, "circles": 45, "hunter": 15, "pbook": 20, "head": 30, "courier": 45, "latch": 15, "closer": 30, "executor": 20, "datamaxi": 40, "basis": 90, "swing": 240, "momentum": 45, "vwap": 60,
+    "exchange": 20,
+    "casino": 300,
+    "fast": 20,
+    "grid": 25,
+    "stuck": 480,
+    "micro": 90,
+    "desk": 60,
+    "book": 30,
 }
+
+
+def _normalize_profile(profile: str) -> str:
+    raw = str(profile or "max").strip().lower() or "max"
+    return _PROFILE_ALIASES.get(raw, raw)
 
 
 def _resolve_intervals(profile: str, iv: dict) -> dict:
     if os.environ.get("EXCHANGE_LIVE_PROFIT_MAX", "").strip().lower() in ("1", "true", "yes", "on"):
-        if profile in ("max", "fast", "live-only"):
+        if profile in ("max", "fast", "live-only", "paypal"):
             return {**iv, **_LIVE_PROFIT_MAX_INTERVALS}
     return iv
 
@@ -113,52 +138,11 @@ def _micro_chain_once() -> Dict[str, Any]:
 
 def _summarize_grid(res: Dict[str, Any]) -> str:
     ticks = res.get("ticks") or []
-    oo = sum(int(t.get("open_orders") or 0) for t in ticks if isinstance(t, dict))
-    parts = [
-        "leg=grid",
-        f"live={not res.get('skipped')}",
-        f"ticks={len(ticks)}",
-        f"open_orders={oo}",
-        f"realized=${float(res.get('realized_pnl_usd') or 0):.2f}",
-    ]
-    thin = res.get("thin_quote_venues") or []
-    if thin:
-        parts.append(f"thin_quote={','.join(thin)}")
-    paused = res.get("paused_venues") or []
-    if paused and not thin:
-        parts.append(f"paused={','.join(paused)}")
-    qa = res.get("quarantined_assets") or []
-    if qa:
-        parts.append(f"quarantine={len(qa)}")
-    if res.get("universe_shrunk"):
-        parts.append(f"universe={res.get('targets_ticked', 0)}/-{res.get('universe_skipped', 0)}")
-    if res.get("reseed_venues"):
-        parts.append(f"reseed={','.join(res.get('reseed_venues') or [])}")
-    if res.get("reason"):
-        parts.append(f"reason={res.get('reason')}")
-    return " ".join(parts)
-
-
-def _summarize_head(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"dec={len(res.get('decisions') or [])}")
-
-
-def _head_once() -> Dict[str, Any]:
-    from backend.services.exchange_profit_head_service import run_head_tick
-    return run_head_tick(force=True)
-
-
-def _head_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] head interval={interval}s (steer arms+legs)", flush=True)
-    while not stop.is_set():
-        try:
-            res = _head_once()
-            summary = _summarize_head(res)
-            print(f"[all-profit] head {summary}", flush=True)
-            _write_heartbeat("head", summary, extra={"head": res.get("limbs")})
-        except Exception as exc:
-            print(f"[all-profit] head error: {exc}", flush=True)
-        stop.wait(max(15, interval))
+    oo = sum(int(t.get("open_orders") or 0) for t in ticks)
+    return (
+        f"live={not res.get('skipped')} ticks={len(ticks)} open_orders={oo} "
+        f"realized=${float(res.get('realized_pnl_usd') or 0):.2f}"
+    )
 
 
 def _summarize_stuck(res: Dict[str, Any]) -> str:
@@ -501,267 +485,6 @@ def _summarize_fast(res: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _summarize_hunter(res: Dict[str, Any]) -> str:
-    top = res.get("top") or {}
-    assigns = res.get("assignments") or []
-    parts = [
-        f"assign={'+'.join(assigns) if assigns else 'hunt'}",
-        f"exec={'yes' if res.get('executed') else 'no'}",
-        f"univ={res.get('universe_size', 0)}",
-        f"qual={res.get('qualifying', 0)}",
-    ]
-    if top.get("net_bps") is not None:
-        parts.append(f"best={float(top['net_bps']):.1f}bps")
-        if top.get("est_profit_usd") is not None:
-            parts.append(f"${float(top['est_profit_usd']):.4f}")
-        parts.append(f"sym={top.get('symbol') or '?'}")
-        parts.append(f"route={top.get('buy_venue') or '?'}→{top.get('sell_venue') or '?'}")
-    bf = res.get("backfill")
-    if isinstance(bf, dict):
-        if bf.get("raised_usd"):
-            parts.append(f"backfill=${float(bf['raised_usd']):.2f}")
-        else:
-            parts.append(f"backfill={bf.get('reason') or ('ok' if bf.get('success') else 'no')}")
-    tech = res.get("technique_executor")
-    if isinstance(tech, dict) and tech.get("applied"):
-        parts.append(f"tech={'+'.join(str(t) for t in tech['applied'][:3])}")
-    if res.get("prefund"):
-        pref = res["prefund"]
-        if pref.get("success"):
-            parts.append("prefund=ok")
-        elif pref.get("steps"):
-            parts.append("prefund=tried")
-    if res.get("skip_reason"):
-        parts.append(f"skip={res.get('skip_reason')}")
-    if res.get("skipped"):
-        parts.append(f"disabled={res.get('reason')}")
-    return " ".join(parts)
-
-
-def _summarize_executor(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"ready={'yes' if res.get('ready') else 'no'} skip={res.get('skip_reason') or '-'}")
-
-
-def _executor_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] technique-executor interval={interval}s (pbook tech → live apply)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_technique_executor_service import run_technique_executor_tick
-
-            res = run_technique_executor_tick()
-            summary = _summarize_executor(res)
-            print(f"[all-profit] executor {summary}", flush=True)
-            _write_heartbeat("executor", summary)
-        except Exception as exc:
-            print(f"[all-profit] executor error: {exc}", flush=True)
-        stop.wait(max(15, interval))
-
-
-def _summarize_datamaxi(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"qual={res.get('qualifying_count', 0)} hand={res.get('handed_to_hunter')}")
-
-
-def _datamaxi_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] datamaxi CEX-CEX playbook interval={interval}s", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_datamaxi_cex_spread_service import run_datamaxi_cex_spread_tick
-
-            res = run_datamaxi_cex_spread_tick()
-            summary = _summarize_datamaxi(res)
-            print(f"[all-profit] datamaxi {summary}", flush=True)
-            _write_heartbeat("datamaxi", summary)
-        except Exception as exc:
-            print(f"[all-profit] datamaxi error: {exc}", flush=True)
-        stop.wait(max(20, interval))
-
-
-def _summarize_basis(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"act={res.get('actionable_count', 0)} skip={res.get('skip_reason') or '-'}")
-
-
-def _basis_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] funding-basis arm interval={interval}s (spot-perp / funding)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_funding_basis_arm_service import run_funding_basis_tick
-
-            res = run_funding_basis_tick()
-            summary = _summarize_basis(res)
-            print(f"[all-profit] basis {summary}", flush=True)
-            _write_heartbeat("basis", summary)
-        except Exception as exc:
-            print(f"[all-profit] basis error: {exc}", flush=True)
-        stop.wait(max(30, interval))
-
-
-def _summarize_swing(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"levels={res.get('count', 0)}")
-
-
-def _swing_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] precision-swing interval={interval}s (pivot S/R discipline)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_precision_swing_service import run_precision_swing_tick
-
-            res = run_precision_swing_tick()
-            summary = _summarize_swing(res)
-            print(f"[all-profit] swing {summary}", flush=True)
-            _write_heartbeat("swing", summary)
-        except Exception as exc:
-            print(f"[all-profit] swing error: {exc}", flush=True)
-        stop.wait(max(60, interval))
-
-
-def _summarize_momentum(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or res.get("skip_reason") or "ok")
-
-
-def _momentum_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] momentum arm interval={interval}s (volume burst + tight stop)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_momentum_arm_service import run_momentum_tick
-
-            res = run_momentum_tick()
-            summary = _summarize_momentum(res)
-            print(f"[all-profit] momentum {summary}", flush=True)
-            _write_heartbeat("momentum", summary)
-        except Exception as exc:
-            print(f"[all-profit] momentum error: {exc}", flush=True)
-        stop.wait(max(20, interval))
-
-
-def _summarize_vwap(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or res.get("skip_reason") or "ok")
-
-
-def _vwap_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] VWAP levels interval={interval}s (intraday S/R vs day volume)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_vwap_arm_service import run_vwap_tick
-
-            res = run_vwap_tick()
-            summary = _summarize_vwap(res)
-            print(f"[all-profit] vwap {summary}", flush=True)
-            _write_heartbeat("vwap", summary)
-        except Exception as exc:
-            print(f"[all-profit] vwap error: {exc}", flush=True)
-        stop.wait(max(30, interval))
-
-
-def _hunter_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] spread-hunter arm interval={interval}s (wide BN↔NK catalog)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_spread_hunter_arm_service import run_spread_hunter_tick
-
-            res = run_spread_hunter_tick()
-            summary = _summarize_hunter(res)
-            print(f"[all-profit] hunter {summary}", flush=True)
-            _write_heartbeat("hunter", summary)
-        except Exception as exc:
-            print(f"[all-profit] hunter error: {exc}", flush=True)
-        stop.wait(max(10, interval))
-
-
-def _summarize_courier(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"moved={'yes' if res.get('moved') else 'no'} skip={res.get('skip_reason') or '-'}")
-
-
-def _courier_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] courier arm interval={interval}s (BN↔NK quote balance)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_courier_arm_service import run_courier_tick
-
-            res = run_courier_tick()
-            summary = _summarize_courier(res)
-            print(f"[all-profit] courier {summary}", flush=True)
-            _write_heartbeat("courier", summary)
-        except Exception as exc:
-            print(f"[all-profit] courier error: {exc}", flush=True)
-        stop.wait(max(20, interval))
-
-
-def _summarize_latch(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"pending={res.get('pending', 0)} fired={'yes' if res.get('fired') else 'no'}")
-
-
-def _latch_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] latch sniper interval={interval}s (skew wait→strike)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_latch_sniper_service import run_latch_tick
-
-            res = run_latch_tick()
-            summary = _summarize_latch(res)
-            print(f"[all-profit] latch {summary}", flush=True)
-            _write_heartbeat("latch", summary)
-        except Exception as exc:
-            print(f"[all-profit] latch error: {exc}", flush=True)
-        stop.wait(max(10, interval))
-
-
-def _summarize_closer(res: Dict[str, Any]) -> str:
-    return str(res.get("summary") or f"open={res.get('open_after', 0)} closed={res.get('closed', 0)} dust={res.get('dust_sold', 0)}")
-
-
-def _closer_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] closer claw interval={interval}s (half-legs + dust)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_closer_claw_service import run_closer_tick
-
-            res = run_closer_tick()
-            summary = _summarize_closer(res)
-            print(f"[all-profit] closer {summary}", flush=True)
-            _write_heartbeat("closer", summary)
-        except Exception as exc:
-            print(f"[all-profit] closer error: {exc}", flush=True)
-        stop.wait(max(15, interval))
-
-
-def _summarize_pbook(res: Dict[str, Any]) -> str:
-    best = res.get("best") or ((res.get("top5") or [{}])[0] if res.get("top5") else {})
-    parts = [
-        f"deals={res.get('deal_count', 0)}",
-        f"qual={res.get('qualifying_count', 0)}",
-    ]
-    if best.get("net_bps") is not None:
-        parts.append(f"best={float(best['net_bps']):.1f}bps")
-        if best.get("est_profit_usd") is not None:
-            parts.append(f"${float(best['est_profit_usd']):.4f}")
-        parts.append(f"sym={best.get('symbol') or '?'}")
-        parts.append(f"tech={best.get('best_technique') or '?'}")
-    if res.get("applied"):
-        parts.append(f"applied={res['applied'].get('technique')}")
-    if res.get("ready_to_exec"):
-        parts.append("ready=yes")
-    if res.get("skip_reason"):
-        parts.append(f"skip={res.get('skip_reason')}")
-    if res.get("skipped"):
-        parts.append(f"disabled={res.get('reason')}")
-    return " ".join(parts)
-
-
-def _pbook_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] profit-order-book leg interval={interval}s (top5 + ledger + techniques)", flush=True)
-    while not stop.is_set():
-        try:
-            from backend.services.exchange_profit_order_book_service import run_profit_order_book_tick
-
-            res = run_profit_order_book_tick()
-            summary = _summarize_pbook(res)
-            print(f"[all-profit] pbook {summary}", flush=True)
-            _write_heartbeat("pbook", summary)
-        except Exception as exc:
-            print(f"[all-profit] pbook error: {exc}", flush=True)
-        stop.wait(max(10, interval))
-
-
 def _summarize_casino(res: Dict[str, Any]) -> str:
     skipped = res.get("skipped") or {}
     skip_bits = [f"{k}={v}" for k, v in list(skipped.items())[:2]]
@@ -797,47 +520,6 @@ def _maybe_hot_pair_prefund(res: Dict[str, Any]) -> None:
                 )
     except Exception:
         pass
-
-
-def _maybe_cycle_circles() -> None:
-    """Always estimate BN↔NK circle profit; execute only when edge clears big-profit gate."""
-    try:
-        from backend.services.venue_cycle_circles_service import maybe_auto_cycle_circles
-
-        outcome = maybe_auto_cycle_circles(force=False)
-        if outcome.get("skipped") and outcome.get("reason") in ("throttled", "circles_disabled"):
-            return
-        best = outcome.get("best_net_bps")
-        est = outcome.get("est_arb_profit_usd")
-        big = outcome.get("big_profit_count")
-        print(
-            f"[all-profit] circles plan best={best}bps est=${est} "
-            f"profitable={outcome.get('profitable_count')} big={big} "
-            f"auto={outcome.get('auto_execute')}",
-            flush=True,
-        )
-        if outcome.get("skipped_exec") and outcome.get("skipped_exec") != "no_big_profit":
-            print(
-                f"[all-profit] circles skip_exec reason={outcome.get('skipped_exec')} "
-                f"top={outcome.get('top_candidate')}",
-                flush=True,
-            )
-        for row in outcome.get("executed") or []:
-            ok = row.get("success")
-            print(
-                f"[all-profit] circles exec {row.get('direction')} {row.get('symbol')} "
-                f"net={row.get('net_bps')}bps est=${row.get('est_profit_usd')} success={ok}",
-                flush=True,
-            )
-    except Exception as exc:
-        print(f"[all-profit] circles error: {exc}", flush=True)
-
-
-def _circles_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] cycle-circles loop interval={interval}s (plan always; exec on big profit)", flush=True)
-    while not stop.is_set():
-        _maybe_cycle_circles()
-        stop.wait(max(20, interval))
 
 
 def _maybe_auto_rotation(res: Dict[str, Any]) -> None:
@@ -901,7 +583,6 @@ def _exchange_loop(interval: int, auto_sweep: bool, profile: str, stop: threadin
             streak = _track_zero_fill_streak(res)
             _maybe_hot_pair_prefund(res)
             _maybe_auto_rotation(res)
-            _maybe_cycle_circles()
             _write_heartbeat("exchange", summary, extra={"zero_fill_streak": streak})
             try:
                 from backend.services.profit_daemon_news_service import maybe_publish_tick_news
@@ -927,45 +608,181 @@ def _fast_loop(interval: int, profile: str, stop: threading.Event) -> None:
             _write_heartbeat("fast", summary)
         except Exception as exc:
             print(f"[all-profit] fast error: {exc}", flush=True)
-        stop.wait(max(30, interval))
+        stop.wait(max(15, interval))
 
 
-def _summarize_dual_farm(res: Dict[str, Any]) -> str:
-    top = res.get("top") or {}
+def _desk_once() -> Dict[str, Any]:
+    from backend.services.exchange_ladder_strategy_improve import run_desk_maintenance_tick
+
+    return run_desk_maintenance_tick()
+
+
+def _book_once() -> Dict[str, Any]:
+    """Daemon-owned resting book: maker quotes + multi-venue ladder."""
+    from backend.services.exchange_ladder_service import run_ladder, write_ladder_log
+    from backend.services.exchange_maker_quote_service import run_maker_quotes, write_maker_log
+    from backend.services.exchange_registry_service import ladder_venues
+
+    # Claim ownership so cron limit-tick skips the same writers (no double-tick).
+    os.environ.setdefault("EXCHANGE_DAEMON_OWNS_BOOK", "1")
+    out: Dict[str, Any] = {"success": True, "owned_by": "all_profit_daemons"}
+    try:
+        maker = run_maker_quotes()
+        write_maker_log(maker)
+        out["maker"] = maker
+    except Exception as exc:
+        out["maker"] = {"success": False, "error": str(exc)[:180]}
+    ladders: Dict[str, Any] = {}
+    for venue in ladder_venues():
+        try:
+            ladder = run_ladder(venue=venue)
+            write_ladder_log(ladder)
+            ladders[venue] = ladder
+        except Exception as exc:
+            ladders[venue] = {"success": False, "error": str(exc)[:180], "venue": venue}
+    out["ladders"] = ladders
+    try:
+        from backend.services.profit_trade_stream_service import append_trade
+
+        mk = out.get("maker") or {}
+        if mk.get("execute") and not mk.get("error"):
+            from backend.services.exchange_maker_quote_service import load_config as load_maker_cfg
+
+            venue = str(mk.get("venue") or load_maker_cfg().get("venue") or "nonkyc")
+            open_n = mk.get("open")
+            if open_n is None:
+                quotes = mk.get("quotes") or []
+                open_n = sum(
+                    1
+                    for q in quotes
+                    if isinstance(q, dict) and (q.get("resting") or (q.get("success") and q.get("coid")))
+                )
+            append_trade(
+                strategy="maker",
+                message=f"open={open_n} · {venue}",
+                mode="live" if mk.get("execute") else "paper",
+                delta_usd=0.0,
+                extra={"venue": venue, "open": open_n},
+            )
+        for venue, row in ladders.items():
+            if not isinstance(row, dict) or row.get("error"):
+                continue
+            open_n = row.get("open")
+            if open_n is None:
+                open_n = row.get("open_orders")
+            if open_n is None:
+                orders = row.get("orders") or {}
+                open_n = len(orders) if isinstance(orders, dict) else 0
+            append_trade(
+                strategy="ladder",
+                message=f"{venue} open={open_n} pnl=${float(row.get('realized_usd') or 0):.2f}",
+                mode="live" if row.get("execute") else "paper",
+                delta_usd=float(row.get("realized_usd") or 0),
+                extra={"venue": venue, "open": open_n},
+            )
+    except Exception:
+        pass
+    return out
+
+
+def _summarize_book(res: Dict[str, Any]) -> str:
+    mk = res.get("maker") or {}
+    mk_open = mk.get("open")
+    if mk_open is None:
+        quotes = mk.get("quotes") or mk.get("placed") or []
+        if isinstance(quotes, list):
+            # Count live/resting quotes, not skipped inventory rows.
+            live = [
+                q for q in quotes
+                if isinstance(q, dict) and (q.get("success") or q.get("resting") or q.get("coid"))
+            ]
+            mk_open = len(live) if live else len(quotes)
+        else:
+            mk_open = "?"
     parts = [
-        f"exec={'yes' if res.get('executed') else 'no'}",
-        f"qual={res.get('external_qualifying', 0)}",
+        f"maker_exec={bool(mk.get('execute'))}",
+        f"maker_open={mk_open}",
     ]
-    if top.get("net_bps") is not None:
-        parts.append(f"best={float(top['net_bps']):.1f}bps")
-        parts.append(f"sym={top.get('symbol') or '?'}")
-        route = f"{top.get('buy_venue') or '?'}→{top.get('sell_venue') or '?'}"
-        parts.append(f"route={route}")
-    if res.get("prefund"):
-        pref = res["prefund"]
-        if pref.get("action") == "prefund_sell":
-            parts.append(f"prefund={pref.get('symbol')}:${pref.get('sell_usd')}")
-        elif pref.get("reason"):
-            parts.append(f"prefund={pref.get('reason')}")
-    if res.get("skip_reason"):
-        parts.append(f"skip={res.get('skip_reason')}")
-    if res.get("skipped"):
-        parts.append(f"disabled={res.get('reason')}")
+    if mk.get("yielded_to_ladder"):
+        parts.append("maker_buys=yielded")
+    if mk.get("error"):
+        parts.append(f"maker_err={str(mk.get('error'))[:40]}")
+    for venue, row in (res.get("ladders") or {}).items():
+        if not isinstance(row, dict):
+            continue
+        if row.get("error"):
+            parts.append(f"{venue}_err={str(row.get('error'))[:40]}")
+            continue
+        open_n = row.get("open")
+        if open_n is None:
+            open_n = row.get("open_orders")
+        if open_n is None:
+            orders = row.get("orders") or {}
+            open_n = len(orders) if isinstance(orders, dict) else "?"
+        parts.append(f"{venue}_open={open_n}")
+        if row.get("realized_usd") is not None:
+            parts.append(f"{venue}_pnl=${float(row.get('realized_usd') or 0):.2f}")
     return " ".join(parts)
 
 
-def _dual_farm_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] dual-farm arm interval={interval}s (BN↔NK + prefund)", flush=True)
+def _feed_loop(stop: threading.Event) -> None:
+    """Binance bookTicker → Redis/file bus (blocks until process exit)."""
+    from backend.services.exchange_market_feed_service import (
+        DEFAULT_SYMBOLS,
+        run_feed_forever,
+        tech_pack_status,
+    )
+    from backend.services.exchange_redis_bus import backend_name
+
+    symbols = [s.strip().upper() for s in (os.environ.get("EXCHANGE_FEED_SYMBOLS") or "").split(",") if s.strip()]
+    symbols = symbols or list(DEFAULT_SYMBOLS)
+    pack = tech_pack_status()
+    speed = ",".join(
+        name for name in ("orjson", "uvloop", "aiohttp") if (pack.get(name) or {}).get("ok")
+    ) or "stdlib"
+    print(
+        f"[all-profit] market-feed bus={backend_name()} json={pack.get('json')} "
+        f"speed=[{speed}] symbols={','.join(symbols)}",
+        flush=True,
+    )
+    _write_heartbeat("feed", f"bus={backend_name()} json={pack.get('json')} speed={speed} symbols={len(symbols)}")
+    # run_feed_forever never returns; daemon thread dies with the process.
     while not stop.is_set():
         try:
-            from backend.services.exchange_dual_farm_arm_service import run_dual_farm_arm_tick
-
-            res = run_dual_farm_arm_tick()
-            summary = _summarize_dual_farm(res)
-            print(f"[all-profit] dual_farm {summary}", flush=True)
-            _write_heartbeat("dual_farm", summary)
+            run_feed_forever(symbols)
         except Exception as exc:
-            print(f"[all-profit] dual_farm error: {exc}", flush=True)
+            print(f"[all-profit] market-feed error: {exc}", flush=True)
+            _write_heartbeat("feed", f"error={exc}")
+            stop.wait(5)
+
+
+def _desk_loop(interval: int, stop: threading.Event) -> None:
+    print(f"[all-profit] desk maintenance loop interval={interval}s", flush=True)
+    while not stop.is_set():
+        try:
+            res = _desk_once()
+            tops = res.get("topups") or []
+            sold = sum(1 for t in tops if (t.get("sells") or []) and not t.get("skipped"))
+            fm = res.get("fill_model") or {}
+            summary = f"topups={len(tops)} sold={sold} fill_model={fm.get('status') or fm.get('reason') or fm.get('error') or '?'}"
+            print(f"[all-profit] desk {summary}", flush=True)
+            _write_heartbeat("desk", summary)
+        except Exception as exc:
+            print(f"[all-profit] desk error: {exc}", flush=True)
+        stop.wait(max(30, interval))
+
+
+def _book_loop(interval: int, stop: threading.Event) -> None:
+    print(f"[all-profit] book (ladder+maker) loop interval={interval}s", flush=True)
+    while not stop.is_set():
+        try:
+            res = _book_once()
+            summary = _summarize_book(res)
+            print(f"[all-profit] book {summary}", flush=True)
+            _write_heartbeat("book", summary)
+        except Exception as exc:
+            print(f"[all-profit] book error: {exc}", flush=True)
+            _write_heartbeat("book", f"error={exc}")
         stop.wait(max(15, interval))
 
 
@@ -989,7 +806,7 @@ def _casino_loop(interval: int, dry_run: bool, stop: threading.Event) -> None:
 
 
 def _grid_loop(interval: int, stop: threading.Event) -> None:
-    print(f"[all-profit] grid leg interval={interval}s (maker stance)", flush=True)
+    print(f"[all-profit] grid loop interval={interval}s", flush=True)
     while not stop.is_set():
         try:
             res = _grid_once()
@@ -1072,8 +889,8 @@ def _warm_flask_for_daemons() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="All profit daemons in one process")
     parser.add_argument("--once", action="store_true", help="Single tick and exit")
-    parser.add_argument("--profile", choices=["max", "standard", "fast", "live-only"], default="max",
-                        help="Profit strategy profile (default: max = everything)")
+    parser.add_argument("--profile", choices=["max", "standard", "fast", "live-only", "paypal"], default="max",
+                        help="Profit strategy profile (default: max = everything; paypal = max + sweep)")
     parser.add_argument("--interval", type=int, default=0, help="Override main exchange interval")
     parser.add_argument("--exchange-interval", type=int, default=0, help="Override exchange interval")
     parser.add_argument("--casino-interval", type=int, default=0, help="Override casino interval")
@@ -1082,76 +899,9 @@ def main() -> int:
     parser.add_argument("--skip-grid", action="store_true", help="Do not run grid bot loop")
     parser.add_argument("--skip-stuck", action="store_true", help="Do not run stuck-inventory strategy")
     parser.add_argument("--skip-micro-chain", action="store_true", help="Do not run portal micro-chain loop")
-    parser.add_argument(
-        "--skip-hunter",
-        action="store_true",
-        help="Do not run spread-hunter arm (wide BN↔NK catalog hunt)",
-    )
-    parser.add_argument(
-        "--skip-pbook",
-        action="store_true",
-        help="Do not run profit order-book leg (top5 hitlist + ledger + techniques)",
-    )
-    parser.add_argument(
-        "--skip-dual-farm",
-        action="store_true",
-        help="Do not run dedicated Binance↔NonKYC dual-farm arm",
-    )
-    parser.add_argument(
-        "--skip-head",
-        action="store_true",
-        help="Do not run profit head (steer arms+legs, kill-shots, learning)",
-    )
-    parser.add_argument(
-        "--skip-courier",
-        action="store_true",
-        help="Do not run courier arm (BN↔NK quote balancer)",
-    )
-    parser.add_argument(
-        "--skip-latch",
-        action="store_true",
-        help="Do not run latch sniper (skew wait→strike)",
-    )
-    parser.add_argument(
-        "--skip-closer",
-        action="store_true",
-        help="Do not run closer claw (half-legs + dust harvest)",
-    )
-    parser.add_argument(
-        "--skip-executor",
-        action="store_true",
-        help="Do not run technique executor loop (pbook tech → live apply)",
-    )
-    parser.add_argument(
-        "--skip-datamaxi",
-        action="store_true",
-        help="Do not run DataMaxi CEX-CEX spread playbook limb",
-    )
-    parser.add_argument(
-        "--skip-basis",
-        action="store_true",
-        help="Do not run Hummingbot-style funding/basis arm",
-    )
-    parser.add_argument(
-        "--skip-swing",
-        action="store_true",
-        help="Do not run precision level swing TA limb",
-    )
-    parser.add_argument(
-        "--skip-momentum",
-        action="store_true",
-        help="Do not run momentum volume-burst arm",
-    )
-    parser.add_argument(
-        "--skip-vwap",
-        action="store_true",
-        help="Do not run VWAP intraday levels limb",
-    )
-    parser.add_argument(
-        "--skip-feed",
-        action="store_true",
-        help="Accepted for systemd start scripts when exchange-feed runs as a separate unit (no-op here)",
-    )
+    parser.add_argument("--skip-desk", action="store_true", help="Do not run desk dust/fill-model maintenance")
+    parser.add_argument("--skip-book", action="store_true", help="Do not run daemon-owned ladder+maker book loop")
+    parser.add_argument("--skip-feed", action="store_true", help="Do not run Binance bookTicker market-feed loop")
     parser.add_argument("--auto-sweep", action="store_true",
                         help="Force PayPal sweep when ready (also set EXCHANGE_AUTO_PAYPAL_SWEEP=1; "
                              "min threshold via EXCHANGE_AUTO_SWEEP_MIN_USD or payout_config min_sweep_usd)")
@@ -1161,34 +911,29 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv()
-    profile = os.environ.get("EXCHANGE_PROFIT_PROFILE") or args.profile
+    requested_profile = str(os.environ.get("EXCHANGE_PROFIT_PROFILE") or args.profile or "max").strip().lower()
+    profile = _normalize_profile(requested_profile)
     os.environ["EXCHANGE_PROFIT_PROFILE"] = profile
-    iv = _resolve_intervals(profile, PROFILE_INTERVALS.get(profile, PROFILE_INTERVALS["standard"]))
+    iv = _resolve_intervals(
+        requested_profile if requested_profile in PROFILE_INTERVALS else profile,
+        PROFILE_INTERVALS.get(requested_profile)
+        or PROFILE_INTERVALS.get(profile)
+        or PROFILE_INTERVALS["standard"],
+    )
     ex_iv = args.exchange_interval or args.interval or iv["exchange"]
     cas_iv = args.casino_interval or args.interval or int(os.environ.get("CASINO_AGENT_INTERVAL") or 0) or iv["casino"]
     fast_iv = iv.get("fast") or 0
     grid_iv = int(os.environ.get("EXCHANGE_GRID_INTERVAL") or 0) or iv.get("grid") or 30
     stuck_iv = int(os.environ.get("EXCHANGE_STUCK_INTERVAL") or 0) or iv.get("stuck") or 600
     micro_iv = int(os.environ.get("MN2_MICRO_CHAIN_INTERVAL") or 0) or iv.get("micro") or 120
-    circles_iv = int(os.environ.get("CYCLE_CIRCLES_INTERVAL_SEC") or 0) or iv.get("circles") or 60
-    hunter_iv = int(os.environ.get("SPREAD_HUNTER_INTERVAL_SEC") or 0) or iv.get("hunter") or 20
-    pbook_iv = int(os.environ.get("PROFIT_BOOK_INTERVAL_SEC") or 0) or iv.get("pbook") or 25
-    dual_iv = int(os.environ.get("DUAL_FARM_INTERVAL_SEC") or 0) or iv.get("dual_farm") or 0
-    head_iv = int(os.environ.get("PROFIT_HEAD_INTERVAL_SEC") or 0) or iv.get("head") or 45
-    courier_iv = int(os.environ.get("COURIER_INTERVAL_SEC") or 0) or iv.get("courier") or 60
-    latch_iv = int(os.environ.get("LATCH_INTERVAL_SEC") or 0) or iv.get("latch") or 20
-    closer_iv = int(os.environ.get("CLOSER_INTERVAL_SEC") or 0) or iv.get("closer") or 45
-    executor_iv = int(os.environ.get("TECH_EXECUTOR_INTERVAL_SEC") or 0) or iv.get("executor") or 30
-    datamaxi_iv = int(os.environ.get("DATAMAXI_INTERVAL_SEC") or 0) or iv.get("datamaxi") or 45
-    basis_iv = int(os.environ.get("FUNDING_BASIS_INTERVAL_SEC") or 0) or iv.get("basis") or 120
-    swing_iv = int(os.environ.get("PRECISION_SWING_INTERVAL_SEC") or 0) or iv.get("swing") or 300
-    momentum_iv = int(os.environ.get("MOMENTUM_INTERVAL_SEC") or 0) or iv.get("momentum") or 60
-    vwap_iv = int(os.environ.get("VWAP_INTERVAL_SEC") or 0) or iv.get("vwap") or 90
+    desk_iv = int(os.environ.get("EXCHANGE_DESK_INTERVAL") or 0) or iv.get("desk") or 120
+    book_iv = int(os.environ.get("EXCHANGE_BOOK_INTERVAL") or 0) or iv.get("book") or 45
     casino_dry_run = _casino_dry_run(args.casino_dry_run)
 
     from scripts.exchange_master_daemon import _auto_sweep_default
 
-    auto_sweep = _auto_sweep_default(args.auto_sweep) or profile == "live-only"
+    # paypal alias keeps max engines but arms sweep like the server profile.
+    auto_sweep = _auto_sweep_default(args.auto_sweep) or profile == "live-only" or requested_profile == "paypal"
     skip_casino = args.skip_casino or profile == "live-only"
 
     if args.once:
@@ -1202,56 +947,10 @@ def main() -> int:
                 out["stuck"] = _stuck_once(apply_grid=True)
             if not args.skip_micro_chain:
                 out["micro_chain"] = _micro_chain_once()
-            if not args.skip_dual_farm:
-                from backend.services.exchange_dual_farm_arm_service import run_dual_farm_arm_tick
-
-                out["dual_farm"] = run_dual_farm_arm_tick(force=True)
-            if not args.skip_hunter:
-                from backend.services.exchange_spread_hunter_arm_service import run_spread_hunter_tick
-
-                out["hunter"] = run_spread_hunter_tick(force=True)
-            if not args.skip_pbook:
-                from backend.services.exchange_profit_order_book_service import run_profit_order_book_tick
-
-                out["pbook"] = run_profit_order_book_tick(force=True)
-            if not args.skip_head:
-                out["head"] = _head_once()
-            if not args.skip_courier:
-                from backend.services.exchange_courier_arm_service import run_courier_tick
-
-                out["courier"] = run_courier_tick(force=True)
-            if not args.skip_latch:
-                from backend.services.exchange_latch_sniper_service import run_latch_tick
-
-                out["latch"] = run_latch_tick(force=True)
-            if not args.skip_closer:
-                from backend.services.exchange_closer_claw_service import run_closer_tick
-
-                out["closer"] = run_closer_tick(force=True)
-            if not args.skip_executor:
-                from backend.services.exchange_technique_executor_service import run_technique_executor_tick
-
-                out["executor"] = run_technique_executor_tick(force=True)
-            if not args.skip_datamaxi:
-                from backend.services.exchange_datamaxi_cex_spread_service import run_datamaxi_cex_spread_tick
-
-                out["datamaxi"] = run_datamaxi_cex_spread_tick(force=True)
-            if not args.skip_basis:
-                from backend.services.exchange_funding_basis_arm_service import run_funding_basis_tick
-
-                out["basis"] = run_funding_basis_tick(force=True)
-            if not args.skip_swing:
-                from backend.services.exchange_precision_swing_service import run_precision_swing_tick
-
-                out["swing"] = run_precision_swing_tick(force=True)
-            if not args.skip_momentum:
-                from backend.services.exchange_momentum_arm_service import run_momentum_tick
-
-                out["momentum"] = run_momentum_tick(force=True)
-            if not args.skip_vwap:
-                from backend.services.exchange_vwap_arm_service import run_vwap_tick
-
-                out["vwap"] = run_vwap_tick(force=True)
+            if not args.skip_desk:
+                out["desk"] = _desk_once()
+            if not args.skip_book:
+                out["book"] = _book_once()
         if not skip_casino and not args.skip_exchange:
             out["casino"] = _casino_once(dry_run=casino_dry_run)
         if args.json:
@@ -1271,40 +970,29 @@ def main() -> int:
                 print(f"[all-profit] stuck {_summarize_stuck(out['stuck'])}", flush=True)
             if "micro_chain" in out:
                 print(f"[all-profit] micro_chain {_summarize_micro(out['micro_chain'])}", flush=True)
-            if "dual_farm" in out:
-                print(f"[all-profit] dual_farm {_summarize_dual_farm(out['dual_farm'])}", flush=True)
-            if "hunter" in out:
-                print(f"[all-profit] hunter {_summarize_hunter(out['hunter'])}", flush=True)
-            if "pbook" in out:
-                print(f"[all-profit] pbook {_summarize_pbook(out['pbook'])}", flush=True)
-            if "head" in out:
-                print(f"[all-profit] head {_summarize_head(out['head'])}", flush=True)
-            if "courier" in out:
-                print(f"[all-profit] courier {_summarize_courier(out['courier'])}", flush=True)
-            if "latch" in out:
-                print(f"[all-profit] latch {_summarize_latch(out['latch'])}", flush=True)
-            if "closer" in out:
-                print(f"[all-profit] closer {_summarize_closer(out['closer'])}", flush=True)
-            if "executor" in out:
-                print(f"[all-profit] executor {_summarize_executor(out['executor'])}", flush=True)
-            if "datamaxi" in out:
-                print(f"[all-profit] datamaxi {_summarize_datamaxi(out['datamaxi'])}", flush=True)
-            if "basis" in out:
-                print(f"[all-profit] basis {_summarize_basis(out['basis'])}", flush=True)
-            if "swing" in out:
-                print(f"[all-profit] swing {_summarize_swing(out['swing'])}", flush=True)
-            if "momentum" in out:
-                print(f"[all-profit] momentum {_summarize_momentum(out['momentum'])}", flush=True)
-            if "vwap" in out:
-                print(f"[all-profit] vwap {_summarize_vwap(out['vwap'])}", flush=True)
+            if "desk" in out:
+                fm = (out["desk"].get("fill_model") or {})
+                print(
+                    f"[all-profit] desk topups={len(out['desk'].get('topups') or [])} "
+                    f"fill_model={fm.get('status') or fm.get('reason') or fm.get('error') or '?'}",
+                    flush=True,
+                )
+            if "book" in out:
+                print(f"[all-profit] book {_summarize_book(out['book'])}", flush=True)
         return 0 if out else 1
 
     stop = threading.Event()
     threads: list[threading.Thread] = []
 
     unified = os.environ.get("UNIFIED_TRADING_DAEMON", "").strip() in ("1", "true", "yes")
+    brand = (os.environ.get("PROFIT_DAEMON_BRAND") or "").strip()
+    if not brand and os.environ.get("PROFIT_DAEMON_JON", "").strip() in ("1", "true", "yes"):
+        brand = "The Profit Daemon Jon"
     print("=" * 72)
-    print("MasterNoder — UNIFIED trading daemon (single process)" if unified else "MasterNoder — ALL profit daemons (single process)")
+    if brand:
+        print(f"{brand} — UNIFIED trading daemon" if unified else f"{brand} — ALL profit engines")
+    else:
+        print("MasterNoder — UNIFIED trading daemon (single process)" if unified else "MasterNoder — ALL profit daemons (single process)")
     print(f"  profile={profile} mode={daemon_mode_label()} auto_sweep={auto_sweep}")
     if not args.skip_exchange:
         print("  exchange engines:")
@@ -1312,50 +1000,34 @@ def main() -> int:
         print(f"    interval={ex_iv}s")
         if fast_iv:
             print(f"    fast rescan interval={fast_iv}s")
-        dual_iv = iv.get("dual_farm") or 0
-        env_dual = os.environ.get("DUAL_FARM_INTERVAL_SEC", "").strip()
-        if env_dual:
-            try:
-                dual_iv = int(float(env_dual))
-            except ValueError:
-                pass
-        if dual_iv and not args.skip_dual_farm:
-            print(f"  dual-farm arm (BN↔NK live + prefund) interval={dual_iv}s")
         if not args.skip_grid:
-            print(f"  grid leg (maker stance) interval={grid_iv}s")
+            print(f"  grid market-maker interval={grid_iv}s")
         if not args.skip_stuck:
             print(f"  stuck inventory → grid strategy interval={stuck_iv}s")
         if not args.skip_micro_chain:
             print(f"  portal micro-chain (MN2) interval={micro_iv}s")
-        print(f"  cycle-circles (profit estimate + big-edge exec) interval={circles_iv}s")
-        if hunter_iv and not args.skip_hunter:
-            print(f"  spread-hunter arm interval={hunter_iv}s")
-        if pbook_iv and not args.skip_pbook:
-            print(f"  profit-order-book leg interval={pbook_iv}s")
-        if head_iv and not args.skip_head:
-            print(f"  profit head (steer body) interval={head_iv}s")
-        if courier_iv and not args.skip_courier:
-            print(f"  courier arm interval={courier_iv}s")
-        if latch_iv and not args.skip_latch:
-            print(f"  latch sniper interval={latch_iv}s")
-        if closer_iv and not args.skip_closer:
-            print(f"  closer claw interval={closer_iv}s")
-        if executor_iv and not args.skip_executor:
-            print(f"  technique-executor interval={executor_iv}s")
-        if datamaxi_iv and not args.skip_datamaxi:
-            print(f"  datamaxi CEX-CEX playbook interval={datamaxi_iv}s")
-        if basis_iv and not args.skip_basis:
-            print(f"  funding-basis arm interval={basis_iv}s")
-        if swing_iv and not args.skip_swing:
-            print(f"  precision-swing interval={swing_iv}s")
-        if momentum_iv and not args.skip_momentum:
-            print(f"  momentum arm interval={momentum_iv}s")
-        if vwap_iv and not args.skip_vwap:
-            print(f"  VWAP levels interval={vwap_iv}s")
+        if not args.skip_desk:
+            print(f"  desk dust/fill-model interval={desk_iv}s")
+        if not args.skip_book:
+            print(f"  book ladder+maker interval={book_iv}s (daemon-owned)")
+        if not args.skip_feed:
+            print("  market-feed Binance bookTicker → Redis/file bus")
     if not skip_casino and not args.skip_exchange:
         dr = "dry_run" if casino_dry_run else "live"
         print(f"  casino agents ({cas_iv}s, {dr})")
     print("=" * 72)
+
+    # Optional Prometheus scrape endpoint (no-op when prometheus_client missing).
+    try:
+        from backend.services.exchange_metrics_service import start_metrics_server
+
+        metrics = start_metrics_server()
+        if metrics.get("ok"):
+            print(f"  metrics :{metrics.get('port')} (prometheus)", flush=True)
+        else:
+            print(f"  metrics skipped ({metrics.get('error')})", flush=True)
+    except Exception as exc:
+        print(f"  metrics skipped ({exc})", flush=True)
 
     if not args.skip_exchange:
         threads.append(threading.Thread(
@@ -1364,17 +1036,6 @@ def main() -> int:
         if fast_iv:
             threads.append(threading.Thread(
                 target=_fast_loop, args=(fast_iv, profile, stop), name="fast", daemon=True,
-            ))
-        dual_iv = iv.get("dual_farm") or 0
-        env_dual = os.environ.get("DUAL_FARM_INTERVAL_SEC", "").strip()
-        if env_dual:
-            try:
-                dual_iv = int(float(env_dual))
-            except ValueError:
-                pass
-        if dual_iv and not args.skip_dual_farm:
-            threads.append(threading.Thread(
-                target=_dual_farm_loop, args=(dual_iv, stop), name="dual_farm", daemon=True,
             ))
         if not args.skip_grid:
             threads.append(threading.Thread(
@@ -1388,56 +1049,17 @@ def main() -> int:
             threads.append(threading.Thread(
                 target=_micro_chain_loop, args=(micro_iv, stop), name="micro_chain", daemon=True,
             ))
-        threads.append(threading.Thread(
-            target=_circles_loop, args=(circles_iv, stop), name="cycle_circles", daemon=True,
-        ))
-        if hunter_iv and not args.skip_hunter:
+        if not args.skip_desk:
             threads.append(threading.Thread(
-                target=_hunter_loop, args=(hunter_iv, stop), name="hunter", daemon=True,
+                target=_desk_loop, args=(desk_iv, stop), name="desk", daemon=True,
             ))
-        if pbook_iv and not args.skip_pbook:
+        if not args.skip_book:
             threads.append(threading.Thread(
-                target=_pbook_loop, args=(pbook_iv, stop), name="pbook", daemon=True,
+                target=_book_loop, args=(book_iv, stop), name="book", daemon=True,
             ))
-        if head_iv and not args.skip_head:
+        if not args.skip_feed:
             threads.append(threading.Thread(
-                target=_head_loop, args=(head_iv, stop), name="head", daemon=True,
-            ))
-        if courier_iv and not args.skip_courier:
-            threads.append(threading.Thread(
-                target=_courier_loop, args=(courier_iv, stop), name="courier", daemon=True,
-            ))
-        if latch_iv and not args.skip_latch:
-            threads.append(threading.Thread(
-                target=_latch_loop, args=(latch_iv, stop), name="latch", daemon=True,
-            ))
-        if closer_iv and not args.skip_closer:
-            threads.append(threading.Thread(
-                target=_closer_loop, args=(closer_iv, stop), name="closer", daemon=True,
-            ))
-        if executor_iv and not args.skip_executor:
-            threads.append(threading.Thread(
-                target=_executor_loop, args=(executor_iv, stop), name="executor", daemon=True,
-            ))
-        if datamaxi_iv and not args.skip_datamaxi:
-            threads.append(threading.Thread(
-                target=_datamaxi_loop, args=(datamaxi_iv, stop), name="datamaxi", daemon=True,
-            ))
-        if basis_iv and not args.skip_basis:
-            threads.append(threading.Thread(
-                target=_basis_loop, args=(basis_iv, stop), name="basis", daemon=True,
-            ))
-        if swing_iv and not args.skip_swing:
-            threads.append(threading.Thread(
-                target=_swing_loop, args=(swing_iv, stop), name="swing", daemon=True,
-            ))
-        if momentum_iv and not args.skip_momentum:
-            threads.append(threading.Thread(
-                target=_momentum_loop, args=(momentum_iv, stop), name="momentum", daemon=True,
-            ))
-        if vwap_iv and not args.skip_vwap:
-            threads.append(threading.Thread(
-                target=_vwap_loop, args=(vwap_iv, stop), name="vwap", daemon=True,
+                target=_feed_loop, args=(stop,), name="feed", daemon=True,
             ))
     if not skip_casino and not args.skip_exchange:
         threads.append(threading.Thread(
