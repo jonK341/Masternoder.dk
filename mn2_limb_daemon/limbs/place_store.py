@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from mn2_limb_daemon.limbs.json_store import read_json_object, write_json_object
 
 
 JOB_STATUSES = (
@@ -31,15 +32,10 @@ class PlaceStore:
             self._write({"jobs": {}})
 
     def _read(self) -> dict[str, Any]:
-        with self.path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
+        return read_json_object(self.path)
 
     def _write(self, data: dict[str, Any]) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-            fh.write("\n")
-        tmp.replace(self.path)
+        write_json_object(self.path, data)
 
     def list_jobs(self) -> list[dict[str, Any]]:
         with self.lock:
