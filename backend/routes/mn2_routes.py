@@ -288,10 +288,12 @@ def mn2_address_book():
 
 @mn2_bp.route("/api/mn2/transfer", methods=["POST"])
 def mn2_transfer():
-    """User-to-user send is an on-chain payment to their deposit address.
+    """User-to-user send.
 
-    The site fee payer covers the miner fee. An external MN2 address uses the
-    withdrawal path (user pays withdrawal_fee unless onchain_fee_payer.pay_external_withdrawal_fee).
+    In ``wallet_mode=ledger`` (default), internal peer sends move in-app balances
+    via the gift/ledger path (no RPC / fee payer required). In ``onchain`` mode,
+    internal sends use site-pays-fee coin control. External chain addresses always
+    use the withdrawal path.
     """
     user_id = resolve_user_id(from_body=False, from_query=False, use_session=True, use_identification=True)
     if not user_id or user_id == "default_user":
@@ -315,16 +317,35 @@ def mn2_transfer():
     except ImportError:
         pass
 
-    from backend.services.mn2_gift_service import looks_like_chain_address
-    from backend.services.mn2_onchain_wallet import ensure_user_address, send_from_user_site_pays_fee
+    from backend.services.mn2_gift_service import looks_like_chain_address, transfer as ledger_transfer
+    from backend.services.mn2_onchain_wallet import ensure_user_address, send_from_user_site_pays_fee, wallet_mode
     from backend.services.mn2_wallet_service import get_address_to_user_map
 
-    mapped = (get_address_to_user_map().get(target) or "").strip()
-    internal = bool(mapped) or not looks_like_chain_address(target)
+    mapped = (get_address_to_user_map(include_ledger=True).get(target) or "").strip()
+    internal = bool(mapped) or (not looks_like_chain_address(target) and not str(target).startswith("LGR"))
+    if str(target).startswith("LGR") and not mapped:
+        return jsonify({
+            "success": False,
+            "error": "Unknown ledger receive id.",
+            "code": "recipient_not_found",
+        }), 400
     if internal:
         recipient = mapped or target
         if recipient == user_id:
             return jsonify({"success": False, "error": "Cannot send to yourself.", "code": "self_transfer"}), 400
+        if wallet_mode() == "ledger":
+            note = str(data.get("note") or data.get("memo") or "")[:200]
+            sent = ledger_transfer(user_id, recipient, amount, note=note)
+            if sent.get("success"):
+                sent["mode"] = "ledger"
+                sent["wallet_mode"] = "ledger"
+                return jsonify(sent), 200
+            status = 400
+            if sent.get("code") in ("auth_required",):
+                status = 401
+            elif sent.get("code") in ("hold_blocked", "cap_exceeded", "daily_cap", "disabled"):
+                status = 403
+            return jsonify(sent), status
         dest = ensure_user_address(recipient)
         if not dest.get("success"):
             return jsonify({"success": False, "error": dest.get("error"), "code": dest.get("code")}), 400

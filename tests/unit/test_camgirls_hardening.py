@@ -338,7 +338,8 @@ def test_explorer_falls_back_when_self_hosted_explorer_is_down(monkeypatch):
     monkeypatch.setattr(st, "_probe_explorer", lambda url: False)
     down = st.explorer_info()
     assert down["degraded"] is True and down["url"].startswith("https://chainz.cryptoid.info")
-    assert down["address_url"].endswith("address.dws?addr={q}")
+    # Chainz Cryptoid expects address.dws?<addr>.htm (not ?addr=).
+    assert down["address_url"].endswith("address.dws?{q}.htm")
     monkeypatch.setattr(st, "_probe_explorer", lambda url: True)
     up = st.explorer_info()
     assert up["degraded"] is False and up["url"] == "https://camgirls.example.test/"
