@@ -19,7 +19,13 @@ from datetime import datetime
 
 from flask import Blueprint, current_app, jsonify, render_template_string, request
 
-from backend.routes.api_lab_routes import category_for, label_for, normalize_category
+from backend.routes.api_lab_routes import (
+    build_catalog,
+    category_for,
+    is_try_safe,
+    label_for,
+    normalize_category,
+)
 from backend.services import ops_auth
 from backend.services.website_benchmark_service import (
     benchmark_urls,
@@ -334,111 +340,97 @@ MONITOR_HTML = """
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>API Monitor — masternoder.dk</title>
+  <title>API Monitor — MasterNoder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
-    :root { --bg: #0d0d0f; --card: #16161a; --text: #e4e4e7; --muted: #71717a; --ok: #22c55e; --err: #ef4444; --accent: #3b82f6; --row: #111113; --border: #252528; }
+    :root {
+      --bg: #061018; --card: rgba(10, 22, 34, 0.92); --text: #e8f1f8; --muted: #8aa0b6;
+      --ok: #2ad4a2; --err: #ef6b78; --accent: #2ad4a2; --border: #1e3348; --ink: #041018;
+    }
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 1.25rem; line-height: 1.45; font-size: 14px; }
-    .header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem; }
-    h1 { font-size: 1.5rem; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
-    .sub { color: var(--muted); font-size: 0.875rem; margin-top: 0.2rem; }
+    body {
+      font-family: "Outfit", system-ui, sans-serif;
+      background:
+        radial-gradient(900px 420px at 8% -8%, rgba(42, 212, 162, 0.16), transparent 55%),
+        radial-gradient(700px 380px at 92% 0%, rgba(56, 140, 210, 0.14), transparent 50%),
+        var(--bg);
+      color: var(--text); margin: 0; padding: 1.25rem; line-height: 1.45; font-size: 14px;
+    }
+    .header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; max-width: 1200px; margin-left: auto; margin-right: auto; }
+    .brand { font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin: 0 0 0.35rem; font-weight: 600; }
+    h1 { font-size: 1.7rem; font-weight: 700; margin: 0; letter-spacing: -0.03em; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin: 0.35rem 0 0; max-width: 40rem; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1rem; text-align: center; }
-    .card .val { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-    .card .lbl { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 0.25rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0.7rem; margin: 0 auto 1rem; max-width: 1200px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 0.85rem 0.9rem; text-align: center; }
+    .card .val { font-size: 1.35rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .card .lbl { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 0.2rem; }
     .card.ok .val { color: var(--ok); }
     .card.fail .val { color: var(--err); }
-    .card.skip .val { color: var(--muted); }
-    .card.total .val { color: var(--text); }
-    .card.ts .val { font-size: 0.9rem; font-weight: 500; color: var(--muted); }
-    .actions { display: flex; align-items: center; gap: 0.5rem; }
-    .btn { padding: 0.45rem 1rem; background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-    .btn:hover { filter: brightness(1.08); }
-    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-    table { width: 100%; border-collapse: collapse; min-width: 520px; }
-    th { text-align: left; padding: 0.6rem 0.85rem; background: #1c1c1f; color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border); }
+    .card.skip .val, .card.ts .val { color: var(--muted); }
+    .actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .btn { padding: 0.5rem 1rem; background: var(--accent); color: var(--ink); border: none; border-radius: 10px; cursor: pointer; font-size: 0.875rem; font-weight: 700; font-family: inherit; }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); font-weight: 600; }
+    .toolbar { display: flex; gap: 0.6rem; flex-wrap: wrap; max-width: 1200px; margin: 0 auto 0.85rem; }
+    input[type="search"], select {
+      background: #081522; color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+      padding: 0.55rem 0.75rem; font: inherit; min-width: 180px;
+    }
+    .wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); max-width: 1200px; margin: 0 auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 640px; }
+    th { text-align: left; padding: 0.6rem 0.85rem; background: #0a1824; color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
     td { padding: 0.5rem 0.85rem; border-bottom: 1px solid var(--border); font-size: 0.875rem; }
     tr:last-child td { border-bottom: none; }
     tr:hover { background: rgba(255,255,255,0.02); }
-    .path { word-break: break-all; font-family: ui-monospace, monospace; font-size: 0.8rem; }
-    .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
-    .badge.ok { background: rgba(34,197,94,0.15); color: var(--ok); }
-    .badge.fail { background: rgba(239,68,68,0.15); color: var(--err); }
-    .badge.pending { background: rgba(113,113,122,0.2); color: var(--muted); }
+    tr.hidden { display: none; }
+    .path { word-break: break-all; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.78rem; }
+    .cat { color: var(--muted); font-size: 0.78rem; }
+    .badge { display: inline-block; padding: 0.18rem 0.5rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; }
+    .badge.ok { background: rgba(42,212,162,0.14); color: var(--ok); }
+    .badge.fail { background: rgba(239,107,120,0.14); color: var(--err); }
+    .badge.pending, .badge.skip { background: rgba(138,160,182,0.15); color: var(--muted); }
     .code-ok { color: var(--ok); font-variant-numeric: tabular-nums; }
     .code-fail { color: var(--err); font-variant-numeric: tabular-nums; }
     .time { font-variant-numeric: tabular-nums; color: var(--muted); }
-    .cat { color: var(--muted); font-size: 0.8rem; text-transform: capitalize; white-space: nowrap; }
-    .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
-    .chip { padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; font-size: 0.75rem; font-weight: 600; }
-    .chip:hover { border-color: var(--accent); color: var(--text); }
-    .chip.active { background: rgba(59,130,246,0.18); border-color: var(--accent); color: var(--text); }
-    #loading { color: var(--muted); font-size: 0.875rem; padding: 0.85rem 1rem; }
-    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; margin-bottom: 1.25rem; }
-    .panel h2 { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; }
-    .panel .hint { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.75rem; }
-    .panel-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
-    .panel input { background: var(--row); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 0.4rem 0.65rem; font-size: 0.85rem; min-width: 160px; }
-    .btn.secondary { background: #27272a; }
-    .btn.ok { background: #15803d; }
-    .module-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.35rem; }
-    .module-list li { font-size: 0.8rem; color: var(--muted); }
-    .module-list strong { color: var(--text); font-weight: 600; }
-    #unit-out, #create-out, #bench-out { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.75rem; background: var(--row); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; max-height: 280px; overflow: auto; color: var(--muted); display: none; }
+    #loading { color: var(--muted); font-size: 0.875rem; padding: 0.85rem 0; max-width: 1200px; margin: 0.6rem auto 0; }
+    .method { font-family: "IBM Plex Mono", monospace; font-size: 0.68rem; font-weight: 600; color: var(--muted); }
+    .try-link { color: var(--accent); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+    .try-link:hover { text-decoration: underline; }
+    a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="header">
     <div>
+      <p class="brand">MasterNoder</p>
       <h1>API Monitor</h1>
-      <p class="sub">masternoder.dk · categorized by API prefix · <a href="{{ base }}/api/">refresh</a></p>
+      <p class="sub">Probe live <code>/api</code> routes. Use <strong>Try</strong> on any row to open that endpoint in API Lab.</p>
     </div>
     <div class="actions">
-      <button class="btn" id="btn-run" onclick="runProbes()">Probe all</button>
+      <a class="btn" href="/api-lab/">Open API Lab</a>
+      <button class="btn ghost" id="btn-other" type="button">Show other</button>
+      <button class="btn ghost" id="btn-run" onclick="runProbes()">Probe visible</button>
     </div>
   </div>
   <div class="cards">
     <div class="card ok"><div class="val" id="ok-count">0</div><div class="lbl">OK</div></div>
     <div class="card fail"><div class="val" id="fail-count">0</div><div class="lbl">Fail</div></div>
     <div class="card skip"><div class="val" id="skip-count">0</div><div class="lbl">Skip</div></div>
-    <div class="card total"><div class="val" id="total-count">0</div><div class="lbl">Total</div></div>
+    <div class="card total"><div class="val" id="total-count">0</div><div class="lbl">Visible</div></div>
     <div class="card ts"><div class="val" id="ts">—</div><div class="lbl">Last check</div></div>
   </div>
-  <div class="panel-row" style="margin-bottom:1rem">
-    <input id="ops-token" type="password" placeholder="Ops token (required in production)" autocomplete="off" style="min-width:220px" />
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Filter path or category" autocomplete="off">
+    <select id="cat"><option value="all">All categories</option></select>
   </div>
-  <div class="panel" id="bench-panel">
-    <h2>Website benchmarks · news / CWV</h2>
-    <p class="hint">Scores pages against web.dev Core Web Vitals, Lighthouse SEO, WCAG 2.2 HTML basics, Open Graph, schema.org NewsArticle, plus allowlisted unit-test suites (ISO/IEC 25010 reliability). Thresholds in <code>data/website_benchmark_standards.json</code> (improvable).</p>
-    <div class="panel-row">
-      <input id="bench-base" type="text" placeholder="Base URL (default: this origin)" style="min-width:220px" />
-      <input id="bench-paths" type="text" placeholder="Paths: /,/news,/profile" style="min-width:200px" />
-      <label style="font-size:0.8rem;color:var(--muted);display:flex;gap:0.35rem;align-items:center"><input id="bench-unit" type="checkbox" checked /> Include unit tests</label>
-      <button class="btn ok" id="btn-bench" type="button">Run website benchmarks</button>
-    </div>
-    <pre id="bench-out"></pre>
-  </div>
-  <div class="panel" id="unit-panel">
-    <h2>Unit tests · user create</h2>
-    <p class="hint">Runs the allowlisted user-accounting pytest suite (create/login/logout/idle/wallet) and can mint a live test user through the same onboarding path.</p>
-    <ul class="module-list" id="unit-modules"></ul>
-    <div class="panel-row">
-      <button class="btn ok" id="btn-unit" type="button">Run user unit tests</button>
-      <button class="btn secondary" id="btn-unit-monitor" type="button">Run monitor category tests</button>
-      <input id="create-username" type="text" placeholder="Display name (optional)" maxlength="48" />
-      <input id="create-userid" type="text" placeholder="user_id (optional)" maxlength="64" />
-      <button class="btn" id="btn-create" type="button">Create test user</button>
-    </div>
-    <pre id="unit-out"></pre>
-    <pre id="create-out"></pre>
-  </div>
-  <div class="filters" id="cat-filters" aria-label="Filter by category"></div>
   <div class="wrap">
     <table>
-      <thead><tr><th>Category</th><th>Endpoint</th><th>Status</th><th>Code</th><th>Time</th></tr></thead>
+      <thead><tr><th>Method</th><th>Endpoint</th><th>Category</th><th>Lab</th><th>Status</th><th>Code</th><th>Time</th></tr></thead>
       <tbody id="tbody"></tbody>
     </table>
   </div>
@@ -446,127 +438,118 @@ MONITOR_HTML = """
   <script>
     var base = window.location.origin || '';
     var BATCH = 6;
-    var allEndpoints = [];
-    var categories = [];
-    var activeCategory = 'all';
-    var rows = [];
+    var allRows = [];
+    var showOther = false;
     function el(id) { return document.getElementById(id); }
-    var FALLBACK_ENDPOINTS = ['/api/health','/api/version','/api/points/all','/api/stats/summary','/api/trophies/list','/api/frontpage/init','/api/battle/stats','/api/mn2/balance','/api/mn2/deposit-address','/api/shop/currency','/api/game/hunters/battle-bridge-snapshot','/api/lab/chapter2-research','/api/lab/technologies','/api/lab/progression','/api/lab/v2/status','/api/lab/overview','/api/lab/research-log','/api/lab/share-card','/api/lab/projects','/api/lab/roundtable/messages','/api/lab/explore'];
-    function categoryFromPath(path) {
-      var raw = path || '/';
-      var prefixes = ['/vidgenerator/api/', '/api/'];
-      for (var i = 0; i < prefixes.length; i++) {
-        if (raw.indexOf(prefixes[i]) === 0) {
-          var rest = raw.slice(prefixes[i].length).replace(/^\/+|\/+$/g, '');
-          return (rest.split('/')[0] || 'root');
-        }
-      }
-      return 'root';
-    }
+    var FALLBACK_ENDPOINTS = ['/api/health','/api/version','/api/points/all','/api/stats/summary','/api/trophies/list','/api/frontpage/init','/api/battle/stats','/api/mn2/balance','/api/lab/v2/status'];
     function fetchEndpoints() {
-      return fetch(base + '/api/monitor/endpoints', { headers: { 'Accept': 'application/json' } })
+      return fetch(base + '/api/monitor/endpoints?internal=' + (showOther ? '1' : '0'), { headers: { 'Accept': 'application/json' } })
         .then(function(r) {
           if (!r.ok) throw new Error('Endpoints request failed: ' + r.status);
           return r.json();
         })
         .then(function(data) {
           var eps = (data && data.endpoints) ? data.endpoints : [];
-          if (eps.length === 0) {
-            eps = FALLBACK_ENDPOINTS.map(function(p) {
-              return { path: p, methods: ['GET'], probe: true, category: categoryFromPath(p), category_label: categoryFromPath(p) };
-            });
-          }
-          categories = (data && data.categories) ? data.categories : [];
-          if (!categories.length) {
-            var counts = {};
-            eps.forEach(function(ep) {
-              var c = ep.category || categoryFromPath(ep.path);
-              counts[c] = (counts[c] || 0) + 1;
-              ep.category = c;
-              ep.category_label = ep.category_label || c;
-            });
-            categories = Object.keys(counts).sort().map(function(id) {
-              return { id: id, label: id, count: counts[id] };
-            });
-          }
-          return eps;
+          if (eps.length === 0) eps = FALLBACK_ENDPOINTS.map(function(p) { return { path: p, methods: ['GET'], probe: true, category: 'health', label: 'Health', internal: false }; });
+          return { endpoints: eps, categories: (data && data.categories) || [] };
         });
     }
-    function renderFilters() {
-      var wrap = el('cat-filters');
-      wrap.innerHTML = '';
-      var chips = [{ id: 'all', label: 'All', count: allEndpoints.length }].concat(categories);
-      chips.forEach(function(cat) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'chip' + (activeCategory === cat.id ? ' active' : '');
-        btn.textContent = cat.label + ' (' + cat.count + ')';
-        btn.addEventListener('click', function() {
-          activeCategory = cat.id;
-          renderFilters();
-          renderTable(filteredEndpoints());
-          runProbes();
-        });
-        wrap.appendChild(btn);
+    function fillCategories(categories) {
+      var sel = el('cat');
+      var current = sel.value || 'all';
+      sel.innerHTML = '<option value="all">All categories</option>';
+      categories.forEach(function(c) {
+        var opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.label + ' (' + c.count + ')';
+        sel.appendChild(opt);
       });
+      sel.value = current;
+      if (![].some.call(sel.options, function(o) { return o.value === current; })) sel.value = 'all';
     }
-    function filteredEndpoints() {
-      if (activeCategory === 'all') return allEndpoints.slice();
-      return allEndpoints.filter(function(ep) { return (ep.category || '') === activeCategory; });
+    function applyFilter() {
+      var q = (el('q').value || '').trim().toLowerCase();
+      var cat = el('cat').value || 'all';
+      var visible = 0, skip = 0;
+      allRows.forEach(function(r) {
+        var matchCat = cat === 'all' || r.category === cat;
+        var matchQ = !q || r.path.toLowerCase().indexOf(q) >= 0 || (r.category || '').indexOf(q) >= 0 || (r.label || '').toLowerCase().indexOf(q) >= 0;
+        var show = matchCat && matchQ;
+        r.tr.classList.toggle('hidden', !show);
+        if (show) {
+          visible++;
+          if (!r.probe) skip++;
+        }
+      });
+      el('total-count').textContent = visible;
+      el('skip-count').textContent = skip;
     }
-    function renderTable(endpoints) {
-      const tbody = el('tbody');
+    function labHref(path, methods) {
+      var method = 'GET';
+      var list = methods || [];
+      if (list.indexOf('GET') >= 0) method = 'GET';
+      else if (list.length) method = list[0];
+      return '/api-lab/?path=' + encodeURIComponent(path) + '&method=' + encodeURIComponent(method);
+    }
+    function renderTable(endpoints, categories) {
+      var tbody = el('tbody');
       tbody.innerHTML = '';
-      el('total-count').textContent = endpoints.length;
-      rows = endpoints.map(ep => {
-        const tr = document.createElement('tr');
-        tr.dataset.category = ep.category || '';
+      allRows = endpoints.map(function(ep) {
+        var tr = document.createElement('tr');
+        var methods = (ep.methods || ['GET']).join(',');
+        var href = labHref(ep.path, ep.methods || ['GET']);
         tr.innerHTML =
-          '<td class="cat">' + (ep.category_label || ep.category || '—') + '</td>' +
-          '<td class="path">' + ep.path + '</td>' +
-          '<td><span class="badge pending" data-status>—</span></td>' +
+          '<td class="method">' + methods + '</td>' +
+          '<td class="path"><a class="try-link" href="' + href + '" title="Open in API Lab">' + ep.path + '</a></td>' +
+          '<td class="cat">' + (ep.label || ep.category || '') + '</td>' +
+          '<td><a class="try-link" href="' + href + '">Try →</a></td>' +
+          '<td><span class="badge ' + (ep.probe ? 'pending' : 'skip') + '" data-status>' + (ep.probe ? '—' : 'Skip') + '</span></td>' +
           '<td class="time" data-code>—</td>' +
           '<td class="time" data-time>—</td>';
         tbody.appendChild(tr);
-        return { tr, path: ep.path, probe: ep.probe, category: ep.category };
+        return { tr: tr, path: ep.path, probe: !!ep.probe, category: ep.category || '', label: ep.label || '' };
       });
-      el('loading').textContent = rows.length + ' endpoints' +
-        (activeCategory !== 'all' ? ' in ' + activeCategory : '') +
-        '. Probing in batches…';
+      fillCategories(categories);
+      applyFilter();
+      el('loading').textContent = endpoints.length + ' endpoints loaded. Click “Probe visible” when you want live checks (avoids flooding the server).';
+      el('ok-count').textContent = '0';
+      el('fail-count').textContent = '0';
+      el('ts').textContent = '—';
     }
     function runProbes() {
       el('loading').textContent = 'Probing…';
       el('btn-run').disabled = true;
-      const toProbe = rows.filter(r => r.probe);
-      const skip = rows.length - toProbe.length;
+      var toProbe = allRows.filter(function(r) { return r.probe && !r.tr.classList.contains('hidden'); });
+      var skip = allRows.filter(function(r) { return !r.tr.classList.contains('hidden') && !r.probe; }).length;
       el('skip-count').textContent = skip;
-      let ok = 0, fail = 0;
+      var ok = 0, fail = 0;
+      el('ok-count').textContent = '0';
+      el('fail-count').textContent = '0';
       function runBatch(offset) {
-        const batch = toProbe.slice(offset, offset + BATCH);
+        var batch = toProbe.slice(offset, offset + BATCH);
         if (batch.length === 0) {
           el('loading').textContent = 'Done.';
           el('btn-run').disabled = false;
           el('ts').textContent = new Date().toLocaleTimeString();
           return;
         }
-        Promise.all(batch.map(r => {
-          const start = performance.now();
+        Promise.all(batch.map(function(r) {
+          var start = performance.now();
           return fetch(base + r.path, { method: 'GET', headers: { 'Accept': 'application/json' } })
-            .then(res => {
-              const time = Math.round(performance.now() - start);
-              const ok_ = res.status >= 200 && res.status < 400;
+            .then(function(res) {
+              var time = Math.round(performance.now() - start);
+              var ok_ = res.status >= 200 && res.status < 400;
               if (ok_) ok++; else fail++;
-              const statusEl = r.tr.querySelector('[data-status]');
-              const codeEl = r.tr.querySelector('[data-code]');
-              const timeEl = r.tr.querySelector('[data-time]');
+              var statusEl = r.tr.querySelector('[data-status]');
+              var codeEl = r.tr.querySelector('[data-code]');
+              var timeEl = r.tr.querySelector('[data-time]');
               statusEl.textContent = ok_ ? 'OK' : 'Fail';
               statusEl.className = 'badge ' + (ok_ ? 'ok' : 'fail');
               codeEl.textContent = res.status;
               codeEl.className = ok_ ? 'code-ok' : 'code-fail';
               timeEl.textContent = time + ' ms';
-              timeEl.className = 'time';
             })
-            .catch(e => {
+            .catch(function(e) {
               fail++;
               r.tr.querySelector('[data-status]').textContent = 'Err';
               r.tr.querySelector('[data-status]').className = 'badge fail';
@@ -574,154 +557,39 @@ MONITOR_HTML = """
               r.tr.querySelector('[data-code]').className = 'code-fail';
               r.tr.querySelector('[data-time]').textContent = (e.message || String(e)).slice(0, 18);
             })
-            .finally(() => {
+            .finally(function() {
               el('ok-count').textContent = ok;
               el('fail-count').textContent = fail;
             });
-        })).then(() => runBatch(offset + BATCH));
+        })).then(function() { runBatch(offset + BATCH); });
       }
       runBatch(0);
     }
-    function showOut(id, text) {
-      var node = el(id);
-      node.style.display = 'block';
-      node.textContent = text;
-    }
-    function loadUnitModules() {
-      return fetch(base + '/api/monitor/unit-tests', { headers: { 'Accept': 'application/json' } })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          var list = el('unit-modules');
-          list.innerHTML = '';
-          (data.modules || []).forEach(function(mod) {
-            var li = document.createElement('li');
-            li.innerHTML = '<strong>' + mod.name + '</strong> — ' + (mod.description || mod.path);
-            list.appendChild(li);
-          });
+    function reload() {
+      el('loading').textContent = 'Loading endpoints…';
+      el('btn-run').disabled = true;
+      fetchEndpoints()
+        .then(function(payload) {
+          renderTable(payload.endpoints, payload.categories);
+          el('btn-run').disabled = false;
         })
-        .catch(function() { /* panel stays empty */ });
-    }
-    function opsHeaders() {
-      var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-      var token = (el('ops-token').value || '').trim();
-      if (token) headers['X-Ops-Token'] = token;
-      return headers;
-    }
-    function runUnitTests(moduleIds) {
-      el('btn-unit').disabled = true;
-      el('btn-unit-monitor').disabled = true;
-      showOut('unit-out', 'Running unit tests…');
-      var payload = { modules: moduleIds || [] };
-      var token = (el('ops-token').value || '').trim();
-      if (token) payload.token = token;
-      fetch(base + '/api/monitor/unit-tests', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: opsHeaders(),
-        body: JSON.stringify(payload)
-      })
-        .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
-        .then(function(res) {
-          var d = res.data || {};
-          var summary = 'HTTP ' + res.status +
-            ' · passed=' + (d.passed || 0) +
-            ' failed=' + (d.failed || 0) +
-            ' skipped=' + (d.skipped || 0) +
-            (d.error ? (' · error=' + d.error) : '') +
-            '\\n\\n' + (d.output || JSON.stringify(d, null, 2));
-          showOut('unit-out', summary);
-        })
-        .catch(function(e) { showOut('unit-out', 'Error: ' + (e.message || e)); })
-        .finally(function() {
-          el('btn-unit').disabled = false;
-          el('btn-unit-monitor').disabled = false;
+        .catch(function(e) {
+          el('loading').textContent = 'Error: ' + (e.message || e);
+          el('btn-run').disabled = false;
         });
     }
-    function createTestUser() {
-      el('btn-create').disabled = true;
-      showOut('create-out', 'Creating test user…');
-      var body = {};
-      var uname = (el('create-username').value || '').trim();
-      var uid = (el('create-userid').value || '').trim();
-      var token = (el('ops-token').value || '').trim();
-      if (uname) body.username = uname;
-      if (uid) body.user_id = uid;
-      if (token) body.token = token;
-      fetch(base + '/api/monitor/create-user', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: opsHeaders(),
-        body: JSON.stringify(body)
-      })
-        .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
-        .then(function(res) {
-          showOut('create-out', JSON.stringify(res.data, null, 2));
-        })
-        .catch(function(e) { showOut('create-out', 'Error: ' + (e.message || e)); })
-        .finally(function() { el('btn-create').disabled = false; });
-    }
-    function runBenchmarks() {
-      el('btn-bench').disabled = true;
-      showOut('bench-out', 'Running website benchmarks…');
-      var payload = {};
-      var token = (el('ops-token').value || '').trim();
-      var baseUrl = (el('bench-base').value || '').trim();
-      var paths = (el('bench-paths').value || '').trim();
-      if (token) payload.token = token;
-      if (baseUrl) payload.base_url = baseUrl;
-      if (paths) payload.paths = paths.split(',').map(function(p) { return p.trim(); }).filter(Boolean);
-      payload.include_unit_tests = !!(el('bench-unit') && el('bench-unit').checked);
-      payload.run_unit_tests = payload.include_unit_tests;
-      fetch(base + '/api/monitor/benchmarks', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: opsHeaders(),
-        body: JSON.stringify(payload)
-      })
-        .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
-        .then(function(res) {
-          var d = res.data || {};
-          var lines = [
-            'HTTP ' + res.status,
-            'overall=' + (d.overall_score != null ? d.overall_score : '—') +
-              ' · news_ready_pages=' + (d.news_ready_pages != null ? d.news_ready_pages : '—') +
-              '/' + (d.count || 0) +
-              ' · standards=' + (d.standards_version || '—') +
-              (d.unit_tests && d.unit_tests.score != null ? (' · unit_tests=' + d.unit_tests.score) : '')
-          ];
-          (d.pages || []).forEach(function(p) {
-            lines.push(
-              (p.news_ready ? 'READY' : 'GAP') +
-              ' ' + (p.overall_score != null ? p.overall_score : '—') +
-              '  ' + (p.url || '')
-            );
-          });
-          (d.improvements || []).slice(0, 8).forEach(function(item) {
-            lines.push('- [' + item.id + '] ' + (item.how_to_improve || item.detail || ''));
-          });
-          showOut('bench-out', lines.join('\\n'));
-        })
-        .catch(function(e) { showOut('bench-out', 'Error: ' + (e.message || e)); })
-        .finally(function() { el('btn-bench').disabled = false; });
-    }
-    el('btn-unit').addEventListener('click', function() { runUnitTests([]); });
-    el('btn-unit-monitor').addEventListener('click', function() { runUnitTests(['api_monitor_categories']); });
-    el('btn-create').addEventListener('click', createTestUser);
-    el('btn-bench').addEventListener('click', runBenchmarks);
-    loadUnitModules();
-    fetchEndpoints()
-      .then(function(eps) {
-        allEndpoints = eps;
-        renderFilters();
-        renderTable(filteredEndpoints());
-        runProbes();
-      })
-      .catch(function(e) { el('loading').textContent = 'Error: ' + (e.message || e); });
+    el('q').addEventListener('input', applyFilter);
+    el('cat').addEventListener('change', applyFilter);
+    el('btn-other').addEventListener('click', function() {
+      showOther = !showOther;
+      el('btn-other').textContent = showOther ? 'Hide other' : 'Show other';
+      reload();
+    });
+    reload();
   </script>
 </body>
 </html>
 """
-
 
 def _annotate_endpoint(path: str, methods: list, probe: bool) -> dict:
     category = normalize_category(category_for(path))
@@ -774,22 +642,88 @@ def _get_api_endpoints():
     return out
 
 
-@api_monitor_bp.route("/api/monitor/endpoints", methods=["GET"])
-def monitor_endpoints_json():
-    """Return categorized API endpoints (path, methods, probe, category) for the table."""
-    all_endpoints = _get_api_endpoints()
-    categories = _categories_for(all_endpoints)
-    category = (request.args.get("category") or "").strip().lower()
-    endpoints = all_endpoints
-    if category and category != "all":
-        endpoints = [ep for ep in all_endpoints if ep.get("category") == category]
-    return jsonify({
+def _monitor_payload(include_internal: bool = False) -> dict:
+    """Build monitor endpoints from the shared API Lab catalog."""
+    try:
+        catalog = build_catalog(current_app.url_map.iter_rules())
+    except Exception:
+        catalog = {
+            "endpoints": [
+                {"method": "GET", "path": p, "category": "health", "try_safe": True, "internal": False}
+                for p in MONITOR_ENDPOINTS_FALLBACK
+            ],
+            "categories": [{"id": "health", "label": "Health", "count": len(MONITOR_ENDPOINTS_FALLBACK), "internal": False}],
+        }
+
+    by_path = {}
+    for row in catalog.get("endpoints") or []:
+        if not include_internal and row.get("internal"):
+            continue
+        path = row["path"]
+        entry = by_path.get(path)
+        if entry is None:
+            entry = {
+                "path": path,
+                "methods": [],
+                "category": row.get("category") or "more",
+                "label": next(
+                    (c["label"] for c in catalog.get("categories", []) if c["id"] == row.get("category")),
+                    row.get("category") or "Other",
+                ),
+                "internal": bool(row.get("internal")),
+                "probe": False,
+            }
+            by_path[path] = entry
+        method = row["method"]
+        if method not in entry["methods"]:
+            entry["methods"].append(method)
+        if is_try_safe(method, path):
+            entry["probe"] = True
+
+    endpoints = sorted(by_path.values(), key=lambda item: (item["category"], item["path"]))
+    for item in endpoints:
+        item["methods"] = sorted(item["methods"])
+
+    categories = catalog.get("categories") or []
+    if not include_internal:
+        categories = [c for c in categories if not c.get("internal")]
+    # Recompute counts for filtered set
+    counts = {}
+    for item in endpoints:
+        counts[item["category"]] = counts.get(item["category"], 0) + 1
+    categories = [
+        {**c, "count": counts.get(c["id"], 0)}
+        for c in categories
+        if counts.get(c["id"], 0) > 0
+    ]
+    return {
         "success": True,
         "endpoints": endpoints,
-        "count": len(endpoints),
         "categories": categories,
-        "filtered": bool(category and category != "all"),
-    })
+        "count": len(endpoints),
+        "internal_hidden": not include_internal,
+    }
+
+
+@api_monitor_bp.route("/api/monitor/endpoints", methods=["GET"])
+def monitor_endpoints_json():
+    """Return cleaned API endpoints (path, methods, category, probe) for the table."""
+    include_internal = (request.args.get("internal") or "").strip().lower() in (
+        "1", "true", "yes", "all",
+    )
+    payload = _monitor_payload(include_internal=include_internal)
+    category = (request.args.get("category") or "").strip().lower()
+    if category and category != "all":
+        endpoints = [ep for ep in payload["endpoints"] if ep.get("category") == category]
+        payload = {
+            **payload,
+            "endpoints": endpoints,
+            "count": len(endpoints),
+            "filtered": True,
+        }
+    else:
+        payload["filtered"] = False
+    return jsonify(payload)
 
 
 @api_monitor_bp.route("/api/", methods=["GET"], strict_slashes=False)
