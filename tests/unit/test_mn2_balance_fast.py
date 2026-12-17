@@ -146,17 +146,15 @@ def test_onchain_chrome_rpc_scan_failure_no_ledger_fallback(monkeypatch):
 
 
 def test_detail_balance_still_includes_onchain(monkeypatch):
-    monkeypatch.setattr(
-        "backend.routes.mn2_routes.get_balance",
-        lambda user_id: {"success": True, "user_id": user_id, "mn2_balance": 3.0},
-    )
+    # Detail /api/mn2/balance uses wallet_payload → get_wallet_snapshot(enrich=True),
+    # which calls reconcile_user(..., chain=...). Keep the stub kwargs-compatible.
     monkeypatch.setattr(
         "backend.services.mn2_onchain_wallet.chain_balance_for_user",
         lambda user_id: {"available": True, "confirmed": 1.0, "confirmed_mn2": 1.0},
     )
     monkeypatch.setattr(
         "backend.services.mn2_onchain_wallet.reconcile_user",
-        lambda user_id, ledger: {"ok": True, "delta": 0},
+        lambda user_id, ledger, chain=None, **kwargs: {"ok": True, "delta": 0},
     )
     monkeypatch.setattr(
         "backend.services.mn2_chainz.chainz_ticker_usd_with_updated",
@@ -168,6 +166,7 @@ def test_detail_balance_still_includes_onchain(monkeypatch):
             sess["user_id"] = "alice"
         r = client.get("/api/mn2/balance")
     data = r.get_json()
+    assert data is not None
     assert data["onchain"]["confirmed_mn2"] == 1.0
     assert data["reconcile"]["ok"] is True
 
