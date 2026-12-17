@@ -4,9 +4,20 @@ Run: pytest tests/unit/test_11_shop_routes.py -v
 """
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from tests.unit.shop_session_helpers import login
 from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
+
+
+@pytest.fixture(autouse=True)
+def _no_profile_lookup(monkeypatch):
+    """The money gate checks for soft-deleted accounts via user_onboarding, which boots the whole app."""
+    from backend.services import account_resolution_service
+
+    monkeypatch.setattr(account_resolution_service, "_account_is_soft_deleted", lambda uid: False)
 
 
 def _get_app():
@@ -14,6 +25,7 @@ def _get_app():
     from flask import Flask
     app = Flask(__name__)
     app.config["TESTING"] = True
+    app.secret_key = "shop-test-secret"
     try:
         from backend.routes.shop_routes import shop_bp
         app.register_blueprint(shop_bp)
@@ -164,6 +176,7 @@ def test_shop_purchase_missing_item_id():
     """Purchase without item_id returns 400."""
     app = _get_app()
     with app.test_client() as c:
+        login(c, "test")  # money routes are session-bound
         r = c.post("/api/shop-v3/purchase", json={"user_id": "test"})
         assert r.status_code == 400
         data = r.get_json()
@@ -175,6 +188,7 @@ def test_shop_purchase_nonexistent_item():
     """Purchase nonexistent item returns 404."""
     app = _get_app()
     with app.test_client() as c:
+        login(c, "test_user")
         r = c.post("/api/shop-v3/purchase", json={
             "item_id": "nonexistent-item-99999",
             "user_id": "test_user",
@@ -191,6 +205,7 @@ def test_shop_purchase_valid_item():
     mock_db.get_all_points.return_value = {"success": True, "points": {"coins": 0}}
     app = _get_app()
     with app.test_client() as c:
+        login(c, "test_user")
         items_r = c.get("/api/game/shop/items")
         items_data = items_r.get_json()
         items = items_data.get("items", [])
@@ -213,3 +228,21 @@ def test_shop_purchase_valid_item():
         assert r.status_code == 400
         data = r.get_json()
         assert data.get("success") is False
+
+
+def test_shop_purchase_rejects_guests():
+    """Guests (no signed-in session) are refused before any item lookup or debit."""
+    mock_db = MagicMock()
+    app = _get_app()
+    with app.test_client() as c:
+        with patch("backend.services.unified_points_database.unified_points_db", mock_db):
+            r = c.post("/api/shop-v3/purchase", json={
+                "item_id": "nonexistent-item-99999",
+                "user_id": "test_user",
+                "quantity": 1,
+            })
+    assert r.status_code == 401
+    data = r.get_json()
+    assert data.get("success") is False
+    assert data.get("code") in ("ACCOUNT_REQUIRED", "SIGNED_OUT")
+    mock_db.add_points.assert_not_called()

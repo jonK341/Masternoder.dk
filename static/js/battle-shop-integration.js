@@ -139,7 +139,7 @@ class BattleShopIntegration {
     async loadShopPreview() {
         // Load a preview of shop items relevant to battle
         try {
-            const response = await fetch(`${this.BASE_URL}/api/shop/items?category=battle`);
+            const response = await fetch(`${this.BASE_URL}/api/game/shop/items?category=battle`);
             const data = await response.json();
             
             if (data.success && data.items) {

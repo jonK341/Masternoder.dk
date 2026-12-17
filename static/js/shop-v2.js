@@ -1,5 +1,5 @@
 /**
- * Shop v2 — catalog / PayPal / MN2 / stall with safer confirm + password verification.
+ * Shop v2 — catalog / deals / PayPal / MN2 / API sells / stall with safer confirm + password verification.
  */
 (function (global) {
   'use strict';
@@ -10,6 +10,11 @@
     packs: [],
     apiOffers: [],
     apiManifest: null,
+    apiSelected: {},
+    overview: null,
+    battlePass: null,
+    lastSpin: null,
+    rtpLoaded: false,
     category: 'all',
     query: '',
     verificationToken: '',
@@ -105,6 +110,8 @@
       loadApiOffers();
       renderApiPanel();
     }
+    if (tab === 'deals') loadDeals();
+    if (tab === 'stall') loadStall();
   }
 
   function syncAccountRail() {
@@ -156,13 +163,69 @@
   }
 
   function loadApiOffers() {
-    return readJson('/api/shop/api-offers?limit=24').then(function (res) {
-      var d = res.data || {};
+    return Promise.all([
+      readJson('/api/shop/api-offers?limit=24'),
+      readJson('/api/shop/api-commerce/hits?tail=0'),
+    ]).then(function (pair) {
+      var d = (pair[0] && pair[0].data) || {};
       state.apiOffers = d.offers || [];
       state.apiManifest = d.manifest || null;
+      state.apiHits = (pair[1] && pair[1].data) || null;
       renderApiPanel();
       var qb = $('shop2-api-quickbuy');
       if (qb) qb.disabled = !state.apiOffers.length || isGuest();
+      syncBatchControls();
+    });
+  }
+
+  var MAX_BATCH_LINES = 25;
+
+  function selectedApiIds() {
+    return Object.keys(state.apiSelected).filter(function (id) { return state.apiSelected[id]; });
+  }
+
+  function syncBatchControls() {
+    var ids = selectedApiIds();
+    var btn = $('shop2-api-batch');
+    var count = $('shop2-api-batch-count');
+    if (btn) btn.disabled = !ids.length || isGuest();
+    if (count) count.textContent = ids.length + ' selected' + (isGuest() ? ' · sign in to buy' : '');
+  }
+
+  function renderBatchResults(data) {
+    var el = $('shop2-api-batch-results');
+    if (!el) return;
+    var rows = (data && data.results) || [];
+    if (!rows.length) {
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = '<p class="shop2-hint">Batch: ' + esc(data.purchased || 0) + ' purchased, ' +
+      esc(data.failed || 0) + ' failed.</p>' + rows.map(function (row) {
+      var ok = !!row.success;
+      return '<div class="shop2-list-row ' + (ok ? 'ok' : 'err') + '">' +
+        '<strong>' + esc(row.item_id || '—') + '</strong> ' +
+        (ok ? ('purchased' + (row.price_paid != null ? ' · ' + esc(row.price_paid) + ' coins' : ''))
+            : ('failed — ' + esc(row.error || row.code || 'error'))) +
+        '</div>';
+    }).join('');
+  }
+
+  function batchBuySelected() {
+    var ids = selectedApiIds();
+    if (!ids.length) { toast('Select at least one offer first.'); return; }
+    if (ids.length > MAX_BATCH_LINES) {
+      toast('Batch is limited to ' + MAX_BATCH_LINES + ' offers. Deselect some and retry.');
+      return;
+    }
+    if (!ensureAccount()) return;
+    openConfirm({
+      kind: 'api_batch',
+      itemId: ids.join(','),
+      lines: ids.map(function (id) { return { item_id: id, quantity: 1 }; }),
+      label: ids.length + ' API offers',
+      amountLabel: 'Sum of ' + ids.length + ' offer prices',
+      rail: 'API coins (batch)',
     });
   }
 
@@ -182,13 +245,22 @@
     var grid = $('shop2-api-offers');
     if (manifestEl) {
       var m = state.apiManifest || {};
-      manifestEl.textContent = [
+      var hitLines = [
         'GET  ' + (m.offers || '/api/shop/api-offers'),
         'POST ' + (m.purchase || '/api/shop/api-purchase'),
         'POST ' + (m.batch || '/api/shop/api-purchase/batch'),
         'POST ' + (m.agent_execute || '/api/agent/shop/execute-mn2-purchase'),
         'POST ' + (m.agent_tick || '/api/agent/shop/tick'),
-      ].join('\n');
+        'GET  ' + (m.hits || '/api/shop/api-commerce/hits'),
+        'logs: logs/shop_api_sells/hits.jsonl + counters.json',
+      ];
+      var hits = state.apiHits || {};
+      var endpoints = hits.endpoints || {};
+      var offerHits = (endpoints['/api/shop/api-offers'] || {}).hits || 0;
+      var buyHits = (endpoints['/api/shop/api-purchase'] || {}).hits || 0;
+      var batchHits = (endpoints['/api/shop/api-purchase/batch'] || {}).hits || 0;
+      hitLines.push('hits: offers=' + offerHits + ' purchase=' + buyHits + ' batch=' + batchHits);
+      manifestEl.textContent = hitLines.join('\n');
     }
     if (!grid) return;
     if (!state.apiOffers.length) {
@@ -199,6 +271,8 @@
       var coins = offer.price_coins != null ? (offer.price_coins + ' coins') : '';
       var usd = offer.price_usd != null ? ('$' + Number(offer.price_usd).toFixed(2)) : '';
       return '<article class="shop2-card" data-api-id="' + esc(offer.id) + '">' +
+        '<label class="shop2-select"><input type="checkbox" data-api-select="' + esc(offer.id) + '"' +
+        (state.apiSelected[offer.id] ? ' checked' : '') + (isGuest() ? ' disabled' : '') + '> Select for batch</label>' +
         '<h4>' + esc(offer.name || offer.id) + '</h4>' +
         '<p class="shop2-card-meta">' + esc(coins) + (usd ? ' · ' + esc(usd) : '') +
         ' · score ' + esc(offer.api_score) + '</p>' +
@@ -303,11 +377,395 @@
     }).join('');
   }
 
+  // ---------------------------------------------------------------------------
+  // Deals tab (V9.2 monetization: VIP, spin, boxes, loyalty, flash sales, Top 25, battle pass, gifts)
+  // Every spend goes through the confirm modal and the signed-in session (no user_id is sent).
+  // ---------------------------------------------------------------------------
+
+  function guardSpend() {
+    if (!isGuest()) return true;
+    toast('Sign in to use Deals. Guests cannot spend or claim.');
+    return false;
+  }
+
+  function postJson(path, body) {
+    return readJson(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+  }
+
+  function loadDeals() {
+    return Promise.all([
+      readJson('/api/shop/monetization/overview'),
+      readJson('/api/shop/battle-pass'),
+    ]).then(function (pair) {
+      var ov = pair[0] && pair[0].data;
+      state.overview = (ov && ov.success && ov.overview) ? ov.overview : null;
+      var bp = pair[1] && pair[1].data;
+      state.battlePass = (bp && bp.success) ? bp : null;
+      renderDeals();
+    }).catch(function () {
+      state.overview = null;
+      renderDeals();
+    });
+  }
+
+  function setHtml(id, html) {
+    var el = $(id);
+    if (el) el.innerHTML = html;
+  }
+
+  function dealButton(label, attrs, primary) {
+    return '<button type="button" class="shop2-btn' + (primary ? ' shop2-btn-primary' : '') + '" ' + attrs +
+      (isGuest() ? ' disabled' : '') + '>' + esc(label) + '</button>';
+  }
+
+  function renderDeals() {
+    var ov = state.overview;
+    var guestNote = $('shop2-deals-guest');
+    if (guestNote) guestNote.hidden = !isGuest();
+    var balance = $('shop2-deals-balance');
+    if (!ov) {
+      if (balance) balance.textContent = 'Coins: —';
+      var msg = '<p class="shop2-hint">Deals are unavailable right now. Try Refresh.</p>';
+      ['vip', 'spin', 'loyalty', 'top25', 'battlepass'].forEach(function (k) { setHtml('shop2-deals-' + k, msg); });
+      setHtml('shop2-deals-boxes', msg);
+      setHtml('shop2-deals-flash', msg);
+      return;
+    }
+    if (balance) balance.textContent = 'Coins: ' + (isGuest() ? '—' : (ov.coin_balance != null ? ov.coin_balance : '—'));
+    renderVip(ov.vip || {});
+    renderSpin(ov.spin || {});
+    renderLoyalty(ov.loyalty || {});
+    renderTop25(ov.top25 || {});
+    renderBattlePass(state.battlePass);
+    renderBoxes(ov.mystery_boxes || []);
+    renderFlash(ov.flash_sales || {});
+  }
+
+  function vipCatalogItem() {
+    var found = state.items.find(function (x) { return String(x.id) === 'vip-pass-monthly'; });
+    return found || { id: 'vip-pass-monthly', name: 'VIP Pass (30 days)' };
+  }
+
+  function renderVip(vip) {
+    var perks = (vip.perks || []).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('');
+    var body;
+    if (vip.active) {
+      body = '<p class="shop2-card-price">Active · ' + esc(vip.days_remaining) + ' day(s) left</p>' +
+        '<p class="shop2-card-desc">' + esc(vip.discount_pct) + '% off boxes and spins · ' + esc(vip.daily_coins) + ' coins daily.</p>' +
+        '<div class="shop2-card-actions">' +
+        dealButton(vip.can_claim_daily ? ('Claim daily +' + vip.daily_coins + ' coins') : 'Daily claimed',
+          'data-deal="vip-claim"' + (vip.can_claim_daily ? '' : ' data-locked="1"'), true) +
+        '</div>';
+    } else {
+      body = '<p class="shop2-card-desc">Daily coins, cheaper boxes and spins, extra free spins.</p>' +
+        (perks ? '<ul class="shop2-odds">' + perks + '</ul>' : '') +
+        '<div class="shop2-card-actions">' + dealButton('Get VIP Pass', 'data-deal="vip-buy"', true) + '</div>';
+    }
+    setHtml('shop2-deals-vip', '<div class="shop2-card-icon">👑</div><div class="shop2-card-name">VIP Pass</div>' + body);
+  }
+
+  function renderSpin(spin) {
+    var freeNow = !!spin.free_available;
+    var cost = Number(spin.spin_cost_coins || 0);
+    var label = freeNow ? 'Spin (free)' : ('Paid spin — ' + cost + ' coins');
+    var last = state.lastSpin ? '<p class="shop2-card-price">Last result: ' + esc(state.lastSpin.label || state.lastSpin.type || 'spin') + '</p>' : '';
+    var next = (!freeNow && spin.next_free_at) ? '<p class="shop2-hint">Next free spin: ' + esc(spin.next_free_at) + '</p>' : '';
+    var prizes = (spin.prizes || []).map(function (p) { return '<li>' + esc(p.label || p.type) + '</li>'; }).join('');
+    setHtml('shop2-deals-spin',
+      '<div class="shop2-card-icon">🎡</div><div class="shop2-card-name">Daily spin</div>' +
+      '<p class="shop2-card-desc">' + (freeNow ? 'Your free spin is ready.' : 'Free spins used. Extra spins cost coins and need your confirmation.') + '</p>' +
+      last + next +
+      '<div class="shop2-card-actions">' +
+      dealButton(label, 'data-deal="spin" data-paid="' + (freeNow ? '0' : '1') + '" data-cost="' + cost + '"', true) +
+      '</div>' +
+      (prizes ? '<details class="shop2-details"><summary>Wheel prizes</summary><ul class="shop2-odds">' + prizes + '</ul></details>' : ''));
+  }
+
+  function renderLoyalty(ly) {
+    var tier = ly.tier;
+    var tierName = (tier && typeof tier === 'object') ? (tier.name || tier.id) : (tier || '—');
+    var rewards = (ly.rewards || []).map(function (r) {
+      return '<li>' + esc(r.name || r.id) + ' — ' + esc(r.cost_points) + ' pts ' +
+        dealButton('Redeem', 'data-deal="loyalty" data-id="' + esc(r.id) + '" data-cost="' + esc(r.cost_points) + '" data-name="' + esc(r.name || r.id) + '"') +
+        '</li>';
+    }).join('');
+    setHtml('shop2-deals-loyalty',
+      '<div class="shop2-card-icon">⭐</div><div class="shop2-card-name">Loyalty</div>' +
+      '<p class="shop2-card-price">' + esc(ly.points || 0) + ' points · ' + esc(tierName) + '</p>' +
+      '<p class="shop2-card-desc">Earn ' + esc(ly.earn_per_100_coins || 0) + ' points per 100 coins spent.</p>' +
+      (rewards ? '<ul class="shop2-odds shop2-rewards">' + rewards + '</ul>' : ''));
+  }
+
+  function renderTop25(t) {
+    var total = t.total || 25;
+    var action = t.claimable
+      ? dealButton('Claim completion reward', 'data-deal="top25-claim"', true)
+      : (t.claimed ? '<span class="shop2-hint">Reward claimed</span>' : '');
+    setHtml('shop2-deals-top25',
+      '<div class="shop2-card-icon">🏆</div><div class="shop2-card-name">Top 25 Legends</div>' +
+      '<p class="shop2-card-price">' + esc(t.owned_count || 0) + ' / ' + esc(total) + ' collected</p>' +
+      '<p class="shop2-card-desc">Own all ' + esc(total) + ' to claim the collector reward.</p>' +
+      '<div class="shop2-card-actions">' + action + '</div>');
+  }
+
+  function renderBattlePass(bp) {
+    if (!bp) {
+      setHtml('shop2-deals-battlepass', '<div class="shop2-card-name">Battle pass</div><p class="shop2-hint">Battle pass is not available right now.</p>');
+      return;
+    }
+    var action = bp.premium_owned
+      ? '<span class="shop2-hint">Premium owned</span>'
+      : dealButton('Buy premium — ' + (bp.price_coins != null ? bp.price_coins + ' coins' : 'coins'),
+        'data-deal="battlepass" data-cost="' + esc(bp.price_coins) + '"', true);
+    setHtml('shop2-deals-battlepass',
+      '<div class="shop2-card-icon">🎖️</div><div class="shop2-card-name">' + esc(bp.name || 'Battle pass') + '</div>' +
+      '<p class="shop2-card-price">Tier ' + esc(bp.tier_level || 0) + ' · ' + esc(bp.xp || 0) + ' XP</p>' +
+      '<p class="shop2-card-desc">Season ' + esc(bp.season_id || '') + '. Premium unlocks the premium reward lane.</p>' +
+      '<div class="shop2-card-actions">' + action + '</div>');
+  }
+
+  function renderBoxes(boxes) {
+    if (!boxes.length) { setHtml('shop2-deals-boxes', '<p class="shop2-hint">No mystery boxes right now.</p>'); return; }
+    setHtml('shop2-deals-boxes', boxes.map(function (box) {
+      var price = box.effective_price_coins != null ? box.effective_price_coins : box.price_coins;
+      var odds = (box.odds || []).map(function (o) {
+        return '<li>' + esc(o.label) + ' — ' + esc(o.chance_pct) + '%</li>';
+      }).join('');
+      return '<article class="shop2-card" data-box-id="' + esc(box.id) + '">' +
+        '<div class="shop2-card-icon">' + esc(box.icon || '📦') + '</div>' +
+        '<div class="shop2-card-name">' + esc(box.name) + '</div>' +
+        '<div class="shop2-card-price">' + esc(price) + ' coins</div>' +
+        '<p class="shop2-card-desc">' + esc(box.description || '') + '</p>' +
+        '<details class="shop2-details"><summary>Published odds</summary><ul class="shop2-odds">' + odds + '</ul></details>' +
+        '<div class="shop2-card-actions">' +
+        dealButton('Open — ' + price + ' coins', 'data-deal="box" data-id="' + esc(box.id) + '" data-name="' + esc(box.name) + '" data-cost="' + esc(price) + '"', true) +
+        '</div></article>';
+    }).join(''));
+  }
+
+  function renderFlash(flash) {
+    var sales = flash.sales || [];
+    if (!sales.length) { setHtml('shop2-deals-flash', '<p class="shop2-hint">No flash sales in this window.</p>'); return; }
+    setHtml('shop2-deals-flash', sales.map(function (s) {
+      return '<article class="shop2-card">' +
+        '<div class="shop2-card-icon">' + esc(s.icon || '🛍️') + '</div>' +
+        '<div class="shop2-card-name">' + esc(s.name || s.item_id) + '</div>' +
+        '<div class="shop2-card-price"><s>' + esc(s.original_price) + '</s> → ' + esc(s.deal_price) + ' coins (' + esc(s.discount_pct) + '% off)</div>' +
+        '<div class="shop2-card-actions"><button type="button" class="shop2-btn" data-deal="flash-find" data-name="' + esc(s.name || s.item_id) + '">Find in catalog</button></div>' +
+        '</article>';
+    }).join('') + (flash.rotates_at ? '<p class="shop2-hint">Rotates at ' + esc(flash.rotates_at) + '</p>' : ''));
+  }
+
+  function loadRtp() {
+    var el = $('shop2-deals-rtp');
+    if (!el) return;
+    el.textContent = 'Loading…';
+    readJson('/api/shop/monetization/rtp-summary').then(function (res) {
+      var d = res.data || {};
+      if (!d.success) { el.textContent = 'Payout audit unavailable.'; return; }
+      state.rtpLoaded = true;
+      var rows = (d.boxes || []).map(function (b) { return { name: b.name || b.id, a: b }; });
+      if (d.spin_wheel) rows.push({ name: 'Spin wheel (paid spin)', a: d.spin_wheel });
+      el.innerHTML = '<p class="shop2-hint">Audit status: <strong>' + (d.ok ? 'ok' : 'review needed') + '</strong>. ' +
+        'Configuration audit of published odds, not a fairness proof.</p>' +
+        rows.map(function (r) {
+          return '<div class="shop2-list-row"><strong>' + esc(r.name) + '</strong> · price ' + esc(r.a.price_coins) +
+            ' coins · RTP ' + esc(r.a.rtp_valued_pct) + '% (coins only ' + esc(r.a.rtp_coin_only_pct) + '%) · unvalued ' +
+            esc(r.a.unvalued_weight_pct) + '% of outcomes</div>';
+        }).join('') +
+        ((d.violations || []).length ? '<p class="shop2-status">' + esc(d.violations.join(', ')) + '</p>' : '');
+    }).catch(function () { el.textContent = 'Payout audit unavailable.'; });
+  }
+
+  function confirmDeal(opts) {
+    openConfirm({
+      kind: 'deal',
+      title: opts.title,
+      itemId: opts.id || opts.label,
+      label: opts.label,
+      amountLabel: opts.amountLabel,
+      rail: opts.rail || 'Coins',
+      request: { path: opts.path, body: opts.body || {} },
+      okMsg: opts.okMsg,
+      onDone: opts.onDone,
+    });
+  }
+
+  function rewardText(d) {
+    var r = d && d.reward;
+    return r ? (r.label || r.type || 'reward') : '';
+  }
+
+  function onDealsClick(ev) {
+    var t = ev.target;
+    var btn = t && t.closest ? t.closest('[data-deal]') : null;
+    if (!btn || btn.disabled) return;
+    var kind = btn.getAttribute('data-deal');
+    if (kind === 'flash-find') {
+      state.query = btn.getAttribute('data-name') || '';
+      var search = $('shop2-search');
+      if (search) search.value = state.query;
+      setTab('catalog');
+      return;
+    }
+    if (!guardSpend()) return;
+    var id = btn.getAttribute('data-id');
+    var name = btn.getAttribute('data-name');
+    var cost = btn.getAttribute('data-cost');
+    if (kind === 'vip-buy') { purchaseCoins(vipCatalogItem()); return; }
+    if (kind === 'vip-claim') {
+      if (btn.getAttribute('data-locked')) { toast('Daily reward already claimed today.'); return; }
+      postJson('/api/shop/vip/claim-daily', {}).then(function (res) {
+        var d = res.data || {};
+        toast(d.success ? ('Claimed ' + d.coins_granted + ' coins') : (d.error || 'Claim failed'));
+        loadDeals();
+      });
+      return;
+    }
+    if (kind === 'top25-claim') {
+      postJson('/api/shop/top25/claim', {}).then(function (res) {
+        var d = res.data || {};
+        toast(d.success ? (d.message || 'Reward claimed') : (d.error || 'Claim failed'));
+        loadDeals();
+      });
+      return;
+    }
+    if (kind === 'spin') {
+      var paid = btn.getAttribute('data-paid') === '1';
+      confirmDeal({
+        title: 'Confirm spin',
+        id: 'spin-wheel',
+        label: paid ? 'Paid wheel spin' : 'Free wheel spin',
+        amountLabel: paid ? (cost + ' coins') : 'Free',
+        path: '/api/shop/spin-wheel/spin',
+        body: { paid: paid, payment_method: 'coins' },
+        onDone: function (d) { state.lastSpin = d.reward || null; },
+        okMsg: function (d) { return 'Spin result: ' + (rewardText(d) || 'done'); },
+      });
+      return;
+    }
+    if (kind === 'box') {
+      confirmDeal({
+        title: 'Confirm box open',
+        id: id,
+        label: name || id,
+        amountLabel: cost + ' coins',
+        path: '/api/shop/mystery-box/open',
+        body: { box_id: id, payment_method: 'coins' },
+        okMsg: function (d) { return 'You got: ' + (rewardText(d) || 'a reward'); },
+      });
+      return;
+    }
+    if (kind === 'loyalty') {
+      confirmDeal({
+        title: 'Confirm redeem',
+        id: id,
+        label: name || id,
+        amountLabel: cost + ' loyalty points',
+        rail: 'Loyalty points',
+        path: '/api/shop/loyalty/redeem',
+        body: { reward_id: id },
+        okMsg: 'Reward redeemed',
+      });
+      return;
+    }
+    if (kind === 'battlepass') {
+      confirmDeal({
+        title: 'Confirm battle pass',
+        id: 'battle-pass-premium',
+        label: 'Battle pass premium',
+        amountLabel: cost + ' coins',
+        path: '/api/shop/battle-pass/purchase',
+        body: {},
+        okMsg: 'Battle pass premium unlocked',
+      });
+      return;
+    }
+    if (kind === 'gift') {
+      var recipient = (($('shop2-gift-recipient') || {}).value || '').trim();
+      var coins = parseInt((($('shop2-gift-coins') || {}).value || ''), 10);
+      var message = (($('shop2-gift-message') || {}).value || '').trim();
+      if (!recipient) { toast('Enter a recipient profile id.'); return; }
+      if (!coins || coins < 1) { toast('Enter a coin amount to gift.'); return; }
+      confirmDeal({
+        title: 'Confirm gift',
+        id: 'gift-' + recipient,
+        label: 'Gift to ' + recipient,
+        amountLabel: coins + ' coins',
+        path: '/api/shop/gift',
+        body: { recipient_id: recipient, coins: coins, message: message },
+        okMsg: 'Gift sent',
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stall tab: signed-in inventory + purchase history (session-bound, no user_id sent)
+  // ---------------------------------------------------------------------------
+
+  function dateLabel(value) {
+    if (!value) return '';
+    var ms = Date.parse(value);
+    return isNaN(ms) ? String(value) : new Date(ms).toLocaleString();
+  }
+
+  function renderStall(inv, purchases) {
+    var invEl = $('shop2-stall-inventory');
+    var purEl = $('shop2-stall-purchases');
+    if (invEl) {
+      invEl.classList.remove('shop2-hint');
+      invEl.innerHTML = !inv.length ? '<p class="shop2-hint">Nothing in your inventory yet.</p>' : inv.map(function (row) {
+        var link = row.download_url
+          ? ' <a class="shop2-btn" href="' + esc(row.download_url) + '" download>Download</a>' : '';
+        return '<div class="shop2-list-row"><strong>' + esc(row.item_name || row.name || row.item_id) + '</strong> × ' +
+          esc(row.quantity != null ? row.quantity : 1) + link + '</div>';
+      }).join('');
+    }
+    if (purEl) {
+      purEl.classList.remove('shop2-hint');
+      purEl.innerHTML = !purchases.length ? '<p class="shop2-hint">No purchases yet.</p>' : purchases.map(function (row) {
+        var paid = row.price_paid_coins != null ? (row.price_paid_coins + ' coins')
+          : (row.price_paid_mn2 != null ? (row.price_paid_mn2 + ' MN2') : (row.price_paid != null ? row.price_paid : ''));
+        return '<div class="shop2-list-row"><strong>' + esc(row.item_name || row.item_id || 'Purchase') + '</strong>' +
+          (row.quantity != null ? ' × ' + esc(row.quantity) : '') +
+          (paid ? ' · ' + esc(paid) : '') +
+          (row.created_at || row.purchased_at ? ' · ' + esc(dateLabel(row.created_at || row.purchased_at)) : '') + '</div>';
+      }).join('');
+    }
+  }
+
+  function loadStall() {
+    var invEl = $('shop2-stall-inventory');
+    var purEl = $('shop2-stall-purchases');
+    if (isGuest()) {
+      var prompt = '<p class="shop2-hint">Sign in (Create or Log in above) to see your stall.</p>';
+      if (invEl) invEl.innerHTML = prompt;
+      if (purEl) purEl.innerHTML = prompt;
+      return Promise.resolve();
+    }
+    return Promise.all([
+      readJson('/api/shop/inventory'),
+      readJson('/api/shop/purchases?limit=25'),
+    ]).then(function (pair) {
+      var inv = (pair[0].data && pair[0].data.inventory) || [];
+      var purchases = (pair[1].data && pair[1].data.purchases) || [];
+      renderStall(inv, purchases);
+    }).catch(function () {
+      var msg = '<p class="shop2-hint">Could not load your stall. Try Refresh.</p>';
+      if (invEl) invEl.innerHTML = msg;
+      if (purEl) purEl.innerHTML = msg;
+    });
+  }
+
   function openConfirm(pending) {
     state.pending = pending;
     var backdrop = $('shop2-confirm');
     if (!backdrop) return;
-    $('shop2-confirm-title').textContent = 'Confirm purchase';
+    $('shop2-confirm-title').textContent = pending.title || 'Confirm purchase';
     $('shop2-confirm-item').textContent = pending.label || pending.itemId || 'Item';
     $('shop2-confirm-amount').textContent = pending.amountLabel || '—';
     $('shop2-confirm-rail').textContent = pending.rail || '—';
@@ -456,6 +914,54 @@
       if (btn) btn.disabled = false;
       toast(msg || 'Purchase complete');
       syncAccountRail();
+      if (!isGuest()) loadStall();
+      if (state.tab === 'deals') loadDeals();
+    }
+
+    if (pending.kind === 'deal') {
+      var sendDeal = function () {
+        return postJson(pending.request.path, withVerification(Object.assign({}, pending.request.body)));
+      };
+      sendDeal().then(function (res) {
+        return handlePayResponse(res, function () { return sendDeal(); }).then(function (out) {
+          if (out.aborted) { fail('Verification cancelled'); return; }
+          var r = out.res || res;
+          var d = r.data || {};
+          if (d.success) {
+            if (typeof pending.onDone === 'function') pending.onDone(d);
+            doneOk(typeof pending.okMsg === 'function' ? pending.okMsg(d) : (pending.okMsg || 'Done'));
+          } else {
+            fail(d.error || 'Request failed');
+          }
+        });
+      }).catch(function () { fail('Request failed'); });
+      return;
+    }
+
+    if (pending.kind === 'api_batch') {
+      var sendBatch = function () {
+        return postJson('/api/shop/api-purchase/batch', withVerification({
+          payment_method: 'coins',
+          lines: pending.lines,
+        }));
+      };
+      sendBatch().then(function (res) {
+        return handlePayResponse(res, function () { return sendBatch(); }).then(function (out) {
+          if (out.aborted) { fail('Verification cancelled'); return; }
+          var r = out.res || res;
+          var d = r.data || {};
+          if (d.results) {
+            renderBatchResults(d);
+            (d.results || []).forEach(function (row) { if (row.success) delete state.apiSelected[row.item_id]; });
+            renderApiPanel();
+            syncBatchControls();
+            doneOk('Batch: ' + (d.purchased || 0) + ' purchased, ' + (d.failed || 0) + ' failed');
+          } else {
+            fail(d.error || 'Batch purchase failed');
+          }
+        });
+      }).catch(function () { fail('Batch purchase failed'); });
+      return;
     }
 
     if (pending.kind === 'coins' || pending.kind === 'api_coins') {
@@ -532,12 +1038,13 @@
         payment_method: 'mn2',
       });
       var buyMn2 = function () {
-        return readJson('/api/shop-v3/purchase', {
+        return readJson('/api/shop/api-purchase', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(withVerification({
             user_id: userId(),
             item_id: pending.itemId,
+            quantity: 1,
             payment_method: 'mn2',
           })),
         });
@@ -672,6 +1179,34 @@
         }
       });
     }
+    var batchBtn = $('shop2-api-batch');
+    if (batchBtn) batchBtn.addEventListener('click', batchBuySelected);
+    if (apiGrid) {
+      apiGrid.addEventListener('change', function (ev) {
+        var t = ev.target;
+        var id = t && t.getAttribute ? t.getAttribute('data-api-select') : null;
+        if (!id) return;
+        if (t.checked && selectedApiIds().length >= MAX_BATCH_LINES) {
+          t.checked = false;
+          toast('Batch is limited to ' + MAX_BATCH_LINES + ' offers.');
+          return;
+        }
+        state.apiSelected[id] = !!t.checked;
+        syncBatchControls();
+      });
+    }
+    var dealsPanel = $('shop2-panel-deals');
+    if (dealsPanel) dealsPanel.addEventListener('click', onDealsClick);
+    var dealsRefresh = $('shop2-deals-refresh');
+    if (dealsRefresh) dealsRefresh.addEventListener('click', function () { loadDeals(); });
+    var rtpWrap = $('shop2-deals-rtp-wrap');
+    if (rtpWrap) {
+      rtpWrap.addEventListener('toggle', function () {
+        if (rtpWrap.open && !state.rtpLoaded) loadRtp();
+      });
+    }
+    var stallRefresh = $('shop2-stall-refresh');
+    if (stallRefresh) stallRefresh.addEventListener('click', function () { loadStall(); });
     var cancel = $('shop2-confirm-cancel');
     if (cancel) cancel.addEventListener('click', closeConfirm);
     var go = $('shop2-confirm-go');
@@ -756,7 +1291,7 @@
     var hash = (global.location.hash || '').replace('#', '');
     var params = new URLSearchParams(global.location.search || '');
     var tab = params.get('tab') || hash || 'catalog';
-    if (['buy', 'catalog', 'api', 'wallet', 'stall'].indexOf(tab) === -1) tab = 'catalog';
+    if (['buy', 'catalog', 'deals', 'api', 'wallet', 'stall'].indexOf(tab) === -1) tab = 'catalog';
     setTab(tab);
   }
 
@@ -768,6 +1303,6 @@
 
   global.ShopV2 = {
     setTab: setTab,
-    reload: function () { loadCatalog(); loadPacks(); loadApiOffers(); syncAccountRail(); },
+    reload: function () { loadCatalog(); loadPacks(); loadApiOffers(); syncAccountRail(); if (state.tab === 'deals') loadDeals(); if (state.tab === 'stall') loadStall(); },
   };
 })(window);

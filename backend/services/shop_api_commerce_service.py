@@ -7,7 +7,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.services.shop_db_service import fulfill_shop_purchase
 from backend.services.shop_mn2_purchase_core import purchase_with_mn2_balance
+from backend.services.shop_monetization_service import accrue_purchase_loyalty
 from backend.services.unified_points_database import unified_points_db
+
+
+# Canonical machine-buy paths (KTD6). /api/shop-v3/purchase stays only as a deprecated alias.
+API_PURCHASE_PATH = "/api/shop/api-purchase"
+API_PURCHASE_BATCH_PATH = "/api/shop/api-purchase/batch"
+MAX_BATCH_LINES = 25
 
 
 def _coin_price(item: Dict[str, Any]) -> Optional[float]:
@@ -97,13 +104,22 @@ def rank_api_sell_offers(
             "buy": {
                 "coins": {
                     "method": "POST",
-                    "path": "/api/shop-v3/purchase",
-                    "body": {"item_id": item.get("id"), "quantity": 1},
+                    "path": API_PURCHASE_PATH,
+                    "body": {"item_id": item.get("id"), "quantity": 1, "payment_method": "coins"},
                 },
                 "mn2": {
                     "method": "POST",
-                    "path": "/api/shop-v3/purchase",
+                    "path": API_PURCHASE_PATH,
                     "body": {"item_id": item.get("id"), "quantity": 1, "payment_method": "mn2"},
+                },
+                "batch": {
+                    "method": "POST",
+                    "path": API_PURCHASE_BATCH_PATH,
+                    "body": {
+                        "payment_method": "coins",
+                        "lines": [{"item_id": item.get("id"), "quantity": 1}],
+                    },
+                    "max_lines": MAX_BATCH_LINES,
                 },
                 "paypal": {
                     "method": "POST",
@@ -132,6 +148,7 @@ def api_commerce_manifest() -> Dict[str, Any]:
         "offers": "GET /api/shop/api-offers",
         "purchase": "POST /api/shop/api-purchase",
         "batch": "POST /api/shop/api-purchase/batch",
+        "hits": "GET /api/shop/api-commerce/hits",
         "catalog": "GET /api/game/shop/items",
         "coin_packs": "GET /api/shop/coin-packs",
         "paypal_create": "POST /api/paypal/create-order",
@@ -140,7 +157,10 @@ def api_commerce_manifest() -> Dict[str, Any]:
         "notes": [
             "Session or resolved money user_id required for coin/MN2 purchases.",
             "Agent MN2 path requires AGENT_MN2_SHOP_SECRET + X-Agent-Shop-Key.",
-            "Batch endpoint processes up to 25 lines and returns per-line results.",
+            "Batch endpoint processes up to 25 lines and returns per-line results; the payment rail is fixed per request (lines cannot override payment_method).",
+            "/api/shop-v3/purchase is a deprecated alias of the shop purchase route; use /api/shop/api-purchase for coin and MN2 buys.",
+            "Unified-points priced items (price is an object) are bought with POST /api/game/shop/purchase.",
+            "Sell-API hit counters append to logs/shop_api_sells/ (hits.jsonl + counters.json).",
         ],
     }
 
@@ -186,7 +206,7 @@ def execute_api_purchase_line(
     if isinstance(price, dict):
         return {
             "success": False,
-            "error": "Unified-points priced items require POST /api/shop-v3/purchase",
+            "error": "Unified-points priced items require POST /api/game/shop/purchase",
             "code": "use_legacy_purchase",
             "item_id": iid,
         }, 400
@@ -236,6 +256,11 @@ def execute_api_purchase_line(
                 metadata={"item_id": iid, "error": str(ex)},
             )
             return {"success": False, "error": f"Fulfillment failed: {ex}"}, 500
+        loyalty_earned = 0
+        try:
+            loyalty_earned = int((accrue_purchase_loyalty(uid, total_cost) or {}).get("earned") or 0)
+        except Exception:
+            loyalty_earned = 0
         return {
             "success": True,
             "item_id": iid,
@@ -243,6 +268,7 @@ def execute_api_purchase_line(
             "quantity": qty,
             "price_paid": total_cost,
             "payment_method": "coins",
+            "loyalty_earned": loyalty_earned,
             "purchase_id": purchase_id,
             "message": f"Purchased {qty}x {item.get('name')}",
         }, 200
@@ -261,16 +287,20 @@ def execute_api_purchase_batch(
     rows = []
     ok = 0
     fail = 0
-    for raw in (lines or [])[: max(1, min(int(max_lines or 25), 25))]:
+    for raw in (lines or [])[: max(1, min(int(max_lines or MAX_BATCH_LINES), MAX_BATCH_LINES))]:
         if not isinstance(raw, dict):
             fail += 1
             rows.append({"success": False, "error": "line must be an object"})
             continue
+        try:
+            line_qty = int(raw.get("quantity") or 1)
+        except (TypeError, ValueError):
+            line_qty = 1
         body, status = execute_api_purchase_line(
             user_id=user_id,
             item_id=str(raw.get("item_id") or ""),
-            quantity=int(raw.get("quantity") or 1),
-            payment_method=str(raw.get("payment_method") or payment_method),
+            quantity=line_qty,
+            payment_method=payment_method,  # rail is fixed per request; a line cannot switch it
             agent_id=agent_id or raw.get("agent_id"),
         )
         body = dict(body or {})

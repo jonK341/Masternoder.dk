@@ -888,7 +888,7 @@
     ],
     "spin_wheel": {
       "free_cooldown_hours": 24,
-      "spin_cost_coins": 50,
+      "spin_cost_coins": 100,
       "vip_free_spins_per_day": 2,
       "prizes": [
         {"type": "coins", "amount": 25, "weight": 32, "label": "25 coins"},

@@ -7,13 +7,38 @@ import os
 
 from flask import Blueprint, jsonify, request
 
+from backend.services.account_resolution_service import (
+    money_auth_error,
+    private_read_mismatch_response,
+    resolve_money_user_id,
+    resolve_private_read_user_id,
+    resolve_user_id,
+)
+
 monetization_expansion_bp = Blueprint("monetization_expansion", __name__)
 
 
 def _resolve_user_id():
-    from backend.services.account_resolution_service import resolve_user_id
-
     return resolve_user_id()
+
+
+def _read_uid():
+    """Private reads: session-first. Returns (user_id, error_response)."""
+    uid, reason = resolve_private_read_user_id()
+    if reason == "claim_mismatch":
+        body, status = private_read_mismatch_response()
+        return None, (jsonify(body), status)
+    return uid, None
+
+
+def _money_uid(data):
+    """Coin-spend / credit writers: session-bound only. Returns (user_id, error_response)."""
+    claimed = (data.get("user_id") if isinstance(data, dict) else None) or request.args.get("user_id")
+    uid, reason = resolve_money_user_id(claimed)
+    if not uid:
+        body, status = money_auth_error(reason)
+        return None, (jsonify(body), status)
+    return uid, None
 
 
 def _ops_key_ok() -> bool:
@@ -30,7 +55,11 @@ def shop_promo_validate():
     try:
         data = request.get_json(silent=True) or {}
         code = (data.get("code") or request.args.get("code") or "").strip()
-        user_id = data.get("user_id") or request.args.get("user_id") or _resolve_user_id()
+        user_id, denied = _read_uid()
+        if denied:
+            return denied
+        if user_id == "default_user":
+            user_id = ""  # anonymous preview: skips the per-user-once check
         try:
             amount = float(data.get("amount_usd") or request.args.get("amount_usd") or 0)
         except (TypeError, ValueError):
@@ -49,7 +78,9 @@ def shop_promo_apply():
     try:
         data = request.get_json(silent=True) or {}
         code = (data.get("code") or request.args.get("code") or "").strip()
-        user_id = data.get("user_id") or request.args.get("user_id") or _resolve_user_id()
+        user_id, denied = _money_uid(data)
+        if denied:
+            return denied
         try:
             amount = float(data.get("amount_usd") or request.args.get("amount_usd") or 9.99)
         except (TypeError, ValueError):
@@ -116,7 +147,9 @@ def premium_render_create_order():
 # --- #7 Battle pass ---
 @monetization_expansion_bp.route("/api/shop/battle-pass", methods=["GET"])
 def battle_pass_status():
-    user_id = request.args.get("user_id") or _resolve_user_id()
+    user_id, denied = _read_uid()
+    if denied:
+        return denied
     from backend.services.battle_pass_service import get_battle_pass_status
 
     out = get_battle_pass_status(user_id)
@@ -126,7 +159,9 @@ def battle_pass_status():
 @monetization_expansion_bp.route("/api/shop/battle-pass/purchase", methods=["POST"])
 def battle_pass_purchase():
     data = request.get_json(silent=True) or {}
-    user_id = data.get("user_id") or _resolve_user_id()
+    user_id, denied = _money_uid(data)
+    if denied:
+        return denied
     from backend.services.account_security_service import check_purchase_action
     from backend.services.battle_pass_service import get_battle_pass_status, purchase_battle_pass_premium
 
@@ -195,7 +230,9 @@ def generator_api_tiers_public():
 # --- D1 marketplace bid escrow ---
 @monetization_expansion_bp.route("/api/shop/marketplace/escrow", methods=["GET"])
 def shop_marketplace_escrow():
-    user_id = request.args.get("user_id") or _resolve_user_id()
+    user_id, denied = _read_uid()
+    if denied:
+        return denied
     from backend.services.shop_auction_service import get_user_bid_escrow_summary
 
     return jsonify(get_user_bid_escrow_summary(user_id)), 200
@@ -303,7 +340,9 @@ def masternode_hosting_subscription_info():
 # --- Tier B bundles ---
 @monetization_expansion_bp.route("/api/shop/tier-b/onramp-hosting", methods=["GET"])
 def tier_b_onramp_hosting():
-    user_id = request.args.get("user_id") or _resolve_user_id()
+    user_id, denied = _read_uid()
+    if denied:
+        return denied
     from backend.services.tier_b_monetization_service import get_onramp_hosting_offer
 
     return jsonify(get_onramp_hosting_offer(user_id)), 200
@@ -318,7 +357,9 @@ def tier_b_auction_fee():
 
 @monetization_expansion_bp.route("/api/mn2/copy-trading/premium", methods=["GET"])
 def copy_trading_premium_status():
-    user_id = request.args.get("user_id") or _resolve_user_id()
+    user_id, denied = _read_uid()
+    if denied:
+        return denied
     from backend.services.tier_b_monetization_service import get_copy_trading_premium_status
 
     return jsonify(get_copy_trading_premium_status(user_id)), 200
@@ -327,7 +368,9 @@ def copy_trading_premium_status():
 @monetization_expansion_bp.route("/api/mn2/copy-trading/premium/purchase", methods=["POST"])
 def copy_trading_premium_purchase():
     data = request.get_json(silent=True) or {}
-    user_id = data.get("user_id") or _resolve_user_id()
+    user_id, denied = _money_uid(data)
+    if denied:
+        return denied
     from backend.services.tier_b_monetization_service import purchase_copy_trading_premium
 
     out = purchase_copy_trading_premium(user_id, source=data.get("source") or "shop_coins")
@@ -336,7 +379,9 @@ def copy_trading_premium_purchase():
 
 @monetization_expansion_bp.route("/api/shop/battle-pass/quests", methods=["GET"])
 def battle_pass_quests():
-    user_id = request.args.get("user_id") or _resolve_user_id()
+    user_id, denied = _read_uid()
+    if denied:
+        return denied
     from backend.services.battle_pass_service import get_battle_pass_status
 
     return jsonify(get_battle_pass_status(user_id)), 200

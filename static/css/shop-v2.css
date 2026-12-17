@@ -307,3 +307,21 @@
   margin-top: 0.5rem;
   color: var(--shop2-muted);
 }
+/* Deals / stall / batch (shop v2) */
+.shop2-subhead { margin: 1.1rem 0 0.6rem; font-size: 1rem; }
+.shop2-deals-grid { margin-top: 0.85rem; }
+.shop2-odds { margin: 0.35rem 0 0.5rem; padding-left: 1.1rem; color: var(--shop2-muted); font-size: 0.82rem; line-height: 1.45; }
+.shop2-odds li { margin-bottom: 0.2rem; }
+.shop2-rewards { list-style: none; padding-left: 0; }
+.shop2-select { display: flex; gap: 0.4rem; align-items: center; font-size: 0.8rem; color: var(--shop2-muted); }
+.shop2-list { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.5rem 0 1rem; }
+.shop2-list-row {
+  border: 1px solid var(--shop2-line);
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.88rem;
+}
+.shop2-list-row.ok { border-color: rgba(0, 255, 136, 0.4); }
+.shop2-list-row.err { border-color: rgba(255, 120, 120, 0.5); color: var(--shop2-warn); }
+.shop2-btn[disabled] { opacity: 0.5; cursor: not-allowed; }

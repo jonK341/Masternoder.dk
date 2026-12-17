@@ -311,3 +311,76 @@ def test_top25_claim_grants_reward_once(fake_db, fake_inventory):
 def test_top25_claim_guest_blocked(fake_db, fake_inventory):
     assert mon.claim_top25_completion("default_user")["success"] is False
     assert mon.claim_top25_completion("")["success"] is False
+
+
+def test_spin_wheel_without_paid_flag_never_charges_after_free_used(fake_db):
+    uid = "no_consent"
+    first = mon.spin_wheel(uid, paid=False)
+    assert first["success"] is True and first["free_spin"] is True
+    cost = mon.get_spin_status(uid)["spin_cost_coins"]
+    fake_db.set_coins(uid, cost + 500)
+    before = fake_db.coins[uid]
+
+    denied = mon.spin_wheel(uid, paid=False)
+    assert denied["success"] is False
+    assert denied["code"] == "paid_spin_required"
+    assert denied["spin_cost_coins"] == cost
+    assert fake_db.coins[uid] == before
+
+
+def test_spin_wheel_paid_debits_spin_cost_and_grants_prize(fake_db, monkeypatch):
+    uid = "payer"
+    cost = mon.get_spin_status(uid)["spin_cost_coins"]
+    fake_db.set_coins(uid, cost)
+    monkeypatch.setattr(mon, "_weighted_pick", lambda entries, rng=None: {"type": "nothing", "label": "none"})
+    out = mon.spin_wheel(uid, paid=True)
+    assert out["success"] is True
+    assert out["free_spin"] is False
+    assert out["price_paid_coins"] == cost
+    assert fake_db.coins[uid] == 0
+    # A paid spin must not consume the free spin.
+    assert mon.get_spin_status(uid)["free_available"] is True
+
+
+def test_concurrent_free_spins_consume_at_most_the_allowance(fake_db):
+    import threading
+
+    uid = "racer"
+    results = []
+    barrier = threading.Barrier(8)
+
+    def worker():
+        barrier.wait()
+        results.append(mon.spin_wheel(uid, paid=False))
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    free_wins = [r for r in results if r.get("success") and r.get("free_spin")]
+    assert len(free_wins) == 1  # non-VIP allowance is a single free spin per day
+    assert sum(1 for r in results if r.get("code") == "paid_spin_required") == 7
+
+
+def test_weighted_pick_only_returns_positive_weight_entries_with_seeded_rng():
+    import random
+
+    entries = [
+        {"label": "zero", "weight": 0},
+        {"label": "a", "weight": 3},
+        {"label": "b", "weight": 1},
+    ]
+    rng = random.Random(1234)
+    picks = {mon._weighted_pick(entries, rng=rng)["label"] for _ in range(500)}
+    assert picks == {"a", "b"}
+
+
+def test_weighted_pick_default_rng_is_not_global_random(monkeypatch):
+    import random
+
+    def boom(*a, **k):  # pragma: no cover - must never be called
+        raise AssertionError("global random must not be used")
+
+    monkeypatch.setattr(random, "uniform", boom)
+    assert mon._weighted_pick([{"label": "only", "weight": 1}])["label"] == "only"

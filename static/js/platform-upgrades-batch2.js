@@ -427,8 +427,8 @@
       })
       .catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'platform-upgrades-batch2.js', context: 'catch' }); }});
     if (area === 'shop') {
-      fetchJson('/api/shop/daily-deal/ui').then(function (d) {
-        if (d && d.success) renderShop({ daily_deal: d });
+      fetchJson('/api/shop/daily-deal').then(function (d) {
+        if (d && d.success && d.deal) renderShop({ daily_deal: d.deal });
       }).catch(function () { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(new Error('caught'), { source: 'platform-upgrades-batch2.js', context: 'catch' }); }});
     }
   }

@@ -12,19 +12,24 @@ from __future__ import annotations
 import pytest
 from unittest.mock import MagicMock, patch
 
+from tests.unit.shop_session_helpers import login, make_shop_app
 from tests.unit.test_utils import ensure_project_root
 
 ensure_project_root()
 
 
+@pytest.fixture(autouse=True)
+def _no_profile_lookup(monkeypatch):
+    """The money gate checks for soft-deleted accounts via user_onboarding, which boots the whole app."""
+    from backend.services import account_resolution_service
+
+    monkeypatch.setattr(account_resolution_service, "_account_is_soft_deleted", lambda uid: False)
+
+
 def _minimal_shop_app():
-    from flask import Flask
     from backend.routes.shop_routes import shop_bp
 
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(shop_bp)
-    return app
+    return make_shop_app(shop_bp)
 
 
 def _first_coin_priced_item_id(client):
@@ -50,6 +55,7 @@ def test_shop_purchase_fails_without_balance():
         if not iid:
             return
         uid = "api_flow_user_insufficient"
+        login(client, uid)
         with patch("backend.services.unified_points_database.unified_points_db", mock_db):
             r = client.post(
                 "/api/shop-v3/purchase",
@@ -105,6 +111,7 @@ def test_shop_purchase_and_profile_inventory_apis_with_mocks():
         if not iid:
             return
         uid = "api_flow_user_ok"
+        login(client, uid)
 
         with patch("backend.services.unified_points_database.unified_points_db", mock_db):
             with patch("backend.services.shop_db_service.shop_tables_exist", return_value=True):
@@ -130,3 +137,22 @@ def test_shop_purchase_and_profile_inventory_apis_with_mocks():
                 assert pr2.status_code == 200
                 pur = (pr2.get_json() or {}).get("purchases") or []
                 assert any((row.get("item_id") == iid) for row in pur)
+
+
+@pytest.mark.slow
+def test_shop_purchase_rejects_guests_without_debit():
+    """No signed-in session -> 401 ACCOUNT_REQUIRED/SIGNED_OUT and no points are touched."""
+    mock_db = MagicMock()
+    app = _minimal_shop_app()
+    with app.test_client() as client:
+        iid, _price = _first_coin_priced_item_id(client)
+        if not iid:
+            return
+        with patch("backend.services.unified_points_database.unified_points_db", mock_db):
+            r = client.post(
+                "/api/game/shop/purchase",
+                json={"user_id": "api_flow_guest", "item_id": iid, "quantity": 1},
+            )
+        assert r.status_code == 401
+        assert (r.get_json() or {}).get("code") in ("ACCOUNT_REQUIRED", "SIGNED_OUT")
+        mock_db.add_points.assert_not_called()
