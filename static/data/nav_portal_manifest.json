@@ -20,7 +20,7 @@
           "id": "play",
           "label": "Play",
           "menuTitle": "Play portals",
-          "smiley": "\ud83c\udfae",
+          "smiley": "🎮",
           "gif": "play.gif",
           "ids": [
             "game",
@@ -36,7 +36,7 @@
           "id": "account",
           "label": "Shop & profile",
           "menuTitle": "Shop & profile",
-          "smiley": "\ud83d\uded2",
+          "smiley": "🛒",
           "gif": "account.gif",
           "ids": [
             "shop",
@@ -47,7 +47,7 @@
           "id": "finance",
           "label": "MN2 & exchange",
           "menuTitle": "MN2 & exchange",
-          "smiley": "\ud83d\udca0",
+          "smiley": "💠",
           "gif": "finance.gif",
           "ids": [
             "exchange",
@@ -62,7 +62,7 @@
           "id": "create",
           "label": "Create",
           "menuTitle": "Create & publish",
-          "smiley": "\ud83c\udfac",
+          "smiley": "🎬",
           "gif": "create.gif",
           "ids": [
             "generator",
@@ -75,10 +75,12 @@
           "id": "intel",
           "label": "Ops & agents",
           "menuTitle": "Ops & agents",
-          "smiley": "\ud83e\udd16",
+          "smiley": "🤖",
           "gif": "intel.gif",
           "ids": [
             "ops",
+            "api_lab",
+            "api_monitor",
             "aggregator",
             "agents",
             "agent_support"
@@ -88,7 +90,7 @@
           "id": "social",
           "label": "Social & news",
           "menuTitle": "Social & news",
-          "smiley": "\ud83d\udcac",
+          "smiley": "💬",
           "gif": "social.gif",
           "ids": [
             "social",
@@ -110,7 +112,7 @@
           "id": "play",
           "label": "Play",
           "menuTitle": "Play portals",
-          "smiley": "\ud83c\udfae",
+          "smiley": "🎮",
           "gif": "play.gif",
           "ids": [
             "game",
@@ -126,7 +128,7 @@
           "id": "account",
           "label": "Shop & profile",
           "menuTitle": "Shop & profile",
-          "smiley": "\ud83d\uded2",
+          "smiley": "🛒",
           "gif": "account.gif",
           "ids": [
             "shop",
@@ -137,7 +139,7 @@
           "id": "finance",
           "label": "MN2 & exchange",
           "menuTitle": "MN2 & exchange",
-          "smiley": "\ud83d\udca0",
+          "smiley": "💠",
           "gif": "finance.gif",
           "ids": [
             "exchange",
@@ -152,7 +154,7 @@
           "id": "create",
           "label": "Create",
           "menuTitle": "Create & publish",
-          "smiley": "\ud83c\udfac",
+          "smiley": "🎬",
           "gif": "create.gif",
           "ids": [
             "generator",
@@ -165,10 +167,12 @@
           "id": "intel",
           "label": "Ops & agents",
           "menuTitle": "Ops & agents",
-          "smiley": "\ud83e\udd16",
+          "smiley": "🤖",
           "gif": "intel.gif",
           "ids": [
             "ops",
+            "api_lab",
+            "api_monitor",
             "aggregator",
             "agents",
             "agent_support"
@@ -178,7 +182,7 @@
           "id": "social",
           "label": "Social & news",
           "menuTitle": "Social & news",
-          "smiley": "\ud83d\udcac",
+          "smiley": "💬",
           "gif": "social.gif",
           "ids": [
             "social",
@@ -205,7 +209,7 @@
           "id": "finance",
           "label": "MN2 & exchange",
           "menuTitle": "MN2 & exchange",
-          "smiley": "\ud83d\udca0",
+          "smiley": "💠",
           "gif": "finance.gif",
           "ids": [
             "exchange",
@@ -220,7 +224,7 @@
           "id": "play",
           "label": "Play",
           "menuTitle": "Play portals",
-          "smiley": "\ud83c\udfae",
+          "smiley": "🎮",
           "gif": "play.gif",
           "ids": [
             "game",
@@ -236,7 +240,7 @@
           "id": "account",
           "label": "Shop & profile",
           "menuTitle": "Shop & profile",
-          "smiley": "\ud83d\uded2",
+          "smiley": "🛒",
           "gif": "account.gif",
           "ids": [
             "shop",
@@ -247,7 +251,7 @@
           "id": "create",
           "label": "Create",
           "menuTitle": "Create & publish",
-          "smiley": "\ud83c\udfac",
+          "smiley": "🎬",
           "gif": "create.gif",
           "ids": [
             "generator",
@@ -260,10 +264,12 @@
           "id": "intel",
           "label": "Ops & agents",
           "menuTitle": "Ops & agents",
-          "smiley": "\ud83e\udd16",
+          "smiley": "🤖",
           "gif": "intel.gif",
           "ids": [
             "ops",
+            "api_lab",
+            "api_monitor",
             "aggregator",
             "agents",
             "agent_support"
@@ -273,7 +279,7 @@
           "id": "social",
           "label": "Social & news",
           "menuTitle": "Social & news",
-          "smiley": "\ud83d\udcac",
+          "smiley": "💬",
           "gif": "social.gif",
           "ids": [
             "social",
