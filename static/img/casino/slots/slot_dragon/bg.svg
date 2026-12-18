@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Dragon Hoard v2 cabinet">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#801c23"/>
+      <stop offset="55%" stop-color="#410f14"/>
+      <stop offset="100%" stop-color="#05070d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="28%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#dc2626" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="78%" cy="82%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#fbc844" stroke-opacity="0.12" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="500" fill="url(#g)"/>
+  <rect width="800" height="500" fill="url(#glow)"/>
+  <rect width="800" height="500" fill="url(#glow2)"/>
+  <rect width="800" height="500" fill="url(#grid)"/>
+  <rect x="28" y="28" width="744" height="444" rx="28" fill="none" stroke="#dc2626" stroke-opacity="0.44" stroke-width="3"/>
+  <rect x="48" y="48" width="704" height="404" rx="20" fill="none" stroke="#fbbf24" stroke-opacity="0.28" stroke-width="2"/>
+  <circle cx="120" cy="110" r="46" fill="#dc2626" fill-opacity="0.18"/>
+  <circle cx="680" cy="390" r="70" fill="#fbbf24" fill-opacity="0.16"/>
+  <path d="M80 420 C220 340, 360 460, 520 380 S720 300, 760 340" fill="none" stroke="#fbbf24" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
+  <path d="M60 160 C180 90, 300 180, 420 120 S640 60, 740 120" fill="none" stroke="#dc2626" stroke-opacity="0.28" stroke-width="5" stroke-linecap="round"/>
+</svg>

@@ -61,7 +61,7 @@ def glyph_for(sym: str, display: dict) -> str:
 
 def bg_svg(theme: str, accent: str, label: str) -> str:
     deep = mix(theme, "#05070d", 0.72)
-    mid = mix(theme, "#0b1020", 0.45)
+    mid = mix(theme, "#0b1020", 0.44)
     rim = mix(accent, "#ffffff", 0.15)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="{label} cabinet">
   <defs>
@@ -86,7 +86,7 @@ def bg_svg(theme: str, accent: str, label: str) -> str:
   <rect width="800" height="500" fill="url(#glow)"/>
   <rect width="800" height="500" fill="url(#glow2)"/>
   <rect width="800" height="500" fill="url(#grid)"/>
-  <rect x="28" y="28" width="744" height="444" rx="28" fill="none" stroke="{theme}" stroke-opacity="0.45" stroke-width="3"/>
+  <rect x="28" y="28" width="744" height="444" rx="28" fill="none" stroke="{theme}" stroke-opacity="0.44" stroke-width="3"/>
   <rect x="48" y="48" width="704" height="404" rx="20" fill="none" stroke="{accent}" stroke-opacity="0.28" stroke-width="2"/>
   <circle cx="120" cy="110" r="46" fill="{theme}" fill-opacity="0.18"/>
   <circle cx="680" cy="390" r="70" fill="{accent}" fill-opacity="0.16"/>

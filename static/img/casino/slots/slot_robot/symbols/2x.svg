@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="2x">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#778190"/>
+      <stop offset="100%" stop-color="#657081"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="35%" cy="28%" r="60%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="url(#tile)" stroke="#38bdf8" stroke-width="4"/>
+  <rect x="18" y="18" width="92" height="92" rx="16" fill="none" stroke="#5fcaf9" stroke-opacity="0.35" stroke-width="2"/>
+  <circle cx="64" cy="64" r="34" fill="#38bdf8" fill-opacity="0.14"/>
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="url(#shine)"/>
+  <text x="64" y="74" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif" font-size="42" fill="#f8fafc">2×</text>
+</svg>
