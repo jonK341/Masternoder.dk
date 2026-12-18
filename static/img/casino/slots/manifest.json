@@ -1,0 +1,1012 @@
+{
+  "version": 1,
+  "themes": {
+    "slot_abyss": {
+      "bg": "/static/img/casino/slots/slot_abyss/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_abyss/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_abyss/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_abyss/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_abyss/symbols/5x.svg",
+        "angelfish": "/static/img/casino/slots/slot_abyss/symbols/angelfish.svg",
+        "base": "/static/img/casino/slots/slot_abyss/symbols/base.svg",
+        "bubble": "/static/img/casino/slots/slot_abyss/symbols/bubble.svg",
+        "cash": "/static/img/casino/slots/slot_abyss/symbols/cash.svg",
+        "fill": "/static/img/casino/slots/slot_abyss/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_abyss/symbols/hold.svg",
+        "kraken": "/static/img/casino/slots/slot_abyss/symbols/kraken.svg",
+        "low": "/static/img/casino/slots/slot_abyss/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_abyss/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_abyss/symbols/mystery.svg",
+        "relic": "/static/img/casino/slots/slot_abyss/symbols/relic.svg",
+        "scatter": "/static/img/casino/slots/slot_abyss/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_abyss/symbols/top.svg",
+        "trident": "/static/img/casino/slots/slot_abyss/symbols/trident.svg",
+        "wild": "/static/img/casino/slots/slot_abyss/symbols/wild.svg"
+      },
+      "theme_color": "#0e7490",
+      "accent": "#22d3ee",
+      "slot_ids": [
+        "slot_abyss",
+        "slot_abyss_v2"
+      ]
+    },
+    "slot_anime": {
+      "bg": "/static/img/casino/slots/slot_anime/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_anime/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_anime/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_anime/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_anime/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_anime/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_anime/symbols/cash.svg",
+        "charm": "/static/img/casino/slots/slot_anime/symbols/charm.svg",
+        "crystal": "/static/img/casino/slots/slot_anime/symbols/crystal.svg",
+        "fill": "/static/img/casino/slots/slot_anime/symbols/fill.svg",
+        "hero": "/static/img/casino/slots/slot_anime/symbols/hero.svg",
+        "hold": "/static/img/casino/slots/slot_anime/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_anime/symbols/low.svg",
+        "mecha": "/static/img/casino/slots/slot_anime/symbols/mecha.svg",
+        "mid": "/static/img/casino/slots/slot_anime/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_anime/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_anime/symbols/scatter.svg",
+        "star": "/static/img/casino/slots/slot_anime/symbols/star.svg",
+        "top": "/static/img/casino/slots/slot_anime/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_anime/symbols/wild.svg"
+      },
+      "theme_color": "#ec4899",
+      "accent": "#f9a8d4",
+      "slot_ids": [
+        "slot_anime",
+        "slot_anime_v2"
+      ]
+    },
+    "slot_battle": {
+      "bg": "/static/img/casino/slots/slot_battle/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_battle/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_battle/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_battle/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_battle/symbols/5x.svg",
+        "banner": "/static/img/casino/slots/slot_battle/symbols/banner.svg",
+        "cash": "/static/img/casino/slots/slot_battle/symbols/cash.svg",
+        "crown": "/static/img/casino/slots/slot_battle/symbols/crown.svg",
+        "hold": "/static/img/casino/slots/slot_battle/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_battle/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_battle/symbols/scatter.svg",
+        "shield": "/static/img/casino/slots/slot_battle/symbols/shield.svg",
+        "skull": "/static/img/casino/slots/slot_battle/symbols/skull.svg",
+        "sword": "/static/img/casino/slots/slot_battle/symbols/sword.svg",
+        "wild": "/static/img/casino/slots/slot_battle/symbols/wild.svg"
+      },
+      "theme_color": "#ef4444",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_battle",
+        "slot_battle_v2"
+      ]
+    },
+    "slot_candy": {
+      "bg": "/static/img/casino/slots/slot_candy/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_candy/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_candy/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_candy/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_candy/symbols/5x.svg",
+        "bolt": "/static/img/casino/slots/slot_candy/symbols/bolt.svg",
+        "candy": "/static/img/casino/slots/slot_candy/symbols/candy.svg",
+        "cash": "/static/img/casino/slots/slot_candy/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_candy/symbols/chip.svg",
+        "chocolate": "/static/img/casino/slots/slot_candy/symbols/chocolate.svg",
+        "cupcake": "/static/img/casino/slots/slot_candy/symbols/cupcake.svg",
+        "dot": "/static/img/casino/slots/slot_candy/symbols/dot.svg",
+        "gummy": "/static/img/casino/slots/slot_candy/symbols/gummy.svg",
+        "hold": "/static/img/casino/slots/slot_candy/symbols/hold.svg",
+        "lollipop": "/static/img/casino/slots/slot_candy/symbols/lollipop.svg",
+        "mystery": "/static/img/casino/slots/slot_candy/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_candy/symbols/neon.svg",
+        "scatter": "/static/img/casino/slots/slot_candy/symbols/scatter.svg",
+        "wave": "/static/img/casino/slots/slot_candy/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_candy/symbols/wild.svg"
+      },
+      "theme_color": "#f472b6",
+      "accent": "#fb7185",
+      "slot_ids": [
+        "slot_candy",
+        "slot_candy_v2"
+      ]
+    },
+    "slot_circus": {
+      "bg": "/static/img/casino/slots/slot_circus/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_circus/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_circus/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_circus/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_circus/symbols/5x.svg",
+        "balloon": "/static/img/casino/slots/slot_circus/symbols/balloon.svg",
+        "base": "/static/img/casino/slots/slot_circus/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_circus/symbols/cash.svg",
+        "clown": "/static/img/casino/slots/slot_circus/symbols/clown.svg",
+        "fill": "/static/img/casino/slots/slot_circus/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_circus/symbols/hold.svg",
+        "lion": "/static/img/casino/slots/slot_circus/symbols/lion.svg",
+        "low": "/static/img/casino/slots/slot_circus/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_circus/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_circus/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_circus/symbols/scatter.svg",
+        "tent": "/static/img/casino/slots/slot_circus/symbols/tent.svg",
+        "ticket": "/static/img/casino/slots/slot_circus/symbols/ticket.svg",
+        "top": "/static/img/casino/slots/slot_circus/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_circus/symbols/wild.svg"
+      },
+      "theme_color": "#ef4444",
+      "accent": "#fde047",
+      "slot_ids": [
+        "slot_circus",
+        "slot_circus_v2"
+      ]
+    },
+    "slot_city": {
+      "bg": "/static/img/casino/slots/slot_city/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_city/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_city/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_city/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_city/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_city/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_city/symbols/cash.svg",
+        "fill": "/static/img/casino/slots/slot_city/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_city/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_city/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_city/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_city/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_city/symbols/neon.svg",
+        "scatter": "/static/img/casino/slots/slot_city/symbols/scatter.svg",
+        "signal": "/static/img/casino/slots/slot_city/symbols/signal.svg",
+        "skyline": "/static/img/casino/slots/slot_city/symbols/skyline.svg",
+        "subway": "/static/img/casino/slots/slot_city/symbols/subway.svg",
+        "taxi": "/static/img/casino/slots/slot_city/symbols/taxi.svg",
+        "top": "/static/img/casino/slots/slot_city/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_city/symbols/wild.svg"
+      },
+      "theme_color": "#3b82f6",
+      "accent": "#22d3ee",
+      "slot_ids": [
+        "slot_city",
+        "slot_city_v2"
+      ]
+    },
+    "slot_classic": {
+      "bg": "/static/img/casino/slots/slot_classic/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_classic/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_classic/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_classic/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_classic/symbols/5x.svg",
+        "7": "/static/img/casino/slots/slot_classic/symbols/7.svg",
+        "bar": "/static/img/casino/slots/slot_classic/symbols/bar.svg",
+        "bell": "/static/img/casino/slots/slot_classic/symbols/bell.svg",
+        "cash": "/static/img/casino/slots/slot_classic/symbols/cash.svg",
+        "cherry": "/static/img/casino/slots/slot_classic/symbols/cherry.svg",
+        "hold": "/static/img/casino/slots/slot_classic/symbols/hold.svg",
+        "lemon": "/static/img/casino/slots/slot_classic/symbols/lemon.svg",
+        "mystery": "/static/img/casino/slots/slot_classic/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_classic/symbols/scatter.svg",
+        "wild": "/static/img/casino/slots/slot_classic/symbols/wild.svg"
+      },
+      "theme_color": "#ffd700",
+      "accent": "#c41e3a",
+      "slot_ids": [
+        "slot_classic",
+        "slot_classic_v2"
+      ]
+    },
+    "slot_cosmic": {
+      "bg": "/static/img/casino/slots/slot_cosmic/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_cosmic/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_cosmic/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_cosmic/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_cosmic/symbols/5x.svg",
+        "cash": "/static/img/casino/slots/slot_cosmic/symbols/cash.svg",
+        "comet": "/static/img/casino/slots/slot_cosmic/symbols/comet.svg",
+        "hold": "/static/img/casino/slots/slot_cosmic/symbols/hold.svg",
+        "moon": "/static/img/casino/slots/slot_cosmic/symbols/moon.svg",
+        "mystery": "/static/img/casino/slots/slot_cosmic/symbols/mystery.svg",
+        "orbit": "/static/img/casino/slots/slot_cosmic/symbols/orbit.svg",
+        "scatter": "/static/img/casino/slots/slot_cosmic/symbols/scatter.svg",
+        "sun": "/static/img/casino/slots/slot_cosmic/symbols/sun.svg",
+        "void": "/static/img/casino/slots/slot_cosmic/symbols/void.svg",
+        "wild": "/static/img/casino/slots/slot_cosmic/symbols/wild.svg"
+      },
+      "theme_color": "#818cf8",
+      "accent": "#c4b5fd",
+      "slot_ids": [
+        "slot_cosmic",
+        "slot_cosmic_v2"
+      ]
+    },
+    "slot_cyberpunk": {
+      "bg": "/static/img/casino/slots/slot_cyberpunk/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_cyberpunk/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_cyberpunk/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_cyberpunk/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_cyberpunk/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_cyberpunk/symbols/base.svg",
+        "byte": "/static/img/casino/slots/slot_cyberpunk/symbols/byte.svg",
+        "cash": "/static/img/casino/slots/slot_cyberpunk/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_cyberpunk/symbols/chip.svg",
+        "fill": "/static/img/casino/slots/slot_cyberpunk/symbols/fill.svg",
+        "grid": "/static/img/casino/slots/slot_cyberpunk/symbols/grid.svg",
+        "hold": "/static/img/casino/slots/slot_cyberpunk/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_cyberpunk/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_cyberpunk/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_cyberpunk/symbols/mystery.svg",
+        "node": "/static/img/casino/slots/slot_cyberpunk/symbols/node.svg",
+        "pulse": "/static/img/casino/slots/slot_cyberpunk/symbols/pulse.svg",
+        "scatter": "/static/img/casino/slots/slot_cyberpunk/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_cyberpunk/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_cyberpunk/symbols/wild.svg"
+      },
+      "theme_color": "#00ff9f",
+      "accent": "#ff0080",
+      "slot_ids": [
+        "slot_cyberpunk",
+        "slot_cyberpunk_v2"
+      ]
+    },
+    "slot_desert": {
+      "bg": "/static/img/casino/slots/slot_desert/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_desert/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_desert/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_desert/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_desert/symbols/5x.svg",
+        "axe": "/static/img/casino/slots/slot_desert/symbols/axe.svg",
+        "camel": "/static/img/casino/slots/slot_desert/symbols/camel.svg",
+        "cash": "/static/img/casino/slots/slot_desert/symbols/cash.svg",
+        "dune": "/static/img/casino/slots/slot_desert/symbols/dune.svg",
+        "helm": "/static/img/casino/slots/slot_desert/symbols/helm.svg",
+        "hold": "/static/img/casino/slots/slot_desert/symbols/hold.svg",
+        "horn": "/static/img/casino/slots/slot_desert/symbols/horn.svg",
+        "mirage": "/static/img/casino/slots/slot_desert/symbols/mirage.svg",
+        "mystery": "/static/img/casino/slots/slot_desert/symbols/mystery.svg",
+        "oasis": "/static/img/casino/slots/slot_desert/symbols/oasis.svg",
+        "rune": "/static/img/casino/slots/slot_desert/symbols/rune.svg",
+        "scarab": "/static/img/casino/slots/slot_desert/symbols/scarab.svg",
+        "scatter": "/static/img/casino/slots/slot_desert/symbols/scatter.svg",
+        "ship": "/static/img/casino/slots/slot_desert/symbols/ship.svg",
+        "wild": "/static/img/casino/slots/slot_desert/symbols/wild.svg"
+      },
+      "theme_color": "#fbbf24",
+      "accent": "#f59e0b",
+      "slot_ids": [
+        "slot_desert",
+        "slot_desert_v2"
+      ]
+    },
+    "slot_diamond": {
+      "bg": "/static/img/casino/slots/slot_diamond/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_diamond/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_diamond/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_diamond/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_diamond/symbols/5x.svg",
+        "7": "/static/img/casino/slots/slot_diamond/symbols/7.svg",
+        "cash": "/static/img/casino/slots/slot_diamond/symbols/cash.svg",
+        "coin": "/static/img/casino/slots/slot_diamond/symbols/coin.svg",
+        "diamond": "/static/img/casino/slots/slot_diamond/symbols/diamond.svg",
+        "gem": "/static/img/casino/slots/slot_diamond/symbols/gem.svg",
+        "hold": "/static/img/casino/slots/slot_diamond/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_diamond/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_diamond/symbols/scatter.svg",
+        "star": "/static/img/casino/slots/slot_diamond/symbols/star.svg",
+        "wild": "/static/img/casino/slots/slot_diamond/symbols/wild.svg"
+      },
+      "theme_color": "#22d3ee",
+      "accent": "#a855f7",
+      "slot_ids": [
+        "slot_diamond",
+        "slot_diamond_v2"
+      ]
+    },
+    "slot_dragon": {
+      "bg": "/static/img/casino/slots/slot_dragon/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_dragon/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_dragon/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_dragon/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_dragon/symbols/5x.svg",
+        "axe": "/static/img/casino/slots/slot_dragon/symbols/axe.svg",
+        "cash": "/static/img/casino/slots/slot_dragon/symbols/cash.svg",
+        "claw": "/static/img/casino/slots/slot_dragon/symbols/claw.svg",
+        "dragon": "/static/img/casino/slots/slot_dragon/symbols/dragon.svg",
+        "egg": "/static/img/casino/slots/slot_dragon/symbols/egg.svg",
+        "flame": "/static/img/casino/slots/slot_dragon/symbols/flame.svg",
+        "helm": "/static/img/casino/slots/slot_dragon/symbols/helm.svg",
+        "hold": "/static/img/casino/slots/slot_dragon/symbols/hold.svg",
+        "horn": "/static/img/casino/slots/slot_dragon/symbols/horn.svg",
+        "mystery": "/static/img/casino/slots/slot_dragon/symbols/mystery.svg",
+        "rune": "/static/img/casino/slots/slot_dragon/symbols/rune.svg",
+        "scale": "/static/img/casino/slots/slot_dragon/symbols/scale.svg",
+        "scatter": "/static/img/casino/slots/slot_dragon/symbols/scatter.svg",
+        "ship": "/static/img/casino/slots/slot_dragon/symbols/ship.svg",
+        "wild": "/static/img/casino/slots/slot_dragon/symbols/wild.svg"
+      },
+      "theme_color": "#dc2626",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_dragon",
+        "slot_dragon_v2"
+      ]
+    },
+    "slot_fairy_ring": {
+      "bg": "/static/img/casino/slots/slot_fairy_ring/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_fairy_ring/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_fairy_ring/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_fairy_ring/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_fairy_ring/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_fairy_ring/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_fairy_ring/symbols/cash.svg",
+        "dew": "/static/img/casino/slots/slot_fairy_ring/symbols/dew.svg",
+        "fairy": "/static/img/casino/slots/slot_fairy_ring/symbols/fairy.svg",
+        "fill": "/static/img/casino/slots/slot_fairy_ring/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_fairy_ring/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_fairy_ring/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_fairy_ring/symbols/mid.svg",
+        "mushroom": "/static/img/casino/slots/slot_fairy_ring/symbols/mushroom.svg",
+        "mystery": "/static/img/casino/slots/slot_fairy_ring/symbols/mystery.svg",
+        "ring": "/static/img/casino/slots/slot_fairy_ring/symbols/ring.svg",
+        "scatter": "/static/img/casino/slots/slot_fairy_ring/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_fairy_ring/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_fairy_ring/symbols/wild.svg",
+        "wing": "/static/img/casino/slots/slot_fairy_ring/symbols/wing.svg"
+      },
+      "theme_color": "#c084fc",
+      "accent": "#f0abfc",
+      "slot_ids": [
+        "slot_fairy_ring",
+        "slot_fairy_ring_v2"
+      ]
+    },
+    "slot_farm": {
+      "bg": "/static/img/casino/slots/slot_farm/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_farm/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_farm/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_farm/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_farm/symbols/5x.svg",
+        "apple": "/static/img/casino/slots/slot_farm/symbols/apple.svg",
+        "barn": "/static/img/casino/slots/slot_farm/symbols/barn.svg",
+        "cash": "/static/img/casino/slots/slot_farm/symbols/cash.svg",
+        "coin": "/static/img/casino/slots/slot_farm/symbols/coin.svg",
+        "cow": "/static/img/casino/slots/slot_farm/symbols/cow.svg",
+        "crown": "/static/img/casino/slots/slot_farm/symbols/crown.svg",
+        "gem": "/static/img/casino/slots/slot_farm/symbols/gem.svg",
+        "hold": "/static/img/casino/slots/slot_farm/symbols/hold.svg",
+        "leaf": "/static/img/casino/slots/slot_farm/symbols/leaf.svg",
+        "mystery": "/static/img/casino/slots/slot_farm/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_farm/symbols/scatter.svg",
+        "star": "/static/img/casino/slots/slot_farm/symbols/star.svg",
+        "tractor": "/static/img/casino/slots/slot_farm/symbols/tractor.svg",
+        "wheat": "/static/img/casino/slots/slot_farm/symbols/wheat.svg",
+        "wild": "/static/img/casino/slots/slot_farm/symbols/wild.svg"
+      },
+      "theme_color": "#84cc16",
+      "accent": "#facc15",
+      "slot_ids": [
+        "slot_farm",
+        "slot_farm_v2"
+      ]
+    },
+    "slot_forest": {
+      "bg": "/static/img/casino/slots/slot_forest/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_forest/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_forest/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_forest/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_forest/symbols/5x.svg",
+        "acorn": "/static/img/casino/slots/slot_forest/symbols/acorn.svg",
+        "cash": "/static/img/casino/slots/slot_forest/symbols/cash.svg",
+        "fairy": "/static/img/casino/slots/slot_forest/symbols/fairy.svg",
+        "hold": "/static/img/casino/slots/slot_forest/symbols/hold.svg",
+        "leaf": "/static/img/casino/slots/slot_forest/symbols/leaf.svg",
+        "mushroom": "/static/img/casino/slots/slot_forest/symbols/mushroom.svg",
+        "mystery": "/static/img/casino/slots/slot_forest/symbols/mystery.svg",
+        "owl": "/static/img/casino/slots/slot_forest/symbols/owl.svg",
+        "scatter": "/static/img/casino/slots/slot_forest/symbols/scatter.svg",
+        "wild": "/static/img/casino/slots/slot_forest/symbols/wild.svg"
+      },
+      "theme_color": "#4ade80",
+      "accent": "#86efac",
+      "slot_ids": [
+        "slot_forest",
+        "slot_forest_v2"
+      ]
+    },
+    "slot_horror": {
+      "bg": "/static/img/casino/slots/slot_horror/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_horror/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_horror/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_horror/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_horror/symbols/5x.svg",
+        "candle": "/static/img/casino/slots/slot_horror/symbols/candle.svg",
+        "cash": "/static/img/casino/slots/slot_horror/symbols/cash.svg",
+        "coin": "/static/img/casino/slots/slot_horror/symbols/coin.svg",
+        "crown": "/static/img/casino/slots/slot_horror/symbols/crown.svg",
+        "gem": "/static/img/casino/slots/slot_horror/symbols/gem.svg",
+        "ghost": "/static/img/casino/slots/slot_horror/symbols/ghost.svg",
+        "hold": "/static/img/casino/slots/slot_horror/symbols/hold.svg",
+        "leaf": "/static/img/casino/slots/slot_horror/symbols/leaf.svg",
+        "mystery": "/static/img/casino/slots/slot_horror/symbols/mystery.svg",
+        "raven": "/static/img/casino/slots/slot_horror/symbols/raven.svg",
+        "scatter": "/static/img/casino/slots/slot_horror/symbols/scatter.svg",
+        "skull": "/static/img/casino/slots/slot_horror/symbols/skull.svg",
+        "star": "/static/img/casino/slots/slot_horror/symbols/star.svg",
+        "tomb": "/static/img/casino/slots/slot_horror/symbols/tomb.svg",
+        "wild": "/static/img/casino/slots/slot_horror/symbols/wild.svg"
+      },
+      "theme_color": "#4c1d95",
+      "accent": "#1f2937",
+      "slot_ids": [
+        "slot_horror",
+        "slot_horror_v2"
+      ]
+    },
+    "slot_ice": {
+      "bg": "/static/img/casino/slots/slot_ice/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_ice/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_ice/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_ice/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_ice/symbols/5x.svg",
+        "axe": "/static/img/casino/slots/slot_ice/symbols/axe.svg",
+        "cash": "/static/img/casino/slots/slot_ice/symbols/cash.svg",
+        "crystal": "/static/img/casino/slots/slot_ice/symbols/crystal.svg",
+        "flake": "/static/img/casino/slots/slot_ice/symbols/flake.svg",
+        "helm": "/static/img/casino/slots/slot_ice/symbols/helm.svg",
+        "hold": "/static/img/casino/slots/slot_ice/symbols/hold.svg",
+        "horn": "/static/img/casino/slots/slot_ice/symbols/horn.svg",
+        "igloo": "/static/img/casino/slots/slot_ice/symbols/igloo.svg",
+        "mystery": "/static/img/casino/slots/slot_ice/symbols/mystery.svg",
+        "penguin": "/static/img/casino/slots/slot_ice/symbols/penguin.svg",
+        "rune": "/static/img/casino/slots/slot_ice/symbols/rune.svg",
+        "scatter": "/static/img/casino/slots/slot_ice/symbols/scatter.svg",
+        "ship": "/static/img/casino/slots/slot_ice/symbols/ship.svg",
+        "sled": "/static/img/casino/slots/slot_ice/symbols/sled.svg",
+        "wild": "/static/img/casino/slots/slot_ice/symbols/wild.svg"
+      },
+      "theme_color": "#bae6fd",
+      "accent": "#38bdf8",
+      "slot_ids": [
+        "slot_ice",
+        "slot_ice_v2"
+      ]
+    },
+    "slot_jungle": {
+      "bg": "/static/img/casino/slots/slot_jungle/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_jungle/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_jungle/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_jungle/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_jungle/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_jungle/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_jungle/symbols/cash.svg",
+        "fill": "/static/img/casino/slots/slot_jungle/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_jungle/symbols/hold.svg",
+        "idol": "/static/img/casino/slots/slot_jungle/symbols/idol.svg",
+        "leaf": "/static/img/casino/slots/slot_jungle/symbols/leaf.svg",
+        "low": "/static/img/casino/slots/slot_jungle/symbols/low.svg",
+        "mask": "/static/img/casino/slots/slot_jungle/symbols/mask.svg",
+        "mid": "/static/img/casino/slots/slot_jungle/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_jungle/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_jungle/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_jungle/symbols/top.svg",
+        "toucan": "/static/img/casino/slots/slot_jungle/symbols/toucan.svg",
+        "vine": "/static/img/casino/slots/slot_jungle/symbols/vine.svg",
+        "wild": "/static/img/casino/slots/slot_jungle/symbols/wild.svg"
+      },
+      "theme_color": "#16a34a",
+      "accent": "#facc15",
+      "slot_ids": [
+        "slot_jungle",
+        "slot_jungle_v2"
+      ]
+    },
+    "slot_lava": {
+      "bg": "/static/img/casino/slots/slot_lava/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_lava/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_lava/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_lava/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_lava/symbols/5x.svg",
+        "anvil": "/static/img/casino/slots/slot_lava/symbols/anvil.svg",
+        "bolt": "/static/img/casino/slots/slot_lava/symbols/bolt.svg",
+        "cash": "/static/img/casino/slots/slot_lava/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_lava/symbols/chip.svg",
+        "dot": "/static/img/casino/slots/slot_lava/symbols/dot.svg",
+        "ember": "/static/img/casino/slots/slot_lava/symbols/ember.svg",
+        "hold": "/static/img/casino/slots/slot_lava/symbols/hold.svg",
+        "magma": "/static/img/casino/slots/slot_lava/symbols/magma.svg",
+        "mystery": "/static/img/casino/slots/slot_lava/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_lava/symbols/neon.svg",
+        "obsidian": "/static/img/casino/slots/slot_lava/symbols/obsidian.svg",
+        "scatter": "/static/img/casino/slots/slot_lava/symbols/scatter.svg",
+        "spark": "/static/img/casino/slots/slot_lava/symbols/spark.svg",
+        "wave": "/static/img/casino/slots/slot_lava/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_lava/symbols/wild.svg"
+      },
+      "theme_color": "#ea580c",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_lava",
+        "slot_lava_v2"
+      ]
+    },
+    "slot_magic": {
+      "bg": "/static/img/casino/slots/slot_magic/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_magic/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_magic/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_magic/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_magic/symbols/5x.svg",
+        "bolt": "/static/img/casino/slots/slot_magic/symbols/bolt.svg",
+        "cash": "/static/img/casino/slots/slot_magic/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_magic/symbols/chip.svg",
+        "dot": "/static/img/casino/slots/slot_magic/symbols/dot.svg",
+        "hold": "/static/img/casino/slots/slot_magic/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_magic/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_magic/symbols/neon.svg",
+        "orb": "/static/img/casino/slots/slot_magic/symbols/orb.svg",
+        "potion": "/static/img/casino/slots/slot_magic/symbols/potion.svg",
+        "rune": "/static/img/casino/slots/slot_magic/symbols/rune.svg",
+        "scatter": "/static/img/casino/slots/slot_magic/symbols/scatter.svg",
+        "tome": "/static/img/casino/slots/slot_magic/symbols/tome.svg",
+        "wand": "/static/img/casino/slots/slot_magic/symbols/wand.svg",
+        "wave": "/static/img/casino/slots/slot_magic/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_magic/symbols/wild.svg"
+      },
+      "theme_color": "#7c3aed",
+      "accent": "#c084fc",
+      "slot_ids": [
+        "slot_magic",
+        "slot_magic_v2"
+      ]
+    },
+    "slot_mega": {
+      "bg": "/static/img/casino/slots/slot_mega/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_mega/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_mega/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_mega/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_mega/symbols/5x.svg",
+        "7": "/static/img/casino/slots/slot_mega/symbols/7.svg",
+        "bar": "/static/img/casino/slots/slot_mega/symbols/bar.svg",
+        "bell": "/static/img/casino/slots/slot_mega/symbols/bell.svg",
+        "blank": "/static/img/casino/slots/slot_mega/symbols/blank.svg",
+        "cash": "/static/img/casino/slots/slot_mega/symbols/cash.svg",
+        "cherry": "/static/img/casino/slots/slot_mega/symbols/cherry.svg",
+        "fire": "/static/img/casino/slots/slot_mega/symbols/fire.svg",
+        "gold": "/static/img/casino/slots/slot_mega/symbols/gold.svg",
+        "hold": "/static/img/casino/slots/slot_mega/symbols/hold.svg",
+        "lemon": "/static/img/casino/slots/slot_mega/symbols/lemon.svg",
+        "mega7": "/static/img/casino/slots/slot_mega/symbols/mega7.svg",
+        "mystery": "/static/img/casino/slots/slot_mega/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_mega/symbols/scatter.svg",
+        "wild": "/static/img/casino/slots/slot_mega/symbols/wild.svg"
+      },
+      "theme_color": "#ef4444",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_mega",
+        "slot_mega_v2"
+      ]
+    },
+    "slot_music": {
+      "bg": "/static/img/casino/slots/slot_music/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_music/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_music/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_music/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_music/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_music/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_music/symbols/cash.svg",
+        "drum": "/static/img/casino/slots/slot_music/symbols/drum.svg",
+        "fill": "/static/img/casino/slots/slot_music/symbols/fill.svg",
+        "guitar": "/static/img/casino/slots/slot_music/symbols/guitar.svg",
+        "hold": "/static/img/casino/slots/slot_music/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_music/symbols/low.svg",
+        "mic": "/static/img/casino/slots/slot_music/symbols/mic.svg",
+        "mid": "/static/img/casino/slots/slot_music/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_music/symbols/mystery.svg",
+        "note": "/static/img/casino/slots/slot_music/symbols/note.svg",
+        "scatter": "/static/img/casino/slots/slot_music/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_music/symbols/top.svg",
+        "vinyl": "/static/img/casino/slots/slot_music/symbols/vinyl.svg",
+        "wild": "/static/img/casino/slots/slot_music/symbols/wild.svg"
+      },
+      "theme_color": "#a855f7",
+      "accent": "#f472b6",
+      "slot_ids": [
+        "slot_music",
+        "slot_music_v2"
+      ]
+    },
+    "slot_neon": {
+      "bg": "/static/img/casino/slots/slot_neon/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_neon/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_neon/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_neon/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_neon/symbols/5x.svg",
+        "bolt": "/static/img/casino/slots/slot_neon/symbols/bolt.svg",
+        "byte": "/static/img/casino/slots/slot_neon/symbols/byte.svg",
+        "cash": "/static/img/casino/slots/slot_neon/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_neon/symbols/chip.svg",
+        "dot": "/static/img/casino/slots/slot_neon/symbols/dot.svg",
+        "grid": "/static/img/casino/slots/slot_neon/symbols/grid.svg",
+        "hold": "/static/img/casino/slots/slot_neon/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_neon/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_neon/symbols/neon.svg",
+        "pulse": "/static/img/casino/slots/slot_neon/symbols/pulse.svg",
+        "scatter": "/static/img/casino/slots/slot_neon/symbols/scatter.svg",
+        "wave": "/static/img/casino/slots/slot_neon/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_neon/symbols/wild.svg"
+      },
+      "theme_color": "#22d3ee",
+      "accent": "#ec4899",
+      "slot_ids": [
+        "slot_neon",
+        "slot_neon_v2"
+      ]
+    },
+    "slot_ninja": {
+      "bg": "/static/img/casino/slots/slot_ninja/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_ninja/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_ninja/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_ninja/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_ninja/symbols/5x.svg",
+        "cash": "/static/img/casino/slots/slot_ninja/symbols/cash.svg",
+        "coin": "/static/img/casino/slots/slot_ninja/symbols/coin.svg",
+        "crown": "/static/img/casino/slots/slot_ninja/symbols/crown.svg",
+        "gem": "/static/img/casino/slots/slot_ninja/symbols/gem.svg",
+        "hold": "/static/img/casino/slots/slot_ninja/symbols/hold.svg",
+        "katana": "/static/img/casino/slots/slot_ninja/symbols/katana.svg",
+        "leaf": "/static/img/casino/slots/slot_ninja/symbols/leaf.svg",
+        "lotus": "/static/img/casino/slots/slot_ninja/symbols/lotus.svg",
+        "mask": "/static/img/casino/slots/slot_ninja/symbols/mask.svg",
+        "mystery": "/static/img/casino/slots/slot_ninja/symbols/mystery.svg",
+        "scatter": "/static/img/casino/slots/slot_ninja/symbols/scatter.svg",
+        "scroll": "/static/img/casino/slots/slot_ninja/symbols/scroll.svg",
+        "shuriken": "/static/img/casino/slots/slot_ninja/symbols/shuriken.svg",
+        "star": "/static/img/casino/slots/slot_ninja/symbols/star.svg",
+        "wild": "/static/img/casino/slots/slot_ninja/symbols/wild.svg"
+      },
+      "theme_color": "#1f2937",
+      "accent": "#ef4444",
+      "slot_ids": [
+        "slot_ninja",
+        "slot_ninja_v2"
+      ]
+    },
+    "slot_ocean": {
+      "bg": "/static/img/casino/slots/slot_ocean/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_ocean/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_ocean/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_ocean/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_ocean/symbols/5x.svg",
+        "cash": "/static/img/casino/slots/slot_ocean/symbols/cash.svg",
+        "coral": "/static/img/casino/slots/slot_ocean/symbols/coral.svg",
+        "fish": "/static/img/casino/slots/slot_ocean/symbols/fish.svg",
+        "hold": "/static/img/casino/slots/slot_ocean/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_ocean/symbols/mystery.svg",
+        "pearl": "/static/img/casino/slots/slot_ocean/symbols/pearl.svg",
+        "scatter": "/static/img/casino/slots/slot_ocean/symbols/scatter.svg",
+        "shell": "/static/img/casino/slots/slot_ocean/symbols/shell.svg",
+        "whale": "/static/img/casino/slots/slot_ocean/symbols/whale.svg",
+        "wild": "/static/img/casino/slots/slot_ocean/symbols/wild.svg"
+      },
+      "theme_color": "#06b6d4",
+      "accent": "#0ea5e9",
+      "slot_ids": [
+        "slot_ocean",
+        "slot_ocean_v2"
+      ]
+    },
+    "slot_pharaoh": {
+      "bg": "/static/img/casino/slots/slot_pharaoh/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_pharaoh/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_pharaoh/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_pharaoh/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_pharaoh/symbols/5x.svg",
+        "ankh": "/static/img/casino/slots/slot_pharaoh/symbols/ankh.svg",
+        "cash": "/static/img/casino/slots/slot_pharaoh/symbols/cash.svg",
+        "eye": "/static/img/casino/slots/slot_pharaoh/symbols/eye.svg",
+        "hold": "/static/img/casino/slots/slot_pharaoh/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_pharaoh/symbols/mystery.svg",
+        "papyrus": "/static/img/casino/slots/slot_pharaoh/symbols/papyrus.svg",
+        "pyramid": "/static/img/casino/slots/slot_pharaoh/symbols/pyramid.svg",
+        "sand": "/static/img/casino/slots/slot_pharaoh/symbols/sand.svg",
+        "scarab": "/static/img/casino/slots/slot_pharaoh/symbols/scarab.svg",
+        "scatter": "/static/img/casino/slots/slot_pharaoh/symbols/scatter.svg",
+        "urn": "/static/img/casino/slots/slot_pharaoh/symbols/urn.svg",
+        "wild": "/static/img/casino/slots/slot_pharaoh/symbols/wild.svg"
+      },
+      "theme_color": "#f59e0b",
+      "accent": "#7c2d12",
+      "slot_ids": [
+        "slot_pharaoh",
+        "slot_pharaoh_v2"
+      ]
+    },
+    "slot_pirate_king": {
+      "bg": "/static/img/casino/slots/slot_pirate_king/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_pirate_king/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_pirate_king/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_pirate_king/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_pirate_king/symbols/5x.svg",
+        "cash": "/static/img/casino/slots/slot_pirate_king/symbols/cash.svg",
+        "chest": "/static/img/casino/slots/slot_pirate_king/symbols/chest.svg",
+        "coin": "/static/img/casino/slots/slot_pirate_king/symbols/coin.svg",
+        "crown": "/static/img/casino/slots/slot_pirate_king/symbols/crown.svg",
+        "gem": "/static/img/casino/slots/slot_pirate_king/symbols/gem.svg",
+        "hold": "/static/img/casino/slots/slot_pirate_king/symbols/hold.svg",
+        "leaf": "/static/img/casino/slots/slot_pirate_king/symbols/leaf.svg",
+        "map": "/static/img/casino/slots/slot_pirate_king/symbols/map.svg",
+        "mystery": "/static/img/casino/slots/slot_pirate_king/symbols/mystery.svg",
+        "parrot": "/static/img/casino/slots/slot_pirate_king/symbols/parrot.svg",
+        "rum": "/static/img/casino/slots/slot_pirate_king/symbols/rum.svg",
+        "scatter": "/static/img/casino/slots/slot_pirate_king/symbols/scatter.svg",
+        "skull": "/static/img/casino/slots/slot_pirate_king/symbols/skull.svg",
+        "star": "/static/img/casino/slots/slot_pirate_king/symbols/star.svg",
+        "wild": "/static/img/casino/slots/slot_pirate_king/symbols/wild.svg"
+      },
+      "theme_color": "#1e3a5f",
+      "accent": "#eab308",
+      "slot_ids": [
+        "slot_pirate_king",
+        "slot_pirate_king_v2"
+      ]
+    },
+    "slot_robot": {
+      "bg": "/static/img/casino/slots/slot_robot/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_robot/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_robot/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_robot/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_robot/symbols/5x.svg",
+        "bolt": "/static/img/casino/slots/slot_robot/symbols/bolt.svg",
+        "bot": "/static/img/casino/slots/slot_robot/symbols/bot.svg",
+        "cash": "/static/img/casino/slots/slot_robot/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_robot/symbols/chip.svg",
+        "dot": "/static/img/casino/slots/slot_robot/symbols/dot.svg",
+        "gear": "/static/img/casino/slots/slot_robot/symbols/gear.svg",
+        "hold": "/static/img/casino/slots/slot_robot/symbols/hold.svg",
+        "mystery": "/static/img/casino/slots/slot_robot/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_robot/symbols/neon.svg",
+        "scatter": "/static/img/casino/slots/slot_robot/symbols/scatter.svg",
+        "wave": "/static/img/casino/slots/slot_robot/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_robot/symbols/wild.svg",
+        "wire": "/static/img/casino/slots/slot_robot/symbols/wire.svg"
+      },
+      "theme_color": "#94a3b8",
+      "accent": "#38bdf8",
+      "slot_ids": [
+        "slot_robot",
+        "slot_robot_v2"
+      ]
+    },
+    "slot_space": {
+      "bg": "/static/img/casino/slots/slot_space/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_space/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_space/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_space/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_space/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_space/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_space/symbols/cash.svg",
+        "comet": "/static/img/casino/slots/slot_space/symbols/comet.svg",
+        "fill": "/static/img/casino/slots/slot_space/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_space/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_space/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_space/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_space/symbols/mystery.svg",
+        "nova": "/static/img/casino/slots/slot_space/symbols/nova.svg",
+        "planet": "/static/img/casino/slots/slot_space/symbols/planet.svg",
+        "rocket": "/static/img/casino/slots/slot_space/symbols/rocket.svg",
+        "scatter": "/static/img/casino/slots/slot_space/symbols/scatter.svg",
+        "star": "/static/img/casino/slots/slot_space/symbols/star.svg",
+        "top": "/static/img/casino/slots/slot_space/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_space/symbols/wild.svg"
+      },
+      "theme_color": "#6366f1",
+      "accent": "#a855f7",
+      "slot_ids": [
+        "slot_space",
+        "slot_space_v2"
+      ]
+    },
+    "slot_sphinx": {
+      "bg": "/static/img/casino/slots/slot_sphinx/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_sphinx/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_sphinx/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_sphinx/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_sphinx/symbols/5x.svg",
+        "ankh": "/static/img/casino/slots/slot_sphinx/symbols/ankh.svg",
+        "base": "/static/img/casino/slots/slot_sphinx/symbols/base.svg",
+        "cash": "/static/img/casino/slots/slot_sphinx/symbols/cash.svg",
+        "fill": "/static/img/casino/slots/slot_sphinx/symbols/fill.svg",
+        "hold": "/static/img/casino/slots/slot_sphinx/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_sphinx/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_sphinx/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_sphinx/symbols/mystery.svg",
+        "pyramid": "/static/img/casino/slots/slot_sphinx/symbols/pyramid.svg",
+        "scarab": "/static/img/casino/slots/slot_sphinx/symbols/scarab.svg",
+        "scatter": "/static/img/casino/slots/slot_sphinx/symbols/scatter.svg",
+        "scroll": "/static/img/casino/slots/slot_sphinx/symbols/scroll.svg",
+        "sphinx": "/static/img/casino/slots/slot_sphinx/symbols/sphinx.svg",
+        "top": "/static/img/casino/slots/slot_sphinx/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_sphinx/symbols/wild.svg"
+      },
+      "theme_color": "#d4a574",
+      "accent": "#fde68a",
+      "slot_ids": [
+        "slot_sphinx",
+        "slot_sphinx_v2"
+      ]
+    },
+    "slot_sports": {
+      "bg": "/static/img/casino/slots/slot_sports/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_sports/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_sports/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_sports/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_sports/symbols/5x.svg",
+        "axe": "/static/img/casino/slots/slot_sports/symbols/axe.svg",
+        "ball": "/static/img/casino/slots/slot_sports/symbols/ball.svg",
+        "cash": "/static/img/casino/slots/slot_sports/symbols/cash.svg",
+        "cleat": "/static/img/casino/slots/slot_sports/symbols/cleat.svg",
+        "helm": "/static/img/casino/slots/slot_sports/symbols/helm.svg",
+        "helmet": "/static/img/casino/slots/slot_sports/symbols/helmet.svg",
+        "hold": "/static/img/casino/slots/slot_sports/symbols/hold.svg",
+        "horn": "/static/img/casino/slots/slot_sports/symbols/horn.svg",
+        "mystery": "/static/img/casino/slots/slot_sports/symbols/mystery.svg",
+        "rune": "/static/img/casino/slots/slot_sports/symbols/rune.svg",
+        "scatter": "/static/img/casino/slots/slot_sports/symbols/scatter.svg",
+        "ship": "/static/img/casino/slots/slot_sports/symbols/ship.svg",
+        "trophy": "/static/img/casino/slots/slot_sports/symbols/trophy.svg",
+        "whistle": "/static/img/casino/slots/slot_sports/symbols/whistle.svg",
+        "wild": "/static/img/casino/slots/slot_sports/symbols/wild.svg"
+      },
+      "theme_color": "#22c55e",
+      "accent": "#facc15",
+      "slot_ids": [
+        "slot_sports",
+        "slot_sports_v2"
+      ]
+    },
+    "slot_steampunk": {
+      "bg": "/static/img/casino/slots/slot_steampunk/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_steampunk/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_steampunk/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_steampunk/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_steampunk/symbols/5x.svg",
+        "base": "/static/img/casino/slots/slot_steampunk/symbols/base.svg",
+        "boiler": "/static/img/casino/slots/slot_steampunk/symbols/boiler.svg",
+        "cash": "/static/img/casino/slots/slot_steampunk/symbols/cash.svg",
+        "cog": "/static/img/casino/slots/slot_steampunk/symbols/cog.svg",
+        "fill": "/static/img/casino/slots/slot_steampunk/symbols/fill.svg",
+        "gauge": "/static/img/casino/slots/slot_steampunk/symbols/gauge.svg",
+        "gear": "/static/img/casino/slots/slot_steampunk/symbols/gear.svg",
+        "hold": "/static/img/casino/slots/slot_steampunk/symbols/hold.svg",
+        "low": "/static/img/casino/slots/slot_steampunk/symbols/low.svg",
+        "mid": "/static/img/casino/slots/slot_steampunk/symbols/mid.svg",
+        "mystery": "/static/img/casino/slots/slot_steampunk/symbols/mystery.svg",
+        "pipe": "/static/img/casino/slots/slot_steampunk/symbols/pipe.svg",
+        "scatter": "/static/img/casino/slots/slot_steampunk/symbols/scatter.svg",
+        "top": "/static/img/casino/slots/slot_steampunk/symbols/top.svg",
+        "wild": "/static/img/casino/slots/slot_steampunk/symbols/wild.svg"
+      },
+      "theme_color": "#a16207",
+      "accent": "#f59e0b",
+      "slot_ids": [
+        "slot_steampunk",
+        "slot_steampunk_v2"
+      ]
+    },
+    "slot_treasure": {
+      "bg": "/static/img/casino/slots/slot_treasure/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_treasure/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_treasure/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_treasure/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_treasure/symbols/5x.svg",
+        "anchor": "/static/img/casino/slots/slot_treasure/symbols/anchor.svg",
+        "cash": "/static/img/casino/slots/slot_treasure/symbols/cash.svg",
+        "chest": "/static/img/casino/slots/slot_treasure/symbols/chest.svg",
+        "hold": "/static/img/casino/slots/slot_treasure/symbols/hold.svg",
+        "map": "/static/img/casino/slots/slot_treasure/symbols/map.svg",
+        "mystery": "/static/img/casino/slots/slot_treasure/symbols/mystery.svg",
+        "parrot": "/static/img/casino/slots/slot_treasure/symbols/parrot.svg",
+        "rum": "/static/img/casino/slots/slot_treasure/symbols/rum.svg",
+        "scatter": "/static/img/casino/slots/slot_treasure/symbols/scatter.svg",
+        "wild": "/static/img/casino/slots/slot_treasure/symbols/wild.svg"
+      },
+      "theme_color": "#14b8a6",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_treasure",
+        "slot_treasure_v2"
+      ]
+    },
+    "slot_viking": {
+      "bg": "/static/img/casino/slots/slot_viking/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_viking/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_viking/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_viking/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_viking/symbols/5x.svg",
+        "axe": "/static/img/casino/slots/slot_viking/symbols/axe.svg",
+        "cash": "/static/img/casino/slots/slot_viking/symbols/cash.svg",
+        "coin": "/static/img/casino/slots/slot_viking/symbols/coin.svg",
+        "crown": "/static/img/casino/slots/slot_viking/symbols/crown.svg",
+        "gem": "/static/img/casino/slots/slot_viking/symbols/gem.svg",
+        "helm": "/static/img/casino/slots/slot_viking/symbols/helm.svg",
+        "hold": "/static/img/casino/slots/slot_viking/symbols/hold.svg",
+        "horn": "/static/img/casino/slots/slot_viking/symbols/horn.svg",
+        "leaf": "/static/img/casino/slots/slot_viking/symbols/leaf.svg",
+        "mystery": "/static/img/casino/slots/slot_viking/symbols/mystery.svg",
+        "rune": "/static/img/casino/slots/slot_viking/symbols/rune.svg",
+        "scatter": "/static/img/casino/slots/slot_viking/symbols/scatter.svg",
+        "ship": "/static/img/casino/slots/slot_viking/symbols/ship.svg",
+        "star": "/static/img/casino/slots/slot_viking/symbols/star.svg",
+        "wild": "/static/img/casino/slots/slot_viking/symbols/wild.svg"
+      },
+      "theme_color": "#64748b",
+      "accent": "#f59e0b",
+      "slot_ids": [
+        "slot_viking",
+        "slot_viking_v2"
+      ]
+    },
+    "slot_western": {
+      "bg": "/static/img/casino/slots/slot_western/bg.svg",
+      "symbols": {
+        "10x": "/static/img/casino/slots/slot_western/symbols/10x.svg",
+        "2x": "/static/img/casino/slots/slot_western/symbols/2x.svg",
+        "3x": "/static/img/casino/slots/slot_western/symbols/3x.svg",
+        "5x": "/static/img/casino/slots/slot_western/symbols/5x.svg",
+        "badge": "/static/img/casino/slots/slot_western/symbols/badge.svg",
+        "bolt": "/static/img/casino/slots/slot_western/symbols/bolt.svg",
+        "boots": "/static/img/casino/slots/slot_western/symbols/boots.svg",
+        "cactus": "/static/img/casino/slots/slot_western/symbols/cactus.svg",
+        "cash": "/static/img/casino/slots/slot_western/symbols/cash.svg",
+        "chip": "/static/img/casino/slots/slot_western/symbols/chip.svg",
+        "dot": "/static/img/casino/slots/slot_western/symbols/dot.svg",
+        "hat": "/static/img/casino/slots/slot_western/symbols/hat.svg",
+        "hold": "/static/img/casino/slots/slot_western/symbols/hold.svg",
+        "lasso": "/static/img/casino/slots/slot_western/symbols/lasso.svg",
+        "mystery": "/static/img/casino/slots/slot_western/symbols/mystery.svg",
+        "neon": "/static/img/casino/slots/slot_western/symbols/neon.svg",
+        "scatter": "/static/img/casino/slots/slot_western/symbols/scatter.svg",
+        "wave": "/static/img/casino/slots/slot_western/symbols/wave.svg",
+        "wild": "/static/img/casino/slots/slot_western/symbols/wild.svg"
+      },
+      "theme_color": "#d97706",
+      "accent": "#fbbf24",
+      "slot_ids": [
+        "slot_western",
+        "slot_western_v2"
+      ]
+    }
+  }
+}
