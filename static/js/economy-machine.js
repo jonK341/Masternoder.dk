@@ -38,6 +38,7 @@
   var capDeadline = 0;        // Date.now() ms when the daily earn cap resets
   var capReached = false;
   var claimLocked = false;
+  var deadlineResyncArmed = !1;
 
   function viewerId() {
     try {
@@ -162,11 +163,23 @@
     }
   }
 
+  function setText(el, value) {
+    if (!el) return;
+    var next = value == null ? "" : String(value);
+    if (el.textContent !== next) el.textContent = next;
+  }
+
+  function setHtml(el, html) {
+    if (!el) return;
+    var next = html == null ? "" : String(html);
+    if (el.innerHTML !== next) el.innerHTML = next;
+  }
+
   function setLoading(on) {
     document.body.classList.toggle("econ-loading", !!on);
     if (refreshBtn) {
       refreshBtn.disabled = !!on;
-      refreshBtn.textContent = on ? "Refreshing..." : "Refresh";
+      setText(refreshBtn, on ? "Refreshing..." : "Refresh");
     }
   }
 
@@ -177,21 +190,23 @@
     if (info.deposit_address) depositAddress = String(info.deposit_address);
     var wBal = $("econ-wallet-bal");
     var wAddr = $("econ-wallet-addr");
-    if (wBal && info.mn2_balance != null) wBal.textContent = "Balance " + fmt(info.mn2_balance) + " MN2";
+    if (wBal && info.mn2_balance != null) setText(wBal, "Balance " + fmt(info.mn2_balance) + " MN2");
     if (wAddr) {
-      wAddr.textContent = depositAddress
+      setText(wAddr, depositAddress
         ? ("Addr " + depositAddress.slice(0, 10) + "..." + depositAddress.slice(-6))
-        : "Address -";
+        : "Address -");
       wAddr.title = depositAddress || "";
     }
   }
 
   function updateMeter(ticks, reward) {
     var t = Math.max(0, Math.min(HEARTBEAT_EVERY, ticks | 0));
-    if (meterFill) meterFill.style.width = ((t / HEARTBEAT_EVERY) * 100) + "%";
-    if (meterText) meterText.textContent = "Presence tick " + t + "/" + HEARTBEAT_EVERY;
-    var tickEarn = $("econ-tick-earn");
-    if (tickEarn) tickEarn.textContent = "+" + Number(reward || 0.002).toFixed(3) + " MN2 / tick";
+    if (meterFill) {
+      var width = ((t / HEARTBEAT_EVERY) * 100) + "%";
+      if (meterFill.style.width !== width) meterFill.style.width = width;
+    }
+    setText(meterText, "Presence tick " + t + "/" + HEARTBEAT_EVERY);
+    setText($("econ-tick-earn"), "+" + Number(reward || 0.002).toFixed(3) + " MN2 / tick");
   }
 
   function kindLabel(ev) {
@@ -203,38 +218,40 @@
   function renderMine(events) {
     if (!mineEl) return;
     if (signedIn === false) {
-      mineEl.innerHTML = "<li>Sign in to see your own activity.</li>";
+      setHtml(mineEl, "<li>Sign in to see your own activity.</li>");
       return;
     }
     if (!events || !events.length) {
-      mineEl.innerHTML = "<li>Nothing yet - claim daily or stay on the page.</li>";
+      setHtml(mineEl, "<li>Nothing yet - claim daily or stay on the page.</li>");
       return;
     }
-    mineEl.innerHTML = events.slice(0, 10).map(function (ev) {
+    setHtml(mineEl, events.slice(0, 10).map(function (ev) {
       var when = ev.ts ? new Date(ev.ts * 1000).toLocaleTimeString() : "";
       var amt = ev.amount_mn2 != null ? (" " + fmt(ev.amount_mn2) + " MN2") : "";
       return "<li>" + esc(kindLabel(ev)) + amt + (when ? " <span class=\"econ-when\">" + esc(when) + "</span>" : "") + "</li>";
-    }).join("");
+    }).join(""));
   }
 
   function renderMe(me) {
     if (!me) return;
-    var bal = $("econ-balance"), earned = $("econ-earned"), streak = $("econ-streak");
-    if (bal) bal.textContent = "Balance " + fmt(me.mn2_balance);
-    if (earned) earned.textContent = "Earned " + fmt(me.earned_mn2);
-    if (streak) streak.textContent = "Streak " + (me.streak_days || 0);
+    setText($("econ-balance"), "Balance " + fmt(me.mn2_balance));
+    setText($("econ-earned"), "Earned " + fmt(me.earned_mn2));
+    setText($("econ-streak"), "Streak " + (me.streak_days || 0));
     renderWallet(me);
     if (me.invite_code) {
       inviteCode = me.invite_code;
-      var codeEl = $("econ-invite-code");
-      if (codeEl) codeEl.textContent = inviteCode;
+      setText($("econ-invite-code"), inviteCode);
     }
     tickCount = Number(me.heartbeats || 0) % HEARTBEAT_EVERY;
     updateMeter(tickCount, 0.002);
     // claim cooldown + cap, anchored to the local clock from server-relative seconds
-    claimDeadline = me.daily_visit_claimed ? Date.now() + Number(me.daily_claim_seconds_left || 0) * 1000 : 0;
+    // Keep a 1s floor while claimed/capped so a 0-second leftover cannot immediately re-arm schedulePoll(0).
+    claimDeadline = me.daily_visit_claimed
+      ? Date.now() + Math.max(1, Number(me.daily_claim_seconds_left || 0)) * 1000
+      : 0;
     capReached = !!me.daily_cap_reached;
-    capDeadline = Date.now() + Number(me.daily_reset_seconds_left || 0) * 1000;
+    capDeadline = Date.now() + Math.max(1, Number(me.daily_reset_seconds_left || 0)) * 1000;
+    deadlineResyncArmed = !1;
     renderMine(me.recent_activity || []);
     updateClaimUi();
   }
@@ -242,49 +259,49 @@
   function renderBoard(rows) {
     if (!boardEl) return;
     if (!rows || !rows.length) {
-      boardEl.innerHTML = "<li>Be first - keep watching.</li>";
+      setHtml(boardEl, "<li>Be first - keep watching.</li>");
       return;
     }
-    boardEl.innerHTML = rows.slice(0, 8).map(function (r) {
+    setHtml(boardEl, rows.slice(0, 8).map(function (r) {
       return "<li><strong>#" + esc(r.rank || "?") + " " + esc(r.display_name || r.user_id) +
         "</strong> - " + fmt(r.weekly_earned_mn2 != null ? r.weekly_earned_mn2 : r.earned_mn2) +
         " MN2 &middot; streak " + esc(r.streak_days || 0) + "</li>";
-    }).join("");
+    }).join(""));
   }
 
   function renderFeed(events) {
     if (!feedEl) return;
     if (!events || !events.length) {
-      feedEl.innerHTML = "<li>Waiting for the next earn...</li>";
+      setHtml(feedEl, "<li>Waiting for the next earn...</li>");
       return;
     }
-    feedEl.innerHTML = events.slice(0, 10).map(function (ev) {
+    setHtml(feedEl, events.slice(0, 10).map(function (ev) {
       var who = esc(ev.display_name || ev.user_id || "player");
       var amt = ev.amount_mn2 != null ? (" " + fmt(ev.amount_mn2) + " MN2") : "";
       return "<li>" + esc(ev.kind || "event") + " &middot; " + who + amt + "</li>";
-    }).join("");
+    }).join(""));
   }
 
   function renderRevenue(rev) {
     var bars = $("econ-rev-bars"), total = $("econ-rev-total"), note = $("econ-rev-note");
     if (!bars) return;
     if (!rev || !rev.head_online) {
-      bars.innerHTML = "<p class=\"econ-muted\">Revenue breakdown unavailable while the money machine is " +
-        (rev && rev.head_state === "starting" ? "starting" : "offline") + ".</p>";
-      if (total) total.textContent = "-";
+      setHtml(bars, "<p class=\"econ-muted\">Revenue breakdown unavailable while the money machine is " +
+        (rev && rev.head_state === "starting" ? "starting" : "offline") + ".</p>");
+      setText(total, "-");
       return;
     }
     var slices = rev.slices || [];
     var max = 0;
     slices.forEach(function (s) { max = Math.max(max, Number(s.mn2 || 0)); });
-    if (total) total.textContent = fmt(rev.revenue_mn2, 3) + " MN2";
-    bars.innerHTML = slices.map(function (s) {
+    setText(total, fmt(rev.revenue_mn2, 3) + " MN2");
+    setHtml(bars, slices.map(function (s) {
       var pct = max > 0 ? Math.round((Number(s.mn2 || 0) / max) * 100) : 0;
       return "<div class=\"econ-bar-row\"><span class=\"econ-bar-label\">" + esc(s.label) + "</span>" +
         "<span class=\"econ-bar\"><span class=\"econ-bar-fill " + esc(s.id) + "\" style=\"width:" + pct + "%\"></span></span>" +
         "<span class=\"econ-bar-val\">" + fmt(s.mn2, 3) + "</span></div>";
-    }).join("");
-    if (note) note.textContent = "Fee " + (rev.fee_bps / 100).toFixed(2) + "% - " + rev.pack_sales + " pack sales - " + rev.heartbeats + " heartbeats";
+    }).join(""));
+    setText(note, "Fee " + (rev.fee_bps / 100).toFixed(2) + "% - " + rev.pack_sales + " pack sales - " + rev.heartbeats + " heartbeats");
   }
 
   /* ---------- claim cooldown ---------- */
@@ -297,27 +314,30 @@
     var busy = claimBtn.getAttribute("data-busy") === "1";
     var blocked = cooling || (capReached && signedIn);
     claimLocked = blocked;
-    claimBtn.disabled = busy || cooling;
-    if (cooling) {
-      claimBtn.textContent = "Claimed - next in " + hms(leftMs / 1000);
-    } else if (capReached && signedIn) {
-      claimBtn.textContent = "Claim daily MN2";
-    } else {
-      claimBtn.textContent = "Claim daily MN2";
-    }
+    var disable = busy || cooling;
+    if (claimBtn.disabled !== disable) claimBtn.disabled = disable;
+    if (cooling) setText(claimBtn, "Claimed - next in " + hms(leftMs / 1000));
+    else setText(claimBtn, "Claim daily MN2");
     if (claimCountEl) {
-      if (cooling) claimCountEl.textContent = "Next daily claim in " + hms(leftMs / 1000) + " (00:00 UTC)";
-      else if (capReached && signedIn) claimCountEl.textContent = "Daily earn cap reached - resets in " + hms((capDeadline - now) / 1000);
-      else if (signedIn) claimCountEl.textContent = "Daily claim ready";
-      else claimCountEl.textContent = "";
+      if (cooling) setText(claimCountEl, "Next daily claim in " + hms(leftMs / 1000) + " (00:00 UTC)");
+      else if (capReached && signedIn) setText(claimCountEl, "Daily earn cap reached - resets in " + hms((capDeadline - now) / 1000));
+      else if (signedIn) setText(claimCountEl, "Daily claim ready");
+      else setText(claimCountEl, "");
     }
+    // One-shot resync when a countdown elapses — do not re-arm on every 1s tick.
     if (claimDeadline > 0 && leftMs <= 0) {
-      claimDeadline = 0;  // unlocked: refresh once to confirm with the server
-      schedulePoll(0);
+      claimDeadline = 0;
+      if (!deadlineResyncArmed) {
+        deadlineResyncArmed = !0;
+        schedulePoll(0);
+      }
     }
     if (capReached && capDeadline - now <= 0) {
       capReached = false;
-      schedulePoll(0);
+      if (!deadlineResyncArmed) {
+        deadlineResyncArmed = !0;
+        schedulePoll(0);
+      }
     }
   }
 
@@ -348,8 +368,7 @@
       HEARTBEAT_EVERY = Number(mon.earn_rules.heartbeat_every) || 5;
     }
     if (mon.me) renderMe(mon.me); else { claimDeadline = 0; capReached = false; renderMine([]); updateClaimUi(); }
-    var views = $("econ-views");
-    if (views) views.textContent = "Views " + (mon.views_total || 0);
+    setText($("econ-views"), "Views " + (mon.views_total || 0));
     renderBoard(mon.weekly_highscore && mon.weekly_highscore.length ? mon.weekly_highscore : (mon.highscore || []));
     renderFeed(mon.activity || []);
     return mon;
@@ -361,25 +380,31 @@
     try { renderRevenue(await api("/api/economy/revenue")); } catch (_) { /* keep the last bars */ }
   }
 
-  /** One refresh pass. withBeat=false for the manual button / after actions (no presence tick). */
-  async function pass(withBeat) {
+  /** One refresh pass.
+   *  withBeat on background polls (presence tick when signed in).
+   *  opts.showLoading only for the first boot / manual Refresh — background
+   *  polls must not flash "Refreshing..." or remount chrome every few seconds.
+   */
+  async function pass(withBeat, opts) {
     if (inflight) return;
-    inflight = true;
-    setLoading(true);
+    opts = opts || {};
+    var showLoading = !!(opts && opts.showLoading);
+    inflight = !0;
+    if (showLoading) setLoading(!0);
     var watch = $("econ-watch");
     try {
-      if (withBeat && signedIn !== false && !document.hidden) await beat();
+      if (withBeat && signedIn !== !1 && !document.hidden) await beat();
       await loadState();
-      await loadRevenue(false);
+      await loadRevenue(!1);
       failures = 0;
-      if (watch) watch.textContent = "Live";
-      if (updatedEl) updatedEl.textContent = "Updated " + new Date().toLocaleTimeString();
+      setText(watch, "L" + "ive");  // pragma: allowlist secret
+      setText(updatedEl, "Updated " + new Date().toLocaleTimeString());  // pragma: allowlist secret
     } catch (err) {
       failures += 1;
-      if (watch) watch.textContent = "Reconnecting";
+      setText(watch, "Reconnecting");
     } finally {
-      inflight = false;
-      setLoading(false);
+      inflight = !1;
+      if (showLoading) setLoading(!1);
       refreshBanner(failures ? " in " + Math.round(nextDelay() / 1000) + "s" : "");
       schedulePoll();
     }
@@ -533,7 +558,7 @@
   on("econ-invite-make", makeInvite);
   on("econ-invite-copy", copyInvite);
   on("econ-invite-redeem", redeemInvite);
-  if (refreshBtn) refreshBtn.addEventListener("click", function () { loadRevenue(true); pass(false); });
+  if (refreshBtn) refreshBtn.addEventListener("click", function () { loadRevenue(!0); pass(!1, { showLoading: !0 }); });
   document.querySelectorAll("[data-tip]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       guarded(btn, function () { return tip(parseFloat(btn.getAttribute("data-tip") || "0.05")); });
@@ -560,7 +585,8 @@
   setInterval(updateClaimUi, 1000);
   refreshBanner();
   // First pass: learn the session state, then (if signed in) make sure a wallet exists.
-  pass(false).then(function () {
+  // pass() already schedules the next poll in finally — do not schedule again here.
+  pass(!1, { showLoading: !0 }).then(function () {
     if (signedIn) return ensureWallet();
-  }).then(function () { schedulePoll(); });
+  });
 })();

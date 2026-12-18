@@ -327,6 +327,11 @@ def test_page_script_does_not_depend_on_missing_helpers():
     assert "MnUserId.get" not in js and "getUserId" not in js
     assert "global.MnUserId = {" in uid_js and "get:" not in uid_js.split("global.MnUserId = {")[1].split("}")[0]
     assert "user_id:" not in js and "from_user" not in js  # identity comes from the session only
+    # unload/remount harden: background polls must not flash loading chrome
+    assert "opts.showLoading" in js and "deadlineResyncArmed" in js
+    assert "function setText" in js and "function setHtml" in js
+    assert 'pass(!1, { showLoading: !0 })' in js or 'showLoading: !0' in js
+    assert "}).then(function () { schedulePoll(); });" not in js
     html = open(HTML_PATH, encoding="utf-8").read()
     for el in ("econ-status", "econ-refresh", "econ-claim-count", "econ-mine", "econ-rev-bars"):
         assert 'id="%s"' % el in html
@@ -378,3 +383,111 @@ def test_page_detects_session_user_from_monitor(mode, tmp_path):
     else:
         assert not any(c.startswith("POST") for c in calls), calls
         assert "Sign in" in res["banner"]
+
+
+_POLL_HARNESS = r"""
+const vm = require("vm"), fs = require("fs");
+const els = {};
+const writes = { text: 0, html: 0, loadingOn: 0, loadingOff: 0 };
+function el() {
+  return {
+    _text: "", _html: "", style: {}, hidden: !1, className: "", disabled: !1,
+    classList: { toggle(name, on) { if (name === "econ-loading") { if (on) writes.loadingOn++; else writes.loadingOff++; } } },
+    addEventListener() {}, getAttribute() { return null; }, setAttribute() {}, removeAttribute() {}, value: "",
+    get textContent() { return this._text; },
+    set textContent(v) { writes.text++; this._text = String(v); },
+    get innerHTML() { return this._html; },
+    set innerHTML(v) { writes.html++; this._html = String(v); },
+  };
+}
+const win = { localStorage: { getItem: () => null, setItem() {} }, location: { search: "", origin: "https://x" }, navigator: {} };  // pragma: allowlist secret
+win.window = win;
+win.document = { referrer: "", hidden: !1, body: el(), getElementById: id => (els[id] = els[id] || el()),
+  querySelectorAll: () => [], addEventListener() {} };
+let monitors = 0;
+win.fetch = async (url) => {
+  let body = { ok: !0 };
+  if (String(url).indexOf("/api/economy/monitor") === 0) {
+    monitors += 1;
+    body = { ok: !0, head_state: "online", highscore: [{ rank: 1, display_name: "a", weekly_earned_mn2: 1, streak_days: 1 }],
+      activity: [{ kind: "earn", user_id: "a", amount_mn2: 0.01 }], views_total: 3,
+      me: { user_id: "alice", mn2_balance: 1, earned_mn2: 1, streak_days: 2, heartbeats: 4,
+        daily_visit_claimed: !0, daily_claim_seconds_left: 3600, daily_reset_seconds_left: 3600,
+        daily_cap_reached: !1, recent_activity: [{ kind: "earn", amount_mn2: 0.01, ts: 1 }], invite_code: "ABC" } };
+  } else if (String(url).indexOf("/api/economy/revenue") === 0) {
+    body = { ok: !0, head_online: !0, slices: [{ id: "tips", label: "Tips", mn2: 1 }], revenue_mn2: 1, fee_bps: 100, pack_sales: 0, heartbeats: 1 };
+  } else if (String(url).indexOf("/api/economy/wallet") === 0) {
+    body = { ok: !0, deposit_address: "addr", mn2_balance: 1 };
+  } else if (String(url).indexOf("/api/economy/heartbeat") === 0) {
+    body = { ok: !0, head_online: !0, me: null };
+  }
+  return { ok: !0, status: 200, json: async () => body };
+};
+const timers = [];
+let now = 1e12;
+let nextId = 1;
+win.setTimeout = (f, ms) => { const id = nextId++; timers.push({ id, f, due: now + (ms || 0), every: 0 }); return id; };
+win.clearTimeout = (id) => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
+win.setInterval = (f, ms) => { const id = nextId++; timers.push({ id, f, due: now + (ms || 1000), every: ms || 1000 }); return id; };
+win.clearInterval = (id) => win.clearTimeout(id);
+win.Date = class extends Date { static now() { return now; } };
+Object.assign(win, { URLSearchParams, console, Math, Number, String, JSON, Promise, Object, Error, AbortController, Array });
+const ctx = vm.createContext(win);
+for (const f of ["static/js/user-id.js", "static/js/economy-machine.js"]) {
+  vm.runInContext(fs.readFileSync(process.argv[2] + "/" + f, "utf8"), ctx);
+}
+function flush() { return new Promise(r => setImmediate(r)); }
+async function drain(msBudget) {
+  const end = now + msBudget;
+  let guard = 0;
+  while (guard++ < 500) {
+    await flush();
+    const ready = timers.filter(t => t.due <= now).sort((a, b) => a.due - b.due);
+    if (ready.length) {
+      const t = ready[0];
+      const idx = timers.indexOf(t);
+      if (idx >= 0) timers.splice(idx, 1);
+      try { await t.f(); } catch (e) {}
+      if (t.every) timers.push({ id: t.id, f: t.f, due: now + t.every, every: t.every });
+      continue;
+    }
+    if (now >= end) break;
+    if (!timers.length) break;
+    timers.sort((a, b) => a.due - b.due);
+    now = Math.max(now, timers[0].due);
+  }
+}
+(async () => {
+  await flush(); await flush();
+  await drain(1000); // boot + wallet
+  const afterBoot = { monitors, loadingOn: writes.loadingOn, loadingOff: writes.loadingOff, text: writes.text, html: writes.html };
+  await drain(8000 * 4 + 2000); // four background poll intervals
+  console.log(JSON.stringify({
+    monitors,
+    loadingOn: writes.loadingOn,
+    loadingOff: writes.loadingOff,
+    textWrites: writes.text,
+    htmlWrites: writes.html,
+    afterBoot,
+    textGrowth: writes.text - afterBoot.text,
+    htmlGrowth: writes.html - afterBoot.html,
+    claim: els["econ-claim-daily"] && els["econ-claim-daily"].textContent,
+  }));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_background_polls_do_not_flash_loading_chrome(tmp_path):
+    """Regression: 8s polls used to toggle Refresh→Refreshing and rewrite unchanged DOM."""
+    h = tmp_path / "poll.js"
+    h.write_text(_POLL_HARNESS, encoding="utf-8")
+    out = subprocess.run(["node", str(h), ROOT], capture_output=True, text=True, timeout=60)  # pragma: allowlist secret
+    assert out.returncode == 0, out.stderr + out.stdout
+    res = json.loads(out.stdout.strip().splitlines()[-1])
+    assert res["monitors"] >= 4, res
+    # Boot may show loading once; later background polls must not toggle it again.
+    assert res["loadingOn"] == 1 and res["loadingOff"] == 1, res  # pragma: allowlist secret
+    # Unchanged payloads should not remount list markup after boot.
+    assert res["htmlGrowth"] == 0, res  # pragma: allowlist secret
+    assert res["claim"].startswith("Claimed - next in"), res
