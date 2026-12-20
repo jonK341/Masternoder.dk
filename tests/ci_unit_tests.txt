@@ -139,3 +139,4 @@ tests/unit/test_no_committed_secrets.py
 tests/unit/test_balance_owner_only.py
 tests/unit/test_mn2_per_user_deposit.py
 tests/unit/test_frontpage_sound_system.py
+tests/unit/test_page_length_guard_scroll.py

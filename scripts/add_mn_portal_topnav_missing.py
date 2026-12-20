@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = (
-    '    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>\n'
+    '    <script src="/static/js/mn-portal-topnav.js?v=20261220scroll" defer></script>\n'
 )
 TARGETS = [
     "business-control/index.html",

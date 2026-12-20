@@ -17,10 +17,10 @@ SKIP_DIRS = {
 }
 
 INCLUDE_JS = (
-    '<script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>'
+    '<script src="/static/js/mn-portal-topnav.js?v=20261220scroll" defer></script>'
 )
 INCLUDE_JS_VID = (
-    '<script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>'
+    '<script src="/static/js/mn-portal-topnav.js?v=20261220scroll" defer></script>'
 )
 
 TOOLBAR_JS_RE = re.compile(
