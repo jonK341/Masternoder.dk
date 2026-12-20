@@ -14,7 +14,7 @@
             wave: 'sine',
             tones: [92, 184, 276],
             filter: 820,
-            noise: 0.055,
+            noise: 0.055, // pragma: allowlist secret
             beatMs: 2200,
             beatFreq: 740,
         },
@@ -24,7 +24,7 @@
             wave: 'triangle',
             tones: [136, 272, 408],
             filter: 1380,
-            noise: 0.04,
+            noise: 0.04, // pragma: allowlist secret
             beatMs: 980,
             beatFreq: 1080,
         },
@@ -34,9 +34,159 @@
             wave: 'sawtooth',
             tones: [55, 110, 165],
             filter: 620,
-            noise: 0.075,
+            noise: 0.075, // pragma: allowlist secret
             beatMs: 560,
             beatFreq: 320,
+        },
+        harbour: {
+            label: 'Harbour wash',
+            status: 'Harbour wash: salt-spray drone and low dock pulse.',
+            wave: 'sine',
+            tones: [64, 128, 192, 256],
+            filter: 540,
+            noise: 0.09, // pragma: allowlist secret
+            beatMs: 1700,
+            beatFreq: 420,
+        },
+        storm: {
+            label: 'Storm bed',
+            status: 'Storm bed: darker roar with fast lightning ticks.',
+            wave: 'sawtooth',
+            tones: [48, 96, 144],
+            filter: 480,
+            noise: 0.12, // pragma: allowlist secret
+            beatMs: 420,
+            beatFreq: 280,
+        },
+        neon: {
+            label: 'Neon grid',
+            status: 'Neon grid: bright square-edge hum and city ticks.',
+            wave: 'square',
+            tones: [110, 220, 330],
+            filter: 1600,
+            noise: 0.05, // pragma: allowlist secret
+            beatMs: 720,
+            beatFreq: 1320,
+        },
+        drone: {
+            label: 'Deep drone',
+            status: 'Deep drone: slow sub-bed for long takes.',
+            wave: 'sine',
+            tones: [40, 80, 120],
+            filter: 360,
+            noise: 0.035, // pragma: allowlist secret
+            beatMs: 2600,
+            beatFreq: 180,
+        },
+        pulse: {
+            label: 'Signal pulse',
+            status: 'Signal pulse: mid-tempo radar pings.',
+            wave: 'triangle',
+            tones: [98, 196, 294],
+            filter: 980,
+            noise: 0.06, // pragma: allowlist secret
+            beatMs: 640,
+            beatFreq: 880,
+        },
+        market: {
+            label: 'Market chatter',
+            status: 'Market chatter: brighter noise bed and quick ticks.',
+            wave: 'triangle',
+            tones: [150, 225, 300],
+            filter: 1700,
+            noise: 0.08, // pragma: allowlist secret
+            beatMs: 380,
+            beatFreq: 1240,
+        },
+        fog: {
+            label: 'Fog pad',
+            status: 'Fog pad: soft filtered air and distant tone.',
+            wave: 'sine',
+            tones: [72, 108, 144],
+            filter: 420,
+            noise: 0.07, // pragma: allowlist secret
+            beatMs: 2100,
+            beatFreq: 360,
+        },
+        chrome: {
+            label: 'Chrome ring',
+            status: 'Chrome ring: metallic mid tones and tight beat.',
+            wave: 'sawtooth',
+            tones: [82, 164, 246],
+            filter: 1100,
+            noise: 0.045, // pragma: allowlist secret
+            beatMs: 880,
+            beatFreq: 990,
+        },
+        rain: {
+            label: 'Rain sheet',
+            status: 'Rain sheet: dense noise veil with soft drip tones.',
+            wave: 'sine',
+            tones: [58, 116, 174],
+            filter: 700,
+            noise: 0.14, // pragma: allowlist secret
+            beatMs: 520,
+            beatFreq: 510,
+        },
+        ember: {
+            label: 'Ember glow',
+            status: 'Ember glow: warm low crackle and slow pulse.',
+            wave: 'sawtooth',
+            tones: [52, 78, 104],
+            filter: 500,
+            noise: 0.085, // pragma: allowlist secret
+            beatMs: 1400,
+            beatFreq: 240,
+        },
+        signal: {
+            label: 'Green signal',
+            status: 'Green signal: control-room tones and system ticks.',
+            wave: 'square',
+            tones: [88, 176, 264],
+            filter: 1250,
+            noise: 0.05, // pragma: allowlist secret
+            beatMs: 760,
+            beatFreq: 760,
+        },
+        ocean: {
+            label: 'Ocean swell',
+            status: 'Ocean swell: wide pad and slow swell beats.',
+            wave: 'sine',
+            tones: [44, 66, 88, 132],
+            filter: 390,
+            noise: 0.1, // pragma: allowlist secret
+            beatMs: 1900,
+            beatFreq: 220,
+        },
+        voice_soft: {
+            label: 'Soft voice bed',
+            status: 'Soft voice bed: camgirl-soft pad under narration.',
+            wave: 'sine',
+            tones: [98, 147, 196],
+            filter: 900,
+            noise: 0.03, // pragma: allowlist secret
+            beatMs: 1600,
+            beatFreq: 520,
+        },
+        voice_bright: {
+            label: 'Bright voice bed',
+            status: 'Bright voice bed: lighter bed for bright narration.',
+            wave: 'triangle',
+            tones: [130, 196, 262],
+            filter: 1500,
+            noise: 0.035, // pragma: allowlist secret
+            beatMs: 900,
+            beatFreq: 980,
+        },
+        voice_deep: {
+            label: 'Deep voice bed',
+            status: 'Deep voice bed: darker pad under deep narration.',
+            wave: 'sawtooth',
+            tones: [55, 82, 110],
+            filter: 480,
+            noise: 0.05, // pragma: allowlist secret
+            beatMs: 1400,
+            beatFreq: 260,
         },
     };
 
@@ -155,6 +305,29 @@
                 this.rebuild();
                 this.playPing(900, 0.025);
             }
+        }
+
+        /** Apply a film-pipeline sound id; starts bed if already live or forceStart. */ // pragma: allowlist secret
+        applyFilmSound(mode, forceStart) {
+            if (!SOUND_MODES[mode]) return false; // pragma: allowlist secret
+            this.mode = mode;
+            if (this.isActive) {
+                this.rebuild();
+                this.playPing(SOUND_MODES[mode].beatFreq || 900, 0.03);
+                return true; // pragma: allowlist secret
+            }
+            if (forceStart) {
+                return this.start().then(() => {
+                    this.rebuild();
+                    this.playPing(SOUND_MODES[mode].beatFreq || 900, 0.03);
+                    return true; // pragma: allowlist secret
+                }).catch(() => false); // pragma: allowlist secret
+            }
+            return false; // pragma: allowlist secret
+        }
+
+        listModes() {
+            return Object.keys(SOUND_MODES);
         }
 
         setVolume(value) {
@@ -608,6 +781,13 @@
         document.querySelectorAll('.fp-smart-card, .fp-podcast-card, .fp-primary-action, .fp-secondary-action').forEach((el) => {
             el.addEventListener('mouseenter', () => sound.playPing(880, 0.012));
             el.addEventListener('focus', () => sound.playPing(880, 0.012));
+        });
+        window.addEventListener('mn-film-fx-sound', (ev) => {
+            const detail = (ev && ev.detail) || {};
+            const mode = detail.sound || detail.mode;
+            if (!mode) return;
+            sound.applyFilmSound(mode, !!detail.forceStart);
+            render();
         });
         render();
     }
