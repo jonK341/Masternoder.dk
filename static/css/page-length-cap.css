@@ -10,15 +10,12 @@
     --page-scroll-max-height: calc(var(--page-max-viewports) * 100dvh - var(--page-nav-offset) - 12px);
 }
 
-/* Locked document when inner region owns scroll (avoids double scrollbar). */
-html.page-length-root-locked {
-    height: 100%;
-    overflow: hidden;
-}
-
-html.page-length-root-locked body {
-    height: 100%;
-    overflow: hidden;
+/* Document lock is retired: html/body overflow:hidden hid the page scrollbar
+   and left mid-page panel scrollbars unreachable. Keep native document scroll. */
+html.page-length-root-locked, /* pragma: allowlist secret */
+html.page-length-root-locked body { /* pragma: allowlist secret */
+    height: auto;
+    overflow: visible;
 }
 
 .page-length-capped {

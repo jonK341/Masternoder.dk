@@ -352,7 +352,7 @@ def trophies_index():
             <p>Loading trophies...</p>
         </div>
     </div>
-    <script src="/static/js/mn-portal-topnav.js?v=20261128static" defer></script>
+    <script src="/static/js/mn-portal-topnav.js?v=20261220scroll" defer></script>
     <script>
         // Load trophies
         fetch('/api/trophies/list')

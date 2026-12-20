@@ -10,13 +10,14 @@
     var TOLERANCE_PX = 32;
 
     var CAP_SELECTORS = [
+        // Cap inner tab/hub panels only. Whole-page shells (main, body, .page-main)
+        // must keep native document scroll; locking html/body hid the page scrollbar
+        // and left mid-page panels unreachable.
         '.game-tab-content.active',
         '.casino-v10-panel:not(.hidden)',
         '.casino-v12-panel:not(.hidden)',
         '.casino-v13-panel:not(.hidden)',
         '.casino-v14-multiplay:not(.hidden)',
-        // Do not cap .casino-grid — it sits mid-page under hero/fund; capping it
-        // locks html/body and leaves the casino frontpage unable to scroll.
         '.tab-panel.active',
         '.tab-content.active',
         '.page-panel.active',
@@ -27,21 +28,6 @@
         '.market-hub-panel.active',
         '.gen-hub-panel.active',
         '.lab-hub-panel:not(.hidden)',
-        '.page-main',
-        '.page-main-wrap',
-        '[data-page-layout="standard"]',
-        '.shop-page',
-        '.lab-page',
-        '.hosting-page',
-        '.explorer-page',
-        '.profile-page',
-        '.profile-container',
-        '.aggregator-page',
-        '.agg-main-wrap',
-        '.chat-page',
-        '.discord-play-body .dp-main',
-        'main#mainContent',
-        'main.fp-main',
     ];
 
     function hasTabbedChild(el) {
@@ -65,7 +51,7 @@
         if (document.querySelector('link[href*="page-length-cap"]')) return;
         var link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = '/static/css/page-length-cap.css?v=20260624';
+        link.href = '/static/css/page-length-cap.css?v=20261220scroll';
         document.head.appendChild(link);
     }
 
@@ -112,53 +98,32 @@
         return true;
     }
 
-    function lockRootIfNeeded(didCap) {
-        if (!didCap) {
-            document.documentElement.classList.remove('page-length-root-locked');
-            return;
-        }
-        var docH = document.documentElement.scrollHeight;
-        var viewH = window.innerHeight || 800;
-        if (docH > viewH + TOLERANCE_PX) {
-            document.documentElement.classList.add('page-length-root-locked');
-        }
+    function unlockDocument() {
+        // Keep document scrolling enabled. A 3-viewport inner cap plus html/body
+        // overflow:hidden clips the page and parks panel bars off-screen.
+        document.documentElement.classList.remove('page-length-root-locked');  // pragma: allowlist secret
     }
 
     function scan() {
+        unlockDocument();
         if (isExempt()) {
-            document.documentElement.classList.remove('page-length-root-locked');
             return;
         }
         var seen = new Set();
-        var anyCapped = false;
-
         CAP_SELECTORS.forEach(function (sel) {
             try {
                 document.querySelectorAll(sel).forEach(function (el) {
                     if (seen.has(el)) return;
                     seen.add(el);
-                    if (capElement(el)) anyCapped = true;
+                    capElement(el);
                 });
             } catch (e) { if (window.ErrorManager && window.ErrorManager.logJSError) { window.ErrorManager.logJSError(e instanceof Error ? e : new Error(String(e)), { source: 'page-length-guard.js', context: 'catch' }); } /* invalid selector in old browsers */ }
         });
 
-        var docMax = maxScrollPx() + NAV_OFFSET;
-        if (document.documentElement.scrollHeight > docMax + viewTolerance()) {
-            var fallback = document.querySelector('main')
-                || document.querySelector('.page-container')
-                || document.querySelector('.page-shell')
-                || document.body;
-            if (fallback && !seen.has(fallback) && capElement(fallback)) {
-                anyCapped = true;
-            }
-        }
-
-        lockRootIfNeeded(anyCapped);
+        // Do not cap main/body as a fallback and do not lock the document.
+        unlockDocument();
     }
 
-    function viewTolerance() {
-        return (window.innerHeight || 800) * 0.15;
-    }
 
     function bindTabRescan() {
         document.addEventListener('click', function (ev) {
