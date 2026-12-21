@@ -23,6 +23,7 @@ Short index of **living** docs. Prefer these over old `*_COMPLETE` / session-rep
 ### MN2 / daemon / explorer
 
 - [MN2_RELEASE_BUILD.md](MN2_RELEASE_BUILD.md) — release binary build
+- [MN2_WALLET_VAULT.md](MN2_WALLET_VAULT.md) — Qt Process tab, website vault pay, compile/test, remaining todos
 - [MN2_DAEMON_MULTI_PING_UPGRADE.md](MN2_DAEMON_MULTI_PING_UPGRADE.md) — multi-ping upgrade
 - [MN2_V131_BUILD_CHECKPOINT.md](MN2_V131_BUILD_CHECKPOINT.md) — v1.3.1 build checkpoint
 - [MN2_STAKING_PLAN.md](MN2_STAKING_PLAN.md) · [MN2_EXPLORER_PLAN.md](MN2_EXPLORER_PLAN.md) · [MN2_SHOP_AND_ADDRESSES.md](MN2_SHOP_AND_ADDRESSES.md)

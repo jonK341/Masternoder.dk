@@ -9,6 +9,9 @@ import hashlib
 from datetime import datetime
 from flask import Blueprint, jsonify, request
 
+from backend.services.manager_artifacts_system import manager_artifacts_system
+from backend.services.shop_db_service import get_inventory
+from backend.services.social_chat_hub_service import cross_send, get_hub_config, get_monitor, get_unified_feed
 from backend.services.user_id_policy import missing_user_response, rejection_for, user_exists
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,6 +32,7 @@ def _default_social() -> dict:
         "referrals": {"codes": {}, "signups": []},
         "crypto": {"claims": {}, "total_mn2_earned": 0},
         "chat_messages": [],
+        "posts": [],
         "moderation": {"blocks": {}, "reports": [], "hidden_activity": {}},
         "privacy": {},
         "schema_version": 2,
@@ -36,6 +40,7 @@ def _default_social() -> dict:
         "max_friends_per_user": 100,
         "max_crew_members": 50,
         "max_chat_messages": 500,
+        "max_posts": 200,
     }
 
 
@@ -56,6 +61,8 @@ def _ensure_social_shape(data: dict) -> dict:
     data["crypto"].setdefault("total_mn2_earned", 0)
     if not isinstance(data.get("chat_messages"), list):
         data["chat_messages"] = []
+    if not isinstance(data.get("posts"), list):
+        data["posts"] = []
     if not isinstance(data.get("crew_invites"), list):
         data["crew_invites"] = []
     if not isinstance(data.get("moderation"), dict):
@@ -1709,3 +1716,360 @@ def social_monitor():
         }), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+def _find_post(social: dict, post_id: str):
+    for post in social.get("posts") or []:
+        if str(post.get("id")) == str(post_id):
+            return post
+    return None
+
+
+def _public_post(post: dict) -> dict:
+    comments = post.get("comments") if isinstance(post.get("comments"), list) else []
+    liked_by = post.get("liked_by") if isinstance(post.get("liked_by"), list) else []
+    return {
+        "id": post.get("id"),
+        "user_id": post.get("user_id"),
+        "content": post.get("content") or "",
+        "post_type": post.get("post_type") or "text",
+        "media_url": post.get("media_url"),
+        "created_at": post.get("created_at"),
+        "likes_count": int(post.get("likes_count") or len(liked_by) or 0),
+        "comments_count": int(post.get("comments_count") or len(comments) or 0),
+        "comments": comments,
+    }
+
+
+@social_bp.route("/api/social/feed", methods=["GET"])
+def social_feed():
+    """GET ?user_id=&limit=&ranked= — posts for the social page feed."""
+    try:
+        user_id = _resolve_uid()
+        limit = max(1, min(int(request.args.get("limit") or 20), 100))
+        ranked = str(request.args.get("ranked") or "").strip() in ("1", "true", "yes")
+        social = _load_social()
+        posts = [_public_post(post) for post in (social.get("posts") or []) if isinstance(post, dict)]
+        if ranked:
+            posts.sort(key=lambda row: (row.get("likes_count") or 0, row.get("created_at") or ""), reverse=True)
+        else:
+            posts.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+        return jsonify({"success": True, "user_id": user_id, "feed": posts[:limit], "count": len(posts)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/social/posts", methods=["POST"])
+def social_create_post():
+    """POST { user_id, content, post_type, media_url } — create a feed post."""
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = (data.get("user_id") or _resolve_uid() or "").strip()
+        content = str(data.get("content") or "").strip()
+        if not user_id:
+            return jsonify({"success": False, "error": "user_id is required"}), 400
+        if not content:
+            return jsonify({"success": False, "error": "content is required"}), 400
+        if len(content) > 5000:
+            return jsonify({"success": False, "error": "content must be between 1 and 5000 characters"}), 400
+        social = _load_social()
+        post = {
+            "id": uuid.uuid4().hex[:12],
+            "user_id": user_id,
+            "content": content,
+            "post_type": str(data.get("post_type") or "text")[:20],
+            "media_url": (str(data.get("media_url")).strip()[:500] if data.get("media_url") else None),
+            "created_at": _utc_now_iso(),
+            "likes_count": 0,
+            "liked_by": [],
+            "comments_count": 0,
+            "comments": [],
+        }
+        posts = list(social.get("posts") or [])
+        posts.insert(0, post)
+        social["posts"] = posts[: int(social.get("max_posts") or 200)]
+        _save_social(social)
+        push_activity(user_id, "post", "Posted to the social feed", {"post_id": post["id"]})
+        return jsonify({"success": True, "post": _public_post(post)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/social/posts/<post_id>/like", methods=["POST"])
+def social_like_post(post_id):
+    """POST { user_id } — like a feed post once per user."""
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = (data.get("user_id") or _resolve_uid() or "").strip()
+        social = _load_social()
+        post = _find_post(social, post_id)
+        if not post:
+            return jsonify({"success": False, "error": "Post not found"}), 404
+        liked_by = list(post.get("liked_by") or [])
+        if user_id and user_id not in liked_by:
+            liked_by.append(user_id)
+        post["liked_by"] = liked_by
+        post["likes_count"] = len(liked_by)
+        _save_social(social)
+        return jsonify({"success": True, "post": _public_post(post)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/social/posts/<post_id>/comment", methods=["POST"])
+def social_comment_post(post_id):
+    """POST { user_id, comment } — add a comment to a feed post."""
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = (data.get("user_id") or _resolve_uid() or "").strip()
+        comment = str(data.get("comment") or data.get("content") or "").strip()
+        if not comment:
+            return jsonify({"success": False, "error": "comment is required"}), 400
+        social = _load_social()
+        post = _find_post(social, post_id)
+        if not post:
+            return jsonify({"success": False, "error": "Post not found"}), 404
+        comments = list(post.get("comments") or [])
+        comments.append({
+            "id": uuid.uuid4().hex[:10],
+            "user_id": user_id,
+            "comment": comment[:1000],
+            "created_at": _utc_now_iso(),
+        })
+        post["comments"] = comments
+        post["comments_count"] = len(comments)
+        _save_social(social)
+        return jsonify({"success": True, "post": _public_post(post)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/social/posts/<post_id>/comments", methods=["GET"])
+def social_post_comments(post_id):
+    """GET comments for one feed post."""
+    try:
+        social = _load_social()
+        post = _find_post(social, post_id)
+        if not post:
+            return jsonify({"success": False, "error": "Post not found"}), 404
+        comments = post.get("comments") if isinstance(post.get("comments"), list) else []
+        return jsonify({"success": True, "post_id": post_id, "comments": comments, "count": len(comments)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/social/posts/ai-draft", methods=["POST"])
+def social_ai_draft():
+    """POST { user_id, hint, tone } — draft a short social post."""
+    try:
+        data = request.get_json(silent=True) or {}
+        hint = str(data.get("hint") or "").strip()
+        tone = str(data.get("tone") or "casual").strip().lower() or "casual"
+        openers = {
+            "hype": "Let’s go —",
+            "casual": "Quick note:",
+            "pro": "Update:",
+            "funny": "Plot twist:",
+        }
+        opener = openers.get(tone, openers["casual"])
+        if hint:
+            draft = f"{opener} {hint}"
+        else:
+            draft = f"{opener} sharing what I’m playing on MasterNoder today."
+        return jsonify({
+            "success": True,
+            "draft": draft[:500],
+            "tone": tone,
+            "user_id": data.get("user_id") or _resolve_uid(),
+        }), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+def _inventory_rows(user_id: str) -> list:
+    rows = []
+    try:
+        raw_rows = get_inventory(user_id) or []
+    except Exception:
+        raw_rows = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        rows.append({
+            "id": row.get("item_id") or row.get("id"),
+            "name": row.get("item_name") or row.get("name") or row.get("item_id") or "Item",
+            "description": row.get("description") or "",
+            "quantity": row.get("quantity") or 1,
+            "rarity": row.get("rarity") or "common",
+            "type": row.get("type") or "item",
+            "icon": row.get("icon") or "📦",
+            "equipped": bool(row.get("equipped") or row.get("is_active")),
+        })
+    return rows
+
+
+@social_bp.route("/api/items/inventory", methods=["GET"])
+def social_items_inventory():
+    """GET ?user_id= — inventory payload used by the social resources tab."""
+    try:
+        user_id = _resolve_uid()
+        return jsonify({
+            "success": True,
+            "user_id": user_id,
+            "inventory": {"inventory": _inventory_rows(user_id)},
+        }), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e), "inventory": {"inventory": []}}), 500
+
+
+@social_bp.route("/api/artifacts/user", methods=["GET"])
+def social_user_artifacts():
+    """GET ?user_id= — collected artifacts for the social resources tab."""
+    try:
+        user_id = _resolve_uid()
+        artifacts = []
+        try:
+            collected = manager_artifacts_system.user_artifacts.get(user_id, {})
+            seen = set()
+            if isinstance(collected, dict):
+                for agent_items in collected.values():
+                    for artifact_id in agent_items or []:
+                        if artifact_id in seen:
+                            continue
+                        seen.add(artifact_id)
+                        definition = (manager_artifacts_system.artifact_definitions or {}).get(artifact_id) or {}
+                        artifacts.append({
+                            "id": artifact_id,
+                            "name": definition.get("name") or artifact_id,
+                            "description": definition.get("description") or "",
+                            "story": definition.get("story") or "",
+                            "power": definition.get("power") or 0,
+                            "rarity": definition.get("rarity") or "common",
+                            "icon": definition.get("icon") or "🏆",
+                            "effect": definition.get("effect") or {},
+                        })
+        except Exception:
+            artifacts = []
+        return jsonify({"success": True, "user_id": user_id, "artifacts": artifacts}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e), "artifacts": []}), 500
+
+
+@social_bp.route("/api/media/statistics", methods=["GET"])
+def social_media_statistics():
+    """GET — counts of collected image/audio assets for the social media panel."""
+    try:
+        image_ext = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+        audio_ext = {".mp3", ".wav", ".ogg", ".m4a"}
+        total_images = 0
+        total_audio = 0
+        search_roots = [
+            os.path.join(BASE_DIR, "static", "img"),
+            os.path.join(BASE_DIR, "static", "audio"),
+            os.path.join(BASE_DIR, "vidgenerator", "videos"),
+        ]
+        for root in search_roots:
+            if not os.path.isdir(root):
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [name for name in dirnames if name not in {".git", "__pycache__"}]
+                for fname in filenames:
+                    ext = os.path.splitext(fname)[1].lower()
+                    if ext in image_ext:
+                        total_images += 1
+                    elif ext in audio_ext:
+                        total_audio += 1
+        return jsonify({
+            "success": True,
+            "statistics": {
+                "total_images": total_images,
+                "total_audio": total_audio,
+                "total_media": total_images + total_audio,
+            },
+        }), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e), "statistics": {}}), 500
+
+
+@social_bp.route("/api/social/chat/hub", methods=["GET"])
+def social_chat_hub():
+    return jsonify(get_hub_config()), 200
+
+
+@social_bp.route("/api/social/chat/hub/monitor", methods=["GET"])
+def social_chat_hub_monitor():
+    return jsonify(get_monitor()), 200
+
+
+@social_bp.route("/api/social/chat/unified", methods=["GET"])
+def social_chat_unified():
+    limit = request.args.get("limit", 40, type=int)
+    network = request.args.get("network")
+    return jsonify(get_unified_feed(limit=limit, network=network)), 200
+
+
+@social_bp.route("/api/social/chat/cross-send", methods=["POST"])
+def social_chat_cross_send():
+    data = request.get_json(silent=True) or {}
+    result = cross_send(
+        data.get("user_id") or _resolve_uid(),
+        data.get("message") or "",
+        networks=data.get("networks"),
+        fx=data.get("fx") or "none",
+        source_site=data.get("source_site") or "portal",
+    )
+    return jsonify(result), 200 if result.get("success") else 400
+
+
+@social_bp.route("/api/social/referrals/promo", methods=["POST"])
+def social_referrals_promo():
+    """POST { user_id } — promo text and share links for the social rewards panel."""
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = (data.get("user_id") or _resolve_uid() or "").strip()
+        code = _referral_code_for_user(user_id)
+        link = f"https://masternoder.dk/r/{code}"
+        promo_text = f"Join me on MasterNoder with invite code {code}: {link}"
+        networks = []
+        if os.path.exists(SOCIAL_NETWORKS_PATH):
+            try:
+                with open(SOCIAL_NETWORKS_PATH, "r", encoding="utf-8") as handle:
+                    networks = (json.load(handle) or {}).get("networks") or []
+            except Exception:
+                networks = []
+        share_links = []
+        for net in networks:
+            share_url = str(net.get("share_url") or "")
+            text = promo_text
+            url = link
+            filled = share_url.replace("{text}", text).replace("{url}", url)
+            share_links.append({
+                "id": net.get("id"),
+                "name": net.get("name") or net.get("id"),
+                "icon": net.get("icon") or net.get("name"),
+                "color": net.get("color") or "rgba(0,212,255,0.25)",
+                "url": filled or link,
+            })
+        return jsonify({
+            "success": True,
+            "user_id": user_id,
+            "referral_code": code,
+            "promo_text": promo_text,
+            "share_links": share_links,
+        }), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@social_bp.route("/api/agents/rewards/info", methods=["GET"])
+def agents_rewards_info():
+    """Earn-rate card for the social MN2 rewards panel."""
+    options = _social_crypto_options()
+    actions_mn2 = {option["id"]: option.get("reward_mn2") for option in options}
+    return jsonify({
+        "success": True,
+        "daily_cap_mn2": 0.05,
+        "actions_mn2": actions_mn2,
+        "actions_coins": {key: int(round(float(value or 0) * 10000)) for key, value in actions_mn2.items()},
+        "options": options,
+    }), 200

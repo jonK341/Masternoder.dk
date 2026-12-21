@@ -5,6 +5,7 @@ Run from project root. Requires server running (or set BASE_URL to production).
 
   python scripts/test_url_timing.py
   BASE_URL=https://masternoder.dk python scripts/test_url_timing.py
+  USER_ID=url_timing_probe BASE_URL=https://masternoder.dk python scripts/test_url_timing.py
 
 Endpoints tested (see FRONT_PAGE_URLS and PROFILE_PAGE_URLS below):
   Front: frontpage/init, stats/summary, points/all, battle/stats, mn2, game-hub/overview, news
@@ -30,7 +31,18 @@ BASE_URL = os.environ.get("BASE_URL", "https://masternoder.dk").rstrip("/")
 # Paths below use /api/ (index.html, profile/index.html). /vidgenerator/api/ returns 410.
 if BASE_URL.rstrip("/").endswith("/vidgenerator"):
     BASE_URL = BASE_URL.rstrip("/").rsplit("/vidgenerator", 1)[0]
-USER_ID = os.environ.get("USER_ID", "default_user")
+_PLACEHOLDER_USER_IDS = frozenset({"", "default_user", "undefined", "null", "[object promise]"})
+
+
+def _resolve_timing_user_id() -> str:
+    """Use a real account. default_user is a placeholder and the money APIs reject it."""
+    raw = (os.environ.get("USER_ID") or "").strip()
+    if not raw or raw.lower() in _PLACEHOLDER_USER_IDS:
+        return "url_timing_probe"
+    return raw
+
+
+USER_ID = _resolve_timing_user_id()
 CONNECT_TIMEOUT = 5   # fail fast if server is down
 # Use shorter read timeout for production so the test fails fast; override with READ_TIMEOUT env
 _read = os.environ.get("READ_TIMEOUT")

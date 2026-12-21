@@ -10,6 +10,7 @@ import time
 from flask import Blueprint, jsonify, request, Response, stream_with_context
 
 from backend.services.account_resolution_service import resolve_user_id
+from backend.services import mn2_explorer_data
 import backend.services.mn2_staking_service as staking
 
 mn2_staking_bp = Blueprint("mn2_staking", __name__)
@@ -522,6 +523,38 @@ def recent_blocks():
         return resp, 200
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@mn2_staking_bp.route("/api/mn2/explorer/tx/<txid>", methods=["GET"])
+def explorer_tx(txid):
+    payload = mn2_explorer_data.get_transaction(txid)
+    return jsonify(payload), (200 if payload.get("success") else 404)
+
+
+@mn2_staking_bp.route("/api/mn2/explorer/address/<address>", methods=["GET"])
+def explorer_address(address):
+    payload = mn2_explorer_data.get_address(address)
+    return jsonify(payload), (200 if payload.get("success") else 404)
+
+
+@mn2_staking_bp.route("/api/mn2/explorer/address/<address>/txs", methods=["GET"])
+def explorer_address_txs(address):
+    limit = int(request.args.get("limit", 25) or 25)
+    payload = mn2_explorer_data.get_address_txs(address, limit=limit)
+    return jsonify(payload), (200 if payload.get("success") else 404)
+
+
+@mn2_staking_bp.route("/api/mn2/explorer/block/<ref>", methods=["GET"])
+def explorer_block(ref):
+    payload = mn2_explorer_data.get_block(ref)
+    return jsonify(payload), (200 if payload.get("success") else 404)
+
+
+@mn2_staking_bp.route("/api/mn2/explorer/discord-embed", methods=["GET"])
+def explorer_discord_embed():
+    ref = (request.args.get("block") or request.args.get("height") or "").strip()
+    payload = mn2_explorer_data.discord_embed(ref)
+    return jsonify(payload), (200 if payload.get("success") else 404)
 
 
 @mn2_staking_bp.route("/api/mn2/explorer/status", methods=["GET"])

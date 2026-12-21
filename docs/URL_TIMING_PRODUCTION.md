@@ -2,6 +2,8 @@
 
 When you run `BASE_URL=https://masternoder.dk python scripts/test_url_timing.py`, you get timings and status for every URL used by the front page and profile page.
 
+The script binds a real account (`url_timing_probe` by default). `default_user` is a placeholder: `/api/points/all`, `/api/mn2/balance`, and profile aggregated correctly return 401 for that id.
+
 ## If you see 404s
 
 Nine endpoints can 404 on production if the deployed app is older than the repo:

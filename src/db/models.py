@@ -255,3 +255,70 @@ class SchemaMigration(db.Model):
     status = db.Column(db.String(32), nullable=False, default="applied")
     applied_at = db.Column(db.DateTime, server_default=db.func.now(), index=True)
     notes = db.Column(db.Text, nullable=True)
+
+
+class Documentary(db.Model):
+    """Documentary rows used by stats, game, and video editor routes."""
+    __tablename__ = "documentaries"
+
+    id = db.Column(db.String(36), primary_key=True)
+    title = db.Column(db.String(200), nullable=False, index=True)
+    prompt = db.Column(db.Text, nullable=False, default="")
+    description = db.Column(db.Text)
+    video_path = db.Column(db.String(500))
+    thumbnail_path = db.Column(db.String(500))
+    duration = db.Column(db.Integer)
+    status = db.Column(db.String(20), default="pending", index=True)
+    progress = db.Column(db.Integer, default=0)
+    quality_score = db.Column(db.Float, default=0.0)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), index=True)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now())
+    completed_at = db.Column(db.DateTime)
+
+
+class MovieClip(db.Model):
+    """Clip rows used by stats quality queries."""
+    __tablename__ = "movie_clips"
+
+    id = db.Column(db.String(36), primary_key=True)
+    documentary_id = db.Column(db.String(36), db.ForeignKey("documentaries.id"), nullable=False, index=True)
+    title = db.Column(db.String(200))
+    clip_path = db.Column(db.String(500), nullable=False, default="")
+    video_path = db.Column(db.String(500))
+    duration = db.Column(db.Integer)
+    quality_score = db.Column(db.Float, default=0.0)
+    created_at = db.Column(db.DateTime, server_default=db.func.now())
+
+
+class ViewerSession(db.Model):
+    """Viewer watch sessions joined by stats routes."""
+    __tablename__ = "viewer_sessions"
+
+    id = db.Column(db.String(36), primary_key=True)
+    session_id = db.Column(db.String(100), nullable=False, default="", index=True)
+    documentary_id = db.Column(db.String(36), db.ForeignKey("documentaries.id"))
+    watch_time = db.Column(db.Integer, default=0)
+    created_at = db.Column(db.DateTime, server_default=db.func.now())
+
+
+class ViewerInteraction(db.Model):
+    """Viewer interaction rows used by stats watch-time queries."""
+    __tablename__ = "viewer_interactions"
+
+    id = db.Column(db.String(36), primary_key=True)
+    session_id = db.Column(db.String(36), db.ForeignKey("viewer_sessions.id"))
+    documentary_id = db.Column(db.String(36), db.ForeignKey("documentaries.id"))
+    duration = db.Column(db.Integer, default=0)
+    interaction_type = db.Column(db.String(50), default="play")
+    created_at = db.Column(db.DateTime, server_default=db.func.now())
+
+
+class DailyActivity(db.Model):
+    """Daily streak rows used by stats routes."""
+    __tablename__ = "daily_activities"
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    user_id = db.Column(db.String(100), nullable=False, index=True)
+    activity_date = db.Column(db.Date, nullable=False, index=True)
+    streak = db.Column(db.Integer, default=0, nullable=False)
+    login_count = db.Column(db.Integer, default=0, nullable=False)

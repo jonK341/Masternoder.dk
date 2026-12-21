@@ -12,7 +12,7 @@ import urllib.request
 all_page_bp = Blueprint('all_pages', __name__)
 
 # Version for cache busting - bump on deploy
-CONTENT_VERSION = "20260428a"
+CONTENT_VERSION = "20261221a"
 
 
 def _base_path():
@@ -50,8 +50,8 @@ PAGES = [
     'compendium', 'starmap25',
     'aggregator', 'explorer',
     'market', 'nft', 'exchange', 'casino', 'camgirls', 'command-center', 'hosting',
-    'wallets', 'podcast', 'create-app', 'business-control',
-    'discord-play',
+    'wallets', 'vault', 'podcast', 'create-app', 'business-control',
+    'discord-play', 'time-achievement-guides',
 ]
 
 # Retired / merged pages (portal consolidation). Every key is an old page path (no leading slash)
@@ -93,7 +93,6 @@ _PAGE_REDIRECTS = {
     'milkyway': '/starmap25',
     'monetization': '/shop',
     'tech-tree': '/game',
-    'time-achievement-guides': '/trophies',
     'trophie': '/trophies',
     'victory-tech-tree': '/game',
 }

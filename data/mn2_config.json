@@ -149,5 +149,14 @@
     "network_fee_mn2": 0.001,
     "low_balance_mn2": 5,
     "pay_external_withdrawal_fee": false
+  },
+  "wallet_vault": {
+    "enabled": true,
+    "fee_mn2_per_mb": 0.001,
+    "max_bytes": 8388608,
+    "min_passphrase_len": 8,
+    "kdf_iterations": 200000,
+    "max_items": 40,
+    "note": "Encrypt bills started megabytes from the site MN2 balance. Decrypt is free."
   }
 }

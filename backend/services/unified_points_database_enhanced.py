@@ -8,7 +8,9 @@ from datetime import datetime, date
 from typing import Dict, Optional, Any, List
 from decimal import Decimal
 
+from flask import current_app, has_app_context
 from sqlalchemy import text
+from src.db.models import db
 
 
 class UnifiedPointsDatabaseEnhanced:
@@ -20,9 +22,11 @@ class UnifiedPointsDatabaseEnhanced:
         os.makedirs(self.points_dir, exist_ok=True)
     
     def _get_db(self):
-        """Get database instance with app context"""
-        from src.db.models import db
+        """Reuse the live Flask app during requests; boot a stack only off-request."""
+        if has_app_context():
+            return current_app._get_current_object(), db
         from src.app import create_app
+
         app = create_app()
         return app, db
     

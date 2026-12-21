@@ -13,6 +13,10 @@ def _log_404_for_register_intelligence(path: str, method: str):
         MissingRouteResolver().log_404(path, method)
     except Exception:
         pass
+    try:
+        auto_fix_endpoints.log_404(path, method)
+    except Exception:
+        pass
 
 
 def handle_404(e):
@@ -27,9 +31,17 @@ def handle_404(e):
     # Always return JSON for API endpoints
     if '/api/' in path:
         _log_404_for_register_intelligence(path, method)
-        # Try to auto-fix
+        # API routes are never stubbed. Skip auto_fix_endpoint so a miss returns 404 immediately.
+        if path.startswith("/api/") or path.startswith("/vidgenerator/api/"):
+            return jsonify({
+                'success': False,
+                'error': 'Not Found',
+                'path': path,
+                'method': method,
+                'message': 'Endpoint not found. Logged for Register Intelligence.'
+            }), 404
         response_data, status_code = auto_fix_endpoints.auto_fix_endpoint(path, method)
-        
+
         if response_data and status_code:
             return jsonify(response_data), status_code
         

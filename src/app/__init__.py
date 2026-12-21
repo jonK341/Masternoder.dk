@@ -185,7 +185,9 @@ def _create_app_impl(config_name=None):
         try:
             from src.db.models import (UserAccount, UserProfile, PlayerLevel, UserPoints,
                                        XpHistory, SystemPointSnapshot, ShopItem, UserInventory,
-                                       ShopPurchase, BattleMatch, UserStorage)
+                                       ShopPurchase, BattleMatch, UserStorage,
+                                       Documentary, MovieClip, ViewerSession,
+                                       ViewerInteraction, DailyActivity)
             db.create_all()
         except Exception as e:
             print(f"Warning: Could not create database tables: {e}")
