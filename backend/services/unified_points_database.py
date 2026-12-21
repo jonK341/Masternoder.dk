@@ -114,9 +114,9 @@ def _unified_points_db_context():
     Avoid calling create_app() on every read/write — that spins up the full app stack and can stall workers.
     """
     try:
-        from flask import has_request_context
+        from flask import has_app_context, has_request_context
 
-        if has_request_context():
+        if has_request_context() or has_app_context():
             yield
             return
     except Exception:
@@ -865,6 +865,43 @@ class UnifiedPointsDatabase:
         points["active_boosters"] = gt_boost.get("active_boosters", [])
         return {"success": True, "user_id": user_id, "points": points}
 
+    def save_user_points(self, user_id: str, points_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Merge a points snapshot into the file store used by save-all-stats callers."""
+        uid = (user_id or "default_user").strip() or "default_user"
+        payload = points_data if isinstance(points_data, dict) else {}
+        with _user_lock(uid):
+            store = self._load_file_store(uid)
+            systems = store.get("systems") if isinstance(store.get("systems"), dict) else {}
+            for key, value in payload.items():
+                if key in ("systems", "user_id"):
+                    continue
+                if key in ("xp_total", "total_xp", "xp"):
+                    try:
+                        store["xp_total"] = max(int(float(store.get("xp_total", 0) or 0)), int(float(value or 0)))
+                    except (TypeError, ValueError):
+                        pass
+                    continue
+                if key == "level":
+                    try:
+                        store["level"] = max(int(store.get("level", 1) or 1), int(float(value or 1)))
+                    except (TypeError, ValueError):
+                        pass
+                    continue
+                try:
+                    systems[key] = float(value or 0)
+                except (TypeError, ValueError):
+                    systems[key] = value
+            nested = payload.get("systems")
+            if isinstance(nested, dict):
+                for key, value in nested.items():
+                    try:
+                        systems[key] = float(value or 0)
+                    except (TypeError, ValueError):
+                        systems[key] = value
+            store["systems"] = systems
+            store["user_id"] = uid
+            self._save_file_store(uid, store)
+        return {"success": True, "user_id": uid, "points": self.get_all_points_fast(uid).get("points", {})}
 
     def add_game_time_minutes(self, user_id: str, minutes: int) -> Dict:
         """Add game time (e.g. from shop purchase) to user. Stored in file fallback."""

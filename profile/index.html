@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-agent-skill-sets="enriched">
 <head>
+        <link rel="icon" type="image/gif" href="/static/img/favicon.gif?v=20261221a">
     <link rel="icon" href="/static/img/favicon.ico?v=20261207b" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png?v=20261207b">
     <link rel="icon" type="image/png" sizes="48x48" href="/static/img/favicon-48.png?v=20261207b">
@@ -1156,6 +1157,7 @@
                             <button type="button" class="tab-btn" data-wallet-tab="transactions" role="tab" aria-selected="false">Transactions</button>
                             <button type="button" class="tab-btn" data-wallet-tab="security" role="tab" aria-selected="false">Withdraw 2FA</button>
                             <button type="button" class="tab-btn" data-wallet-tab="nft" role="tab" aria-selected="false">NFT wallet</button>
+                            <button type="button" class="tab-btn" data-wallet-tab="vault" role="tab" aria-selected="false">Vault</button>
                             <button type="button" class="tab-btn" data-wallet-tab="settings" role="tab" aria-selected="false">Wallet settings</button>
                         </nav>
                         <div data-wallet-panel="overview" style="margin-bottom: 14px;">
@@ -1295,6 +1297,39 @@
                             <p style="margin:8px 0;"><a href="/nft#nft-wallet" style="color:#c08cff;font-weight:600;">Manage editions →</a></p>
                             <div id="profile-mn2-nft-wallet" style="font-size:0.88rem;">Loading NFT wallet…</div>
                             <div id="profile-mn2-nft-emblems" style="margin-top:10px;font-size:0.85rem;"></div>
+                        </div>
+                        <div data-wallet-panel="vault" style="display:none; margin-bottom:14px;">
+                            <strong style="color:#00d4ff;">Wallet vault</strong>
+                            <p style="font-size:0.82rem;opacity:0.85;margin:6px 0 10px;">Choose a process, enter a passphrase, then download the sealed <code>.mn2vault</code> file. Fee is 0.001 MN2 per started megabyte. Opening is free. <a href="/vault" style="color:#00d4ff;">Open vault page</a> · <a href="/vault#local-pay" style="color:#00d4ff;">Encrypt a computer process</a></p>
+                            <div id="mn2-vault-details" style="font-size:0.8rem;opacity:0.9;margin-bottom:10px;line-height:1.45;">Loading encrypt details…</div>
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+                                <label for="mn2-vault-process" style="font-size:0.82rem;">Process</label>
+                                <select id="mn2-vault-process" style="min-width:200px;padding:6px 10px;border-radius:8px;background:#161b22;color:#fff;border:1px solid rgba(255,255,255,0.2);"></select>
+                            </div>
+                            <div id="mn2-vault-preview" style="font-size:0.8rem;opacity:0.88;margin-bottom:8px;">Choose a process to preview the raw data snapshot.</div>
+                            <div id="mn2-vault-quote" style="font-size:0.82rem;opacity:0.9;margin-bottom:8px;">Fee: 0.001 MN2 per MB</div>
+                            <div id="mn2-vault-custom" style="display:none;">
+                            <textarea id="mn2-vault-plaintext" rows="5" placeholder="Custom text to encrypt" style="width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:#fff;"></textarea>
+                            <div style="margin-top:8px;"><input type="file" id="mn2-vault-file" style="font-size:0.8rem;"></div>
+                            </div>
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+                                <input type="password" id="mn2-vault-passphrase" placeholder="Passphrase (min 8)" style="min-width:180px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:#fff;">
+                                <input type="password" id="mn2-vault-passphrase-confirm" placeholder="Confirm passphrase" style="min-width:180px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:#fff;">
+                                <button type="button" id="mn2-vault-encrypt" style="padding:6px 12px;border-radius:6px;border:none;background:linear-gradient(135deg,#00ff88,#00cc66);color:#000;font-weight:600;cursor:pointer;">Encrypt chosen process</button>
+                            </div>
+                            <p id="mn2-vault-msg" style="font-size:0.8rem;margin:8px 0 0;color:#ffaa44;"></p>
+                            <textarea id="mn2-vault-package" rows="6" placeholder="Sealed package" style="width:100%;margin-top:8px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:#9be7ff;"></textarea>
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+                                <div style="margin:8px 0;"><input type="file" id="mn2-vault-open-file" accept=".mn2vault,.json,application/json,application/octet-stream" style="font-size:0.8rem;"></div>
+                                <button type="button" id="mn2-vault-download" style="padding:6px 12px;border-radius:6px;border:none;background:linear-gradient(135deg,#00d4ff,#0099cc);color:#000;font-weight:600;cursor:pointer;">Download .mn2vault</button>
+                                <button type="button" id="mn2-vault-decrypt" style="padding:6px 12px;border-radius:6px;border:1px solid #00ff88;background:rgba(0,255,136,0.12);color:#00ff88;cursor:pointer;">Open package</button>
+                                <button type="button" id="mn2-vault-copy" style="padding:6px 12px;border-radius:6px;border:1px solid #00d4ff;background:rgba(0,212,255,0.12);color:#00d4ff;cursor:pointer;">Copy JSON package</button>
+                            </div>
+                            <pre id="mn2-vault-opened" style="white-space:pre-wrap;word-break:break-word;margin-top:8px;font-size:0.82rem;"></pre>
+                            <div style="margin-top:12px;">
+                                <strong style="color:#00d4ff;">Recent seals</strong>
+                                <div id="mn2-vault-items" style="margin-top:6px;font-size:0.82rem;opacity:0.92;">No seals yet.</div>
+                            </div>
                         </div>
                         <div data-wallet-panel="settings" style="display:none; margin-bottom:14px;">
                             <p style="font-size:0.85rem;opacity:0.85;">Wallet display and export settings. Fiat toggle is on the Overview tab.</p>
@@ -1847,7 +1882,7 @@
         <script src="/static/js/user-id.js?v=20261213b"></script>
         <script src="/static/js/user-auth-flow.js?v=20261213b"></script>
         <script src="/static/js/mn2-wallet.js?v=20261213a"></script>
-        <script src="/static/js/profile-mn2-wallet.js?v=20261213a"></script>
+        <script src="/static/js/profile-mn2-wallet.js?v=20261221vault12"></script>
         <script src="/static/js/mn2-withdrawal-security.js?v=20260618a"></script>
         <script src="/static/js/load-time-measurement.js?v=20260227100000" defer></script>
         <script src="/static/js/error-manager.js"></script>

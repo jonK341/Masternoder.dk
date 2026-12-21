@@ -125,9 +125,12 @@ def register_signal_processor_middleware(app):
             return
         if any(request.path.startswith(p) for p in _SKIP_PATH_CORRECTION_PREFIXES):
             return
+        # A matched route does not need AI path correction. That call blocks login and page APIs.
+        if request.endpoint:
+            return
         # Discord signs the raw POST body; avoid parsing JSON before the route reads it.
         if request.path == "/api/discord/interactions":
             return
         process_invoke_in_request()
-        if path_correction_enabled:
-            correct_paths_in_request()
+        # Unmatched API paths used to run AI path correction here and stall
+        # before the 404 handler. Missing routes must fail fast.

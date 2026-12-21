@@ -64,3 +64,10 @@ def get_league_statistics():
     stats = champions_league.get_league_statistics()
     return jsonify({'success': True, 'statistics': stats}), 200
 
+
+@champions_league_bp.route('/top10', methods=['GET'])
+def get_top10():
+    """Season top 10 used by /champions-league."""
+    season = request.args.get('season')
+    return jsonify(champions_league.get_top10(season)), 200
+

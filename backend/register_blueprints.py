@@ -647,6 +647,28 @@ def register_lite_blueprints(app):
         except Exception as e:
             print(f"  [WARN] LITE_APP debugger {_bp_attr}: {e}")
 
+    _lite_used_blueprints = [
+        ("backend.routes.mn2_wallet_vault_routes", "mn2_wallet_vault_bp"),
+        ("backend.routes.rights_law_routes", "rights_law_bp"),
+        ("backend.routes.time_achievement_guides_routes", "time_achievement_guides_bp"),
+        ("backend.routes.beta_testing_routes", "beta_testing_bp"),
+        ("backend.routes.champions_league_routes", "champions_league_bp"),
+        ("backend.routes.guild_vs_clan_battlegrounds", "battlegrounds_bp"),
+        ("backend.routes.point_system_repair_routes", "point_repair_bp"),
+        ("backend.routes.epic_gaming_routes", "epic_gaming_bp"),
+        ("backend.routes.comprehensive_auto_save_routes", "comprehensive_auto_save_bp"),
+    ]
+    for _mod_path, _bp_attr in _lite_used_blueprints:
+        try:
+            _mod = _importlib.import_module(_mod_path)
+            _bp = getattr(_mod, _bp_attr)
+            if _bp.name not in app.blueprints:
+                app.register_blueprint(_bp)
+                n += 1
+                print(f"  [OK] Registered {_bp.name} blueprint (LITE used APIs)")
+        except Exception as e:
+            print(f"  [WARN] LITE_APP used {_bp_attr}: {e}")
+
     print(f"  [LITE_APP] Registered {n} blueprints")
     return n
 
@@ -1984,6 +2006,28 @@ def _register_all_blueprints_impl(app):
         print(f"  [ERROR] Error registering leaderboard: {e}")
 
     print("  [OK 4/4] Agent technologies, chat, quest, leaderboard")
+
+    _full_used_blueprints = [
+        ("backend.routes.mn2_wallet_vault_routes", "mn2_wallet_vault_bp"),
+        ("backend.routes.rights_law_routes", "rights_law_bp"),
+        ("backend.routes.time_achievement_guides_routes", "time_achievement_guides_bp"),
+        ("backend.routes.beta_testing_routes", "beta_testing_bp"),
+        ("backend.routes.champions_league_routes", "champions_league_bp"),
+        ("backend.routes.guild_vs_clan_battlegrounds", "battlegrounds_bp"),
+        ("backend.routes.point_system_repair_routes", "point_repair_bp"),
+        ("backend.routes.epic_gaming_routes", "epic_gaming_bp"),
+        ("backend.routes.comprehensive_auto_save_routes", "comprehensive_auto_save_bp"),
+    ]
+    for _mod_path, _bp_attr in _full_used_blueprints:
+        try:
+            _mod = __import__(_mod_path, fromlist=[_bp_attr])
+            _bp = getattr(_mod, _bp_attr)
+            if _bp.name not in app.blueprints:
+                app.register_blueprint(_bp)
+                registered_count += 1
+                print(f"  [OK] Registered {_bp.name} blueprint")
+        except Exception as e:
+            print(f"  [WARN] used {_bp_attr}: {e}")
 
     # Register Intelligence: discover and register any blueprints not yet registered
     try:

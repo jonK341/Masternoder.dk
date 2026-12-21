@@ -19,6 +19,9 @@ import json
 from datetime import datetime, date
 from typing import Dict, Optional, Any, List
 
+from flask import current_app, has_app_context
+from src.db.models import db
+
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _SYNC_STATE_FILE = os.path.join(_BASE_DIR, "logs", "unified_points_sync", "sync_state.json")
 
@@ -43,11 +46,13 @@ _app_creation_in_progress = False
 
 def _get_db():
     """Get database with app context. Returns (app, db) or None. Never calls create_app() during app creation."""
-    if _app_creation_in_progress:
-        return None
     try:
+        if has_app_context():
+            return current_app._get_current_object(), db
+        if _app_creation_in_progress:
+            return None
         from src.app import create_app
-        from src.db.models import db
+
         app = create_app()
         return app, db
     except Exception:

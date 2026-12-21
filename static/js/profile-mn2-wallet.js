@@ -369,7 +369,7 @@
   }
 
   var WALLET_TAB_ALLOW = {
-    deposit: 1, withdraw: 1, trusted: 1, transactions: 1, security: 1, nft: 1, settings: 1
+    deposit: 1, withdraw: 1, trusted: 1, transactions: 1, security: 1, nft: 1, vault: 1, settings: 1
   };
 
   function selectWalletTab(tab) {
@@ -388,6 +388,10 @@
     if (tab === 'deposit') {
       requestDepositAddress();
     }
+    if (tab === 'vault') {
+      wireVault();
+      loadVaultItems();
+    }
   }
 
   function initWalletSubTabs() {
@@ -405,6 +409,8 @@
       var q = new URLSearchParams(global.location.search).get('wallet');
       if (q && WALLET_TAB_ALLOW[q]) selectWalletTab(q);
     } catch (err) { /* ignore */ }
+    var hash = String(global.location.hash || '').replace('#', '');
+    if (hash === 'vault' || hash === 'mn2-vault') selectWalletTab('vault');
   }
 
   function renderNftWallet(data) {
@@ -594,6 +600,456 @@
     }
   }
 
+  function selectedVaultProcess() {
+    var sel = document.getElementById('mn2-vault-process');
+    return sel && sel.value ? sel.value : 'wallet';
+  }
+
+  function vaultBytesFromForm(cb) {
+    var fileEl = document.getElementById('mn2-vault-file');
+    var textEl = document.getElementById('mn2-vault-plaintext');
+    var file = fileEl && fileEl.files && fileEl.files[0];
+    if (file) {
+      cb(null, file.size, file.name, true);
+      return;
+    }
+    var text = textEl ? String(textEl.value || '') : '';
+    cb(null, new Blob([text]).size, 'note.txt', false);
+  }
+
+  function paintVaultDetails(details) {
+    var el = document.getElementById('mn2-vault-details');
+    if (!el) return;
+    var d = details || {};
+    var steps = Array.isArray(d.steps) ? d.steps.join(' → ') : '';
+    el.innerHTML =
+      '<div><strong>Encrypt details</strong></div>' +
+      '<div>Cipher: ' + (d.algorithm || 'AES-256-GCM') +
+      ' · key: ' + (d.kdf || 'PBKDF2-SHA256') +
+      ' · iterations: ' + (d.kdf_iterations || 200000) +
+      ' · seal: ' + (d.integrity || 'SHA-256') + '</div>' +
+      '<div>Fee: ' + Number(d.fee_mn2_per_mb || 0.001).toFixed(3) +
+      ' MN2 per started MB · open fee ' + Number(d.decrypt_fee_mn2 || 0).toFixed(0) +
+      ' · passphrase stored: no · secrets redacted: yes</div>' +
+      '<div>' + (d.pow_note || 'SHA256CSM is the MasterNoder2 chain hash. The vault uses AES-256-GCM and a SHA-256 seal.') + '</div>' +
+      (steps ? '<div>Steps: ' + steps + '</div>' : '');
+  }
+
+  function paintVaultQuote(d) {
+    var quoteEl = document.getElementById('mn2-vault-quote');
+    var previewEl = document.getElementById('mn2-vault-preview');
+    if (!d || !d.success) {
+      if (quoteEl) quoteEl.textContent = (d && d.error) || 'Fee quote unavailable.';
+      return;
+    }
+    if (d.details) paintVaultDetails(d.details);
+    if (previewEl) {
+      var keys = Array.isArray(d.keys) && d.keys.length ? ' · fields: ' + d.keys.join(', ') : '';
+      var captured = d.captured_at ? ' · snapshot ' + String(d.captured_at).replace('T', ' ').slice(0, 19) : '';
+      previewEl.textContent =
+        (d.label || selectedVaultProcess()) +
+        ' · ' +
+        (d.summary || d.preview || 'The site snapshots this process and encrypts the raw data.') +
+        keys +
+        captured +
+        (d.redaction ? ' · ' + d.redaction : '');
+    }
+    if (quoteEl) {
+      quoteEl.textContent =
+        (d.bytes || 0) +
+        ' bytes · ' +
+        (d.billed_mb || 0) +
+        ' MB billed · fee ' +
+        Number(d.fee_mn2 || 0).toFixed(8) +
+        ' MN2 (' +
+        Number(d.fee_mn2_per_mb || 0).toFixed(8) +
+        ' / MB) · ' +
+        (d.algorithm || 'AES-256-GCM') +
+        ' · seal ' +
+        (d.integrity || 'SHA-256') +
+        '. Open is free.';
+    }
+  }
+
+  function refreshVaultQuote() {
+    var processId = selectedVaultProcess();
+    var customBox = document.getElementById('mn2-vault-custom');
+    if (customBox) customBox.style.display = processId === 'custom' ? 'block' : 'none';
+    if (processId === 'local_process') {
+      paintVaultQuote({
+        success: true,
+        label: 'Local computer process',
+        summary: 'Analyze the process in the Qt wallet Process tab, then pay on this website to encrypt the snapshot.',
+        bytes: 0,
+        billed_mb: 0,
+        fee_mn2: 0,
+        fee_mn2_per_mb: 0.001,
+        algorithm: 'AES-256-GCM',
+        integrity: 'SHA-256',
+      });
+      var payCard = document.getElementById('local-pay');
+      if (payCard && payCard.scrollIntoView) payCard.scrollIntoView();
+      return;
+    }
+    if (processId !== 'custom') {
+      var user = uid();
+      if (!user) {
+        paintVaultQuote({ success: false, error: 'Sign in to preview this process.' });
+        return;
+      }
+      fetchJson(
+        base() +
+          '/api/mn2/vault/preview?process=' +
+          encodeURIComponent(processId) +
+          '&user_id=' +
+          encodeURIComponent(user),
+        { timeout: 60000 }
+      ).then(function (res) {
+        paintVaultQuote(res.data);
+      });
+      return;
+    }
+    vaultBytesFromForm(function (_err, size) {
+      fetchJson(base() + '/api/mn2/vault/quote?bytes=' + encodeURIComponent(size), { timeout: 60000 }).then(function (res) {
+        var d = res.data || {};
+        d.label = 'Custom data';
+        d.summary = 'A note or file you attach yourself.';
+        paintVaultQuote(d);
+      });
+    });
+  }
+
+  function loadVaultProcesses() {
+    var sel = document.getElementById('mn2-vault-process');
+    if (!sel) return;
+    fetchJson(base() + '/api/mn2/vault/processes', { timeout: 60000 }).then(function (res) {
+      var rows = (res.data && res.data.processes) || [];
+      paintVaultDetails((res.data && res.data.details) || {});
+      if (!rows.length && !sel._vaultProcessRetry) {
+        sel._vaultProcessRetry = true;
+        loadVaultProcesses();
+        return;
+      }
+      if (!rows.length) {
+        sel.innerHTML = '<option value="wallet">MN2 wallet</option><option value="custom">Custom data</option>';
+      } else {
+        sel.innerHTML = rows
+          .map(function (row) {
+            return '<option value="' + row.id + '">' + row.label + '</option>';
+          })
+          .join('');
+      }
+      if (!sel._vaultProcessWired) {
+        sel._vaultProcessWired = true;
+        sel.addEventListener('change', refreshVaultQuote);
+      }
+      refreshVaultQuote();
+    });
+  }
+
+  function renderVaultItems(data) {
+    var host = document.getElementById('mn2-vault-items');
+    if (!host) return;
+    var items = data && data.success && data.items ? data.items : [];
+    if (!items.length) {
+      host.textContent = 'No seals yet.';
+      return;
+    }
+    host.innerHTML = items
+      .map(function (item) {
+        return (
+          '<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.06);">' +
+          '<strong>' +
+          (item.process_id || item.filename || 'note.txt') +
+          '</strong> · ' +
+          (item.bytes || 0) +
+          ' bytes · ' +
+          Number(item.fee_mn2 || 0).toFixed(8) +
+          ' MN2 · seal ' +
+          String(item.sha256 || '').slice(0, 12) +
+          ' · ' +
+          String(item.created_at || '').replace('T', ' ').slice(0, 19) +
+          ' <button type="button" data-vault-open="' +
+          item.id +
+          '" style="margin-left:8px;padding:3px 8px;border-radius:6px;border:1px solid #00ff88;background:rgba(0,255,136,0.12);color:#00ff88;cursor:pointer;">Open</button></div>'
+        );
+      })
+      .join('');
+    host.querySelectorAll('[data-vault-open]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openVaultItem(btn.getAttribute('data-vault-open'));
+      });
+    });
+  }
+
+  function loadVaultItems() {
+    var user = uid();
+    if (!user || !document.getElementById('mn2-vault-items')) return;
+    fetchJson(base() + '/api/mn2/vault/items?user_id=' + encodeURIComponent(user), { timeout: 60000 }).then(function (res) {
+      renderVaultItems(res.data);
+    });
+  }
+
+  function setVaultMsg(text, ok) {
+    var el = document.getElementById('mn2-vault-msg');
+    if (!el) return;
+    el.style.color = ok ? '#00ff88' : '#ffaa44';
+    el.textContent = text || '';
+  }
+
+  function readVaultFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var buf = reader.result;
+        var bytes = new Uint8Array(buf);
+        var bin = '';
+        for (var i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        resolve(btoa(bin));
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read file'));
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function openVaultItem(itemId) {
+    var passEl = document.getElementById('mn2-vault-passphrase');
+    var opened = document.getElementById('mn2-vault-opened');
+    fetchJson(base() + '/api/mn2/vault/decrypt', {
+      method: 'POST',
+      timeout: 60000,
+      body: { user_id: uid(), passphrase: passEl ? passEl.value : '', item_id: itemId },
+    }).then(function (res) {
+      var d = res.data || {};
+      if (!d.success) {
+        setVaultMsg(d.error || 'Could not open seal', false);
+        return;
+      }
+      setVaultMsg('Opened ' + (d.filename || 'package') + ' · ' + (d.bytes || 0) + ' bytes', true);
+      if (opened) opened.textContent = d.plaintext != null ? d.plaintext : '(binary file, ' + (d.bytes || 0) + ' bytes)';
+    });
+  }
+
+  var lastVaultFileB64 = '';
+  var lastLocalFileB64 = '';
+
+  function bytesToB64(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function downloadBytes(b64, filename) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    var blob = new Blob([bytes], { type: 'application/octet-stream' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename || 'mn2-vault-package.mn2vault';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  function readFileBytes(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        resolve(new Uint8Array(reader.result));
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read file'));
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function wireVault() {
+    var textEl = document.getElementById('mn2-vault-plaintext');
+    var fileEl = document.getElementById('mn2-vault-file');
+    var encBtn = document.getElementById('mn2-vault-encrypt');
+    var decBtn = document.getElementById('mn2-vault-decrypt');
+    var copyBtn = document.getElementById('mn2-vault-copy');
+    var downloadBtn = document.getElementById('mn2-vault-download');
+    if (textEl && !textEl._vaultWired) {
+      textEl._vaultWired = true;
+      textEl.addEventListener('input', refreshVaultQuote);
+    }
+    if (fileEl && !fileEl._vaultWired) {
+      fileEl._vaultWired = true;
+      fileEl.addEventListener('change', refreshVaultQuote);
+    }
+    if (copyBtn && !copyBtn._vaultWired) {
+      copyBtn._vaultWired = true;
+      copyBtn.addEventListener('click', function () {
+        var pkg = document.getElementById('mn2-vault-package');
+        if (!pkg || !pkg.value) return;
+        navigator.clipboard.writeText(pkg.value).then(function () {
+          if (typeof toast !== 'undefined') toast.success('Package copied');
+        });
+      });
+    }
+    if (downloadBtn && !downloadBtn._vaultWired) {
+      downloadBtn._vaultWired = true;
+      downloadBtn.addEventListener('click', function () {
+        var pkg = document.getElementById('mn2-vault-package');
+        if (lastVaultFileB64) {
+          downloadBytes(lastVaultFileB64, 'mn2-vault-package.mn2vault');
+          setVaultMsg('Downloaded mn2-vault-package.mn2vault', true);
+          return;
+        }
+        if (!pkg || !pkg.value) {
+          setVaultMsg('Encrypt or open a sealed package first', false);
+          return;
+        }
+        var blob = new Blob([pkg.value], { type: 'application/json' });
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'mn2-vault-package.json';
+        link.click();
+        URL.revokeObjectURL(link.href);
+        setVaultMsg('JSON package downloaded', true);
+      });
+    }
+    if (encBtn && !encBtn._vaultWired) {
+      encBtn._vaultWired = true;
+      encBtn.addEventListener('click', function () {
+        var user = uid();
+        var passEl = document.getElementById('mn2-vault-passphrase');
+        var pkgEl = document.getElementById('mn2-vault-package');
+        if (!user) {
+          setVaultMsg('Sign in to use the wallet vault', false);
+          return;
+        }
+        var passphrase = passEl ? passEl.value : '';
+        var confirmEl = document.getElementById('mn2-vault-passphrase-confirm');
+        if (confirmEl && confirmEl.value !== passphrase) {
+          setVaultMsg('Passphrase confirmation does not match', false);
+          return;
+        }
+        var processId = selectedVaultProcess();
+        var file = fileEl && fileEl.files && fileEl.files[0];
+        encBtn.disabled = true;
+        var payloadPromise;
+        if (processId === 'local_process') {
+          setVaultMsg('Analyze the process in the Qt wallet, then pay on the website vault.', false);
+          encBtn.disabled = false;
+          return;
+        }
+        if (processId !== 'custom') {
+          payloadPromise = Promise.resolve({ process_id: processId });
+        } else if (file) {
+          payloadPromise = readVaultFile(file).then(function (b64) {
+            return { process_id: 'custom', payload_b64: b64, filename: file.name };
+          });
+        } else {
+          payloadPromise = Promise.resolve({
+            process_id: 'custom',
+            plaintext: textEl ? textEl.value : '',
+            filename: 'note.txt',
+          });
+        }
+        payloadPromise
+          .then(function (payload) {
+            payload.user_id = user;
+            payload.passphrase = passphrase;
+            return fetchJson(base() + '/api/mn2/vault/encrypt', {
+              method: 'POST',
+              timeout: 60000,
+              body: payload,
+            });
+          })
+          .then(function (res) {
+            var d = (res && res.data) || {};
+            if (!d.success) {
+              setVaultMsg(d.error || 'Encrypt failed', false);
+              return;
+            }
+            if (pkgEl) pkgEl.value = JSON.stringify(d.package || {}, null, 2);
+            lastVaultFileB64 = d.package_file_b64 || '';
+            setVaultMsg(
+              'Sealed ' +
+                (d.process_id || selectedVaultProcess()) +
+                ' · ' +
+                (d.bytes || 0) +
+                ' bytes · billed ' +
+                (d.billed_mb || 0) +
+                ' MB · fee ' +
+                Number(d.fee_mn2 || 0).toFixed(8) +
+                ' MN2. Download the .mn2vault file.',
+              true
+            );
+            load();
+            loadVaultItems();
+          })
+          .catch(function () {
+            setVaultMsg('Could not read file', false);
+          })
+          .finally(function () {
+            encBtn.disabled = false;
+          });
+      });
+    }
+    if (decBtn && !decBtn._vaultWired) {
+      decBtn._vaultWired = true;
+      decBtn.addEventListener('click', function () {
+        var passEl = document.getElementById('mn2-vault-passphrase');
+        var pkgEl = document.getElementById('mn2-vault-package');
+        var openFileEl = document.getElementById('mn2-vault-open-file');
+        var opened = document.getElementById('mn2-vault-opened');
+        var openFile = openFileEl && openFileEl.files && openFileEl.files[0];
+        var sendOpen = function (body) {
+          fetchJson(base() + '/api/mn2/vault/decrypt', {
+            method: 'POST',
+            timeout: 60000,
+            body: body,
+          }).then(function (res) {
+            var d = res.data || {};
+            if (!d.success) {
+              setVaultMsg(d.error || 'Could not open package', false);
+              return;
+            }
+            setVaultMsg('Opened package · ' + (d.bytes || 0) + ' bytes · fee 0 MN2', true);
+            if (opened) opened.textContent = d.plaintext != null ? d.plaintext : '(binary file, ' + (d.bytes || 0) + ' bytes)';
+          });
+        };
+        if (openFile) {
+          readFileBytes(openFile).then(function (bytes) {
+            var body = { user_id: uid(), passphrase: passEl ? passEl.value : '' };
+            if (bytes.length >= 4 && bytes[0] === 77 && bytes[1] === 78 && bytes[2] === 50 && bytes[3] === 86) {
+              body.package_file_b64 = bytesToB64(bytes);
+              lastVaultFileB64 = body.package_file_b64;
+            } else {
+              var text = '';
+              for (var i = 0; i < bytes.length; i += 1) text += String.fromCharCode(bytes[i]);
+              try {
+                body.package = JSON.parse(text);
+              } catch (e) {
+                setVaultMsg('Choose a .mn2vault file or a JSON package', false);
+                return;
+              }
+            }
+            sendOpen(body);
+          }).catch(function () {
+            setVaultMsg('Could not read vault file', false);
+          });
+          return;
+        }
+        var parsed;
+        try {
+          parsed = JSON.parse((pkgEl && pkgEl.value) || '');
+        } catch (e) {
+          setVaultMsg('Choose a .mn2vault file or paste a sealed JSON package', false);
+          return;
+        }
+        sendOpen({ user_id: uid(), passphrase: passEl ? passEl.value : '', package: parsed });
+      });
+    }
+    loadVaultProcesses();
+  }
+
   function load() {
     var user = uid();
     var chartEl = document.getElementById('profile-mn2-5d-chart');
@@ -619,6 +1075,8 @@
     wireControls();
     wireFiatToggle();
     initWalletSubTabs();
+    wireVault();
+    loadVaultItems();
 
     var fastPromise = (global.Mn2SiteBridge && global.Mn2SiteBridge.loadFastBalance)
       ? global.Mn2SiteBridge.loadFastBalance().then(function (d) { return { data: d }; })
@@ -669,5 +1127,261 @@
     }
   }
 
-  global.ProfileMn2Wallet = { load: load, requestDepositAddress: requestDepositAddress, selectWalletTab: selectWalletTab };
+  function setLocalMsg(text, ok) {
+    var el = document.getElementById('mn2-local-msg');
+    if (!el) return;
+    el.style.color = ok ? '#00ff88' : '#ffaa44';
+    el.textContent = text || '';
+  }
+
+  function localSnapshotText(cb) {
+    var fileEl = document.getElementById('mn2-local-file');
+    var textEl = document.getElementById('mn2-local-snapshot');
+    var file = fileEl && fileEl.files && fileEl.files[0];
+    if (file) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        cb(null, String(reader.result || ''));
+      };
+      reader.onerror = function () {
+        cb(new Error('Could not read snapshot file'));
+      };
+      reader.readAsText(file);
+      return;
+    }
+    cb(null, textEl ? String(textEl.value || '') : '');
+  }
+
+  function pendingSnapshotId() {
+    try {
+      var params = new URLSearchParams(global.location.search || '');
+      return String(params.get('pending') || '').trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function renderLocalPreview(preview) {
+    var el = document.getElementById('mn2-local-preview');
+    if (!el) return;
+    if (!preview) {
+      el.textContent = 'Paste a snapshot to preview PID, name, and path before paying.';
+      return;
+    }
+    var bits = [
+      'PID ' + (preview.pid || '—'),
+      preview.name || 'unnamed process',
+    ];
+    if (preview.path) bits.push(preview.path);
+    if (preview.owner) bits.push('owner ' + preview.owner);
+    if (preview.started_at) bits.push('started ' + preview.started_at);
+    if (preview.exe_sha256) bits.push('exe ' + String(preview.exe_sha256).slice(0, 12));
+    el.textContent = bits.join(' · ');
+  }
+
+  function loadIsoReport() {
+    var el = document.getElementById('mn2-vault-iso');
+    if (!el) return;
+    fetchJson(base() + '/api/mn2/vault/iso-report', { timeout: 60000 }).then(function (res) {
+      var d = (res && res.data) || {};
+      if (!d.success && !d.iso) {
+        el.textContent = d.error || 'ISO report unavailable.';
+        return;
+      }
+      var quote = d.quote_4096 || {};
+      var seal = d.seal_open || d.seal_open_4k || {};
+      el.textContent =
+        ((d.iso && d.iso.quality_model) || 'ISO/IEC 25010') +
+        ' time behaviour · quote p95 ' +
+        Number(quote.p95_s || 0).toFixed(4) +
+        ' s · seal/open p95 ' +
+        Number(seal.p95_s || 0).toFixed(4) +
+        ' s · KDF ' +
+        (d.kdf_iterations || '—') +
+        ' · recorded ' +
+        (d.recorded_at || 'now');
+    });
+  }
+
+  function loadPendingSnapshot() {
+    var pending = pendingSnapshotId();
+    var textEl = document.getElementById('mn2-local-snapshot');
+    if (!pending || !textEl) return;
+    fetchJson(base() + '/api/mn2/vault/pending?id=' + encodeURIComponent(pending), { timeout: 60000 }).then(function (res) {
+      var d = (res && res.data) || {};
+      if (!d.success) {
+        setLocalMsg(d.error || 'Pending snapshot not found', false);
+        return;
+      }
+      textEl.value = d.snapshot || '';
+      setLocalMsg('Loaded Qt snapshot ' + pending + ' · pay after you review the preview', true);
+      refreshLocalQuote();
+    });
+  }
+
+  function refreshLocalQuote() {
+    var quoteEl = document.getElementById('mn2-local-quote');
+    var payBtn = document.getElementById('mn2-local-pay');
+    localSnapshotText(function (err, text) {
+      if (err) {
+        if (quoteEl) quoteEl.textContent = err.message;
+        renderLocalPreview(null);
+        if (payBtn) payBtn.disabled = true;
+        return;
+      }
+      var raw = String(text || '').trim();
+      if (!raw) {
+        renderLocalPreview(null);
+        if (quoteEl) quoteEl.textContent = 'Fee: 0.001 MN2 per started MB';
+        if (payBtn) payBtn.disabled = false;
+        return;
+      }
+      fetchJson(base() + '/api/mn2/vault/preview-snapshot', {
+        method: 'POST',
+        timeout: 60000,
+        body: { plaintext: raw },
+      }).then(function (res) {
+        var d = (res && res.data) || {};
+        if (!d.success) {
+          renderLocalPreview(null);
+          if (quoteEl) quoteEl.textContent = d.error || 'Snapshot rejected before pay.';
+          setLocalMsg(d.error || 'Snapshot rejected before pay.', false);
+          if (payBtn) payBtn.disabled = true;
+          return;
+        }
+        renderLocalPreview(d.preview || {});
+        setLocalMsg('', true);
+        if (quoteEl) {
+          quoteEl.textContent =
+            (d.bytes || 0) +
+            ' bytes · ' +
+            (d.billed_mb || 0) +
+            ' MB billed · fee ' +
+            Number(d.fee_mn2 || 0).toFixed(8) +
+            ' MN2 · hash ' +
+            String(d.snapshot_sha256 || '').slice(0, 12) +
+            (d.signature_status && d.signature_status !== 'unsigned' ? ' · signature ' + d.signature_status : '') +
+            '. Pay from the site MN2 balance.';
+        }
+        if (payBtn) payBtn.disabled = false;
+      });
+    });
+  }
+
+  function wireLocalPay() {
+    var textEl = document.getElementById('mn2-local-snapshot');
+    var fileEl = document.getElementById('mn2-local-file');
+    var payBtn = document.getElementById('mn2-local-pay');
+    var downloadBtn = document.getElementById('mn2-local-download');
+    if (!payBtn) return;
+    if (downloadBtn && !downloadBtn._localWired) {
+      downloadBtn._localWired = true;
+      downloadBtn.addEventListener('click', function () {
+        if (!lastLocalFileB64) {
+          setLocalMsg('Pay and encrypt the snapshot first', false);
+          return;
+        }
+        downloadBytes(lastLocalFileB64, 'mn2-vault-package.mn2vault');
+        setLocalMsg('Downloaded mn2-vault-package.mn2vault', true);
+      });
+    }
+    if (textEl && !textEl._localWired) {
+      textEl._localWired = true;
+      textEl.addEventListener('input', refreshLocalQuote);
+    }
+    if (fileEl && !fileEl._localWired) {
+      fileEl._localWired = true;
+      fileEl.addEventListener('change', refreshLocalQuote);
+    }
+    if (!payBtn._localWired) {
+      payBtn._localWired = true;
+      payBtn.addEventListener('click', function () {
+        var user = uid();
+        var passEl = document.getElementById('mn2-local-passphrase');
+        var confirmEl = document.getElementById('mn2-local-passphrase-confirm');
+        var pkgEl = document.getElementById('mn2-local-package');
+        if (!user) {
+          setLocalMsg('Sign in to pay the vault fee', false);
+          return;
+        }
+        var passphrase = passEl ? passEl.value : '';
+        if (confirmEl && confirmEl.value !== passphrase) {
+          setLocalMsg('Passphrase confirmation does not match', false);
+          return;
+        }
+        payBtn.disabled = true;
+        localSnapshotText(function (err, text) {
+          if (err || !String(text || '').trim()) {
+            setLocalMsg((err && err.message) || 'Paste or upload the Qt process snapshot', false);
+            payBtn.disabled = false;
+            return;
+          }
+          fetchJson(base() + '/api/mn2/vault/preview-snapshot', {
+            method: 'POST',
+            timeout: 60000,
+            body: { plaintext: text },
+          }).then(function (previewRes) {
+            var preview = (previewRes && previewRes.data) || {};
+            if (!preview.success) {
+              setLocalMsg(preview.error || 'Snapshot rejected before pay', false);
+              payBtn.disabled = false;
+              return;
+            }
+            var pending = pendingSnapshotId();
+            return fetchJson(base() + '/api/mn2/vault/encrypt', {
+              method: 'POST',
+              timeout: 60000,
+              body: {
+                user_id: user,
+                passphrase: passphrase,
+                process_id: 'local_process',
+                plaintext: text,
+                pending_id: pending || undefined,
+                filename: 'local-process.json',
+              },
+            });
+          }).then(function (res) {
+            if (!res) return;
+            var d = (res && res.data) || {};
+            if (!d.success) {
+              setLocalMsg(d.error || 'Payment or encrypt failed', false);
+              return;
+            }
+            if (pkgEl) pkgEl.value = JSON.stringify(d.package || {}, null, 2);
+            lastLocalFileB64 = d.package_file_b64 || '';
+            setLocalMsg(
+              'Paid ' +
+                Number(d.fee_mn2 || 0).toFixed(8) +
+                ' MN2 · sealed local process · download the .mn2vault file',
+              true
+            );
+            loadVaultItems();
+          }).finally(function () {
+            payBtn.disabled = false;
+          });
+        });
+      });
+    }
+    loadIsoReport();
+    loadPendingSnapshot();
+    refreshLocalQuote();
+    if (String(global.location.hash || '') === '#local-pay' || pendingSnapshotId()) {
+      var card = document.getElementById('local-pay');
+      if (card && card.scrollIntoView) card.scrollIntoView();
+    }
+  }
+
+  function wireVaultOnly() {
+    wireVault();
+    loadVaultItems();
+    wireLocalPay();
+  }
+
+  global.ProfileMn2Wallet = {
+    load: load,
+    requestDepositAddress: requestDepositAddress,
+    selectWalletTab: selectWalletTab,
+    wireVaultOnly: wireVaultOnly,
+    wireLocalPay: wireLocalPay,
+  };
 })(window);

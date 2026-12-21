@@ -65,3 +65,36 @@ def get_counters(user_id: str):
         return jsonify(result)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@point_repair_bp.route('/save-to-db', methods=['POST'])
+def save_to_db():
+    """Save a points snapshot to the unified points database."""
+    try:
+        data = request.get_json() or {}
+        user_id = data.get('user_id', 'anonymous')
+        points = data.get('points') or {}
+        return jsonify(point_system_repair.save_to_db(user_id, points))
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@point_repair_bp.route('/save-to-local', methods=['POST'])
+def save_to_local():
+    """Save a points snapshot to local JSON."""
+    try:
+        data = request.get_json() or {}
+        user_id = data.get('user_id', 'anonymous')
+        points = data.get('points') or {}
+        return jsonify(point_system_repair.save_to_local(user_id, points))
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@point_repair_bp.route('/check-progression/<user_id>/<stat_name>', methods=['GET'])
+def check_progression(user_id: str, stat_name: str):
+    """Check progression for one counter."""
+    try:
+        return jsonify(point_system_repair.check_progression(user_id, stat_name))
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500

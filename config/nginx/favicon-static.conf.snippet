@@ -1,0 +1,24 @@
+# Serve tab icons from disk so busy uWSGI workers cannot blank the browser favicon.
+# Include inside the masternoder.dk HTTPS server block (before location /).
+location = /favicon.ico {
+    alias /var/www/html/static/img/favicon.gif;
+    access_log off;
+    expires 7d;
+    add_header Cache-Control "public, max-age=604800";
+    types { image/gif gif; }
+    default_type image/gif;
+}
+location = /favicon.gif {
+    alias /var/www/html/static/img/favicon.gif;
+    access_log off;
+    expires 7d;
+    add_header Cache-Control "public, max-age=604800";
+    types { image/gif gif; }
+    default_type image/gif;
+}
+location = /apple-touch-icon.png {
+    alias /var/www/html/static/img/apple-touch-icon.png;
+    access_log off;
+    expires 7d;
+    default_type image/png;
+}

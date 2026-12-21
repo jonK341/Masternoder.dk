@@ -273,3 +273,65 @@ def test_privacy_moderation_cooldowns_agent_and_schema(social_app):
 
     hidden = client.post("/api/social/activity/hide", json={"user_id": "u1", "activity_id": "missing-ok"}).get_json()
     assert "missing-ok" in hidden["hidden_activity"]
+
+
+def test_social_feed_posts_like_and_comment(social_app):
+    client = social_app.test_client()
+
+    empty = client.get("/api/social/feed?user_id=u1&limit=5")
+    assert empty.status_code == 200
+    assert empty.get_json()["feed"] == []
+
+    created = client.post(
+        "/api/social/posts",
+        json={"user_id": "u1", "content": "Hello feed", "post_type": "text"},
+    )
+    assert created.status_code == 200
+    post = created.get_json()["post"]
+    assert post["content"] == "Hello feed"
+
+    liked = client.post(f"/api/social/posts/{post['id']}/like", json={"user_id": "u2"})
+    assert liked.status_code == 200
+    assert liked.get_json()["post"]["likes_count"] == 1
+
+    commented = client.post(
+        f"/api/social/posts/{post['id']}/comment",
+        json={"user_id": "u2", "comment": "Nice"},
+    )
+    assert commented.status_code == 200
+    assert commented.get_json()["post"]["comments_count"] == 1
+
+    feed = client.get("/api/social/feed?user_id=u1&limit=5&ranked=1").get_json()
+    assert feed["success"] is True
+    assert feed["feed"][0]["id"] == post["id"]
+    assert feed["feed"][0]["likes_count"] == 1
+
+    draft = client.post("/api/social/posts/ai-draft", json={"user_id": "u1", "hint": "raid tonight", "tone": "hype"})
+    assert draft.status_code == 200
+    assert "raid tonight" in draft.get_json()["draft"]
+
+    inventory = client.get("/api/items/inventory?user_id=u1")
+    assert inventory.status_code == 200
+    assert inventory.get_json()["inventory"]["inventory"] == []
+
+    artifacts = client.get("/api/artifacts/user?user_id=u1")
+    assert artifacts.status_code == 200
+    assert artifacts.get_json()["artifacts"] == []
+
+    media = client.get("/api/media/statistics")
+    assert media.status_code == 200
+    assert media.get_json()["statistics"]["total_media"] >= 0
+
+    hub = client.get("/api/social/chat/hub")
+    assert hub.status_code == 200
+    assert hub.get_json()["success"] is True
+
+    promo = client.post("/api/social/referrals/promo", json={"user_id": "u1"})
+    assert promo.status_code == 200
+    assert promo.get_json()["success"] is True
+    assert promo.get_json()["share_links"]
+
+    rewards_info = client.get("/api/agents/rewards/info")
+    assert rewards_info.status_code == 200
+    assert rewards_info.get_json()["success"] is True
+    assert rewards_info.get_json()["actions_mn2"]
