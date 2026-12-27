@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Masternoder2 — Community{% endblock %}
+{% block content %}
+  <section class="card hero">
+    <p class="eyebrow">A fresh start</p>
+    <h1>Welcome to Masternoder2</h1>
+    <p>A new community space for Masternoder2.</p>
+    {% if user.is_authenticated %}
+      <a class="button" href="{% url 'profile' %}">Open your profile</a>
+    {% else %}
+      <a class="button" href="{% url 'register' %}">Create an account</a>
+      <a class="button secondary" href="{% url 'login' %}">Log in</a>
+    {% endif %}
+  </section>
+  <section class="card network-card" aria-labelledby="network-status-title">
+    <p class="eyebrow">Masternoder2 network</p>
+    <h2 id="network-status-title">Network status: {{ network_stats.status }}</h2>
+    <dl class="profile-details">
+      <dt>Chain</dt><dd>{{ network_stats.chain }}</dd>
+      <dt>Block height</dt><dd>{{ network_stats.block_height|default:"—" }}</dd>
+      <dt>Masternodes</dt><dd>{{ network_stats.masternode_count|default:"—" }}</dd>
+      <dt>Difficulty</dt><dd>{{ network_stats.difficulty|default:"—" }}</dd>
+    </dl>
+    {% if not network_stats.available %}
+      <p class="muted">Live daemon data is unavailable; the site is still online.</p>
+    {% endif %}
+  </section>
+{% endblock %}

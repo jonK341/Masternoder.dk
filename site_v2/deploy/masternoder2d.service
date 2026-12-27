@@ -1,0 +1,34 @@
+[Unit]
+Description=Masternoder2 daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=masternoder
+Group=masternoder
+StateDirectory=masternoder2
+StateDirectoryMode=0750
+ExecStartPre=/usr/bin/test -x /usr/local/bin/masternoder2d
+ExecStartPre=/usr/bin/test -r /etc/masternoder2/masternoder2.conf
+ExecStart=/usr/local/bin/masternoder2d -datadir=/var/lib/masternoder2 -conf=/etc/masternoder2/masternoder2.conf -rpcport=17645 -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -port=17646 -listen=1
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=180
+KillSignal=SIGTERM
+UMask=0077
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/masternoder2
+
+[Install]
+WantedBy=multi-user.target

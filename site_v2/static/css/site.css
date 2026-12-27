@@ -1,0 +1,90 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #10151d;
+  color: #eef4fa;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at top, #1a2c3c, #10151d 55%);
+}
+
+a { color: #6ed6ff; }
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem max(1.25rem, calc((100vw - 980px) / 2));
+  border-bottom: 1px solid #2a3948;
+}
+
+.brand {
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+nav { display: flex; align-items: center; gap: 1rem; }
+nav a, .nav-form button { color: #d7e7f2; text-decoration: none; }
+.nav-form { margin: 0; }
+.nav-form button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+
+.content { width: min(100% - 2rem, 760px); margin: 4rem auto; }
+.card { padding: clamp(1.5rem, 5vw, 3rem); border: 1px solid #304355; border-radius: 1rem; background: #17212c; }
+.hero { text-align: center; }
+.hero p { color: #b6c8d6; line-height: 1.6; }
+.eyebrow { color: #6ed6ff; font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.form-card { max-width: 520px; margin: auto; }
+.form-card form { display: grid; gap: .65rem; }
+.form-card input { width: 100%; padding: .8rem; border: 1px solid #415568; border-radius: .45rem; background: #0e151d; color: #fff; }
+.button { display: inline-block; margin: .45rem .3rem 0 0; padding: .75rem 1rem; border: 0; border-radius: .5rem; background: #1a9bc7; color: #05131a; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.button.secondary { background: #34495c; color: #f3f8fc; }
+.error, .errorlist { color: #ff9a9a; }
+.messages { padding: 1rem 2rem; border-radius: .5rem; background: #203342; }
+.profile-details { display: grid; grid-template-columns: 8rem 1fr; gap: .6rem 1rem; }
+.profile-details dt { color: #adc0d0; }
+.profile-details dd { margin: 0; overflow-wrap: anywhere; }
+.network-card, .profile-section { margin-top: 1.25rem; }
+.muted { color: #aab9c5; }
+.shop-heading { margin-bottom: 1.5rem; }
+.category-nav { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1rem 0 1.5rem; }
+.category-nav a { padding: .45rem .7rem; border: 1px solid #304355; border-radius: 999px; text-decoration: none; }
+.product-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+.product-card { padding: 1.25rem; }
+.product-card h2, .cart-row h2 { font-size: 1.1rem; }
+.product-card h2 a, .cart-row h2 a { color: inherit; text-decoration: none; }
+.product-icon { font-size: 1.8rem; margin: 0; }
+.product-detail { max-width: 720px; margin: auto; }
+.inline-form { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
+.inline-form input { width: 5rem; padding: .6rem; }
+.cart-list { display: grid; gap: .75rem; }
+.cart-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid #304355; }
+.cart-row h2, .cart-row p { margin: .2rem 0; }
+.cart-total { font-size: 1.2rem; font-weight: 700; }
+.checkout-items, .badge-list, .skill-list { line-height: 1.8; }
+.form-card .errorlist { margin: 0; }
+.form-card form h2 { margin: 1rem 0 .25rem; }
+.form-card form input[type="hidden"] { display: none; }
+.game-card { text-align: center; }
+.game-stats, .ai-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem 1.25rem; }
+.game-clicker { min-width: min(100%, 16rem); min-height: 5rem; font-size: 1.25rem; touch-action: manipulation; }
+.ai-card textarea, .ai-card select { width: 100%; margin: .4rem 0 1rem; padding: .8rem; border: 1px solid #415568; border-radius: .45rem; background: #0e151d; color: #fff; font: inherit; }
+.prompt-output, .payment-instructions code, .card code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.payment-instructions img { display: block; max-width: 100%; height: auto; margin: 1rem 0; }
+.card article { padding: .8rem 0; border-top: 1px solid #304355; }
+
+@media (max-width: 560px) {
+  .site-header { align-items: flex-start; flex-direction: column; }
+  nav { flex-wrap: wrap; }
+  .cart-row { grid-template-columns: 1fr auto; }
+  .game-stats { flex-direction: column; gap: .1rem; }
+  .game-stats p { margin: .4rem 0; }
+  .game-clicker { width: 100%; }
+}

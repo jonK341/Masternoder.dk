@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Checkout — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card form-card">
+    <p class="eyebrow">Checkout</p>
+    <h1>Review your order</h1>
+    <p>Balance: <strong>{{ balance|floatformat:8 }} points</strong></p>
+    <ul class="checkout-items">
+      {% for item in items %}
+        <li>{{ item.quantity }} × {{ item.product.name }} — {{ item.line_total|floatformat:8 }} points</li>
+      {% endfor %}
+    </ul>
+    <p class="cart-total">Total: {{ total|floatformat:8 }} points</p>
+    {% if onchain_estimate %}
+      <p>Approximate on-chain amount: <strong>{{ onchain_estimate|floatformat:8 }} MN2</strong>.</p>
+    {% endif %}
+    {% if can_checkout %}
+      <form method="post">
+        {% csrf_token %}
+        {{ form.checkout_key }}
+        {{ form.non_field_errors }}
+        <label for="{{ form.payment_method.id_for_label }}">Payment method</label>
+        {{ form.payment_method }}
+        {% for error in form.payment_method.errors %}<p class="error">{{ error }}</p>{% endfor %}
+        {% if requires_shipping %}
+          <h2>Shipping address</h2>
+          {% for field in form %}
+            {% if field.name != "checkout_key" %}
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% for error in field.errors %}<p class="error">{{ error }}</p>{% endfor %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        <button class="button" type="submit">Place order</button>
+      </form>
+    {% else %}
+      <p class="muted">Checkout is disabled until all cart items are priced and available.</p>
+    {% endif %}
+  </section>
+{% endblock %}

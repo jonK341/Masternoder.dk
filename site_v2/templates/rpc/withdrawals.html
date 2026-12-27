@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Withdraw MN2 — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card form-card">
+    <p class="eyebrow">MN2 wallet withdrawal</p>
+    <h1>Withdraw earned points</h1>
+    <p>Available balance: <strong>{{ profile.internal_balance|floatformat:8 }} points</strong></p>
+    {% if not withdrawals_enabled %}
+      <p class="muted">Wallet withdrawals are currently disabled.</p>
+    {% else %}
+      <p>Minimum: {{ min_withdrawal }} MN2. Daily limit: {{ daily_limit }} MN2; cooldown: {{ cooldown_seconds }} seconds.</p>
+      <p>Withdrawals of {{ large_threshold }} MN2 or more require staff approval.</p>
+      {% if points_per_mn2 %}
+        <p>Conversion: {{ points_per_mn2 }} points per MN2. The exact point debit is calculated server-side.</p>
+      {% else %}
+        <p class="error">Withdrawal conversion pricing is not configured.</p>
+      {% endif %}
+      <form method="post">
+        {% csrf_token %}
+        {{ form.idempotency_key }}
+        {{ form.non_field_errors }}
+        <label for="{{ form.destination_address.id_for_label }}">Destination wallet address</label>
+        {{ form.destination_address }}
+        {% for error in form.destination_address.errors %}<p class="error">{{ error }}</p>{% endfor %}
+        <label for="{{ form.amount_mn2.id_for_label }}">Amount (MN2)</label>
+        {{ form.amount_mn2 }}
+        {% for error in form.amount_mn2.errors %}<p class="error">{{ error }}</p>{% endfor %}
+        <button class="button" type="submit">Request withdrawal</button>
+      </form>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Recent withdrawal requests</h2>
+    {% for withdrawal in withdrawals %}
+      <article>
+        <p>{{ withdrawal.amount_mn2|floatformat:8 }} MN2 — {{ withdrawal.get_status_display }}</p>
+        <p><code>{{ withdrawal.destination_address }}</code></p>
+        {% if withdrawal.txid %}<p>Transaction: <code>{{ withdrawal.txid }}</code></p>{% endif %}
+      </article>
+    {% empty %}
+      <p>No withdrawal requests yet.</p>
+    {% endfor %}
+  </section>
+  {% if pending_approvals %}
+    <section class="card">
+      <h2>Staff withdrawal approvals</h2>
+      {% for withdrawal in pending_approvals %}
+        <article>
+          <p>{{ withdrawal.profile }} — {{ withdrawal.amount_mn2|floatformat:8 }} MN2</p>
+          <p><code>{{ withdrawal.destination_address }}</code></p>
+          <form method="post" action="{% url 'rpc:approve_withdrawal' withdrawal.pk %}">
+            {% csrf_token %}
+            <button class="button" type="submit">Approve and send</button>
+          </form>
+          <form method="post" action="{% url 'rpc:reject_withdrawal' withdrawal.pk %}">
+            {% csrf_token %}
+            <button class="button secondary" type="submit">Reject and refund points</button>
+          </form>
+        </article>
+      {% endfor %}
+    </section>
+  {% endif %}
+{% endblock %}

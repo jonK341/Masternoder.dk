@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Your cart — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card">
+    <p class="eyebrow">Shop</p>
+    <h1>Your cart</h1>
+    {% if items %}
+      <div class="cart-list">
+        {% for item in items %}
+          <article class="cart-row">
+            <div>
+              <h2><a href="{% url 'shop:product_detail' item.product.slug %}">{{ item.product.name }}</a></h2>
+              <p class="muted">{{ item.quantity }} × {{ item.product.get_product_type_display }}</p>
+            </div>
+            <strong>
+              {% if item.line_total is not None %}{{ item.line_total|floatformat:8 }} points{% else %}Not priced{% endif %}
+            </strong>
+            <form method="post" action="{% url 'shop:cart_remove' item.product.slug %}">
+              {% csrf_token %}
+              <button class="button secondary" type="submit">Remove</button>
+            </form>
+          </article>
+        {% endfor %}
+      </div>
+      {% if total is not None %}
+        <p class="cart-total">Total: {{ total|floatformat:8 }} points</p>
+      {% else %}
+        <p class="muted">Checkout is unavailable until every item has a point price and stock is available.</p>
+      {% endif %}
+      {% if can_checkout %}
+        <a class="button" href="{% url 'shop:checkout' %}">Continue to checkout</a>
+      {% endif %}
+    {% else %}
+      <p>Your cart is empty.</p>
+      <a class="button" href="{% url 'shop:catalog' %}">Browse catalog</a>
+    {% endif %}
+  </section>
+{% endblock %}

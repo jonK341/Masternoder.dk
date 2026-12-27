@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Create account — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card form-card">
+    <h1>Create your new account</h1>
+    <p>Legacy-site accounts are not imported. Use a new username, email, and password.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+        {% for error in field.errors %}<p class="error">{{ error }}</p>{% endfor %}
+      {% endfor %}
+      <button class="button" type="submit">Create account</button>
+    </form>
+    <p>Already registered? <a href="{% url 'login' %}">Log in</a>.</p>
+  </section>
+{% endblock %}

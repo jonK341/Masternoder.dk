@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Your profile — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card">
+    <p class="eyebrow">Account</p>
+    <h1>Welcome, {{ profile.display_name|default:user.username }}</h1>
+    <dl class="profile-details">
+      <dt>Username</dt><dd>{{ user.username }}</dd>
+      <dt>Email</dt><dd>{{ user.email }}</dd>
+      <dt>Joined</dt><dd>{{ user.date_joined|date:"Y-m-d" }}</dd>
+      <dt>Internal points</dt><dd>{{ profile.internal_balance|floatformat:8 }}</dd>
+      <dt>Social XP</dt><dd>{{ profile.xp }}</dd>
+      <dt>Level</dt><dd>{{ profile.level }}</dd>
+      <dt>Rank</dt><dd>{{ profile.rank }}</dd>
+      <dt>Referral code</dt><dd><code>{{ profile.referral_code }}</code></dd>
+      <dt>Referred members</dt><dd>{{ referral_count }}</dd>
+    </dl>
+  </section>
+  <section class="card profile-section">
+    <h2>Badges</h2>
+    {% if badges %}
+      <ul class="badge-list">
+        {% for user_badge in badges %}
+          <li>{{ user_badge.badge.icon }} {{ user_badge.badge.name }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No badges earned yet.</p>
+    {% endif %}
+  </section>
+  <section class="card profile-section">
+    <h2>Social skills</h2>
+    {% if social_skills %}
+      <ul class="skill-list">
+        {% for entry in social_skills %}
+          <li><strong>{{ entry.skill.name }}</strong> · Level {{ entry.level }} · {{ entry.xp }} XP</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Community skills will grow as you participate.</p>
+    {% endif %}
+  </section>
+{% endblock %}

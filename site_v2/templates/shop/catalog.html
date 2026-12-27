@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Shop — Masternoder2{% endblock %}
+{% block content %}
+  <section class="shop-heading">
+    <p class="eyebrow">Masternoder2 marketplace</p>
+    <h1>Shop catalog</h1>
+    <p class="muted">New-site point prices are set separately; legacy coin prices are not converted.</p>
+  </section>
+  <nav class="category-nav" aria-label="Product categories">
+    <a href="{% url 'shop:catalog' %}">All</a>
+    {% for category in categories %}
+      <a href="?category={{ category.slug }}">{{ category.name }}</a>
+    {% endfor %}
+  </nav>
+  <section class="product-grid">
+    {% for product in products %}
+      <article class="card product-card">
+        <p class="product-icon" aria-hidden="true">{{ product.icon|default:"◇" }}</p>
+        <p class="eyebrow">{{ product.category.name }}</p>
+        <h2><a href="{% url 'shop:product_detail' product.slug %}">{{ product.name }}</a></h2>
+        <p>{{ product.description|truncatewords:26 }}</p>
+        {% if product.price_points is not None %}
+          <strong>{{ product.price_points|floatformat:8 }} points</strong>
+        {% else %}
+          <strong class="muted">Point price not set</strong>
+        {% endif %}
+        <p class="muted">{{ product.get_product_type_display }}</p>
+      </article>
+    {% empty %}
+      <p class="card">The catalog is being prepared.</p>
+    {% endfor %}
+  </section>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Masternoder2{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/site.css' %}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="{% url 'home' %}">Masternoder2</a>
+    <nav aria-label="Main navigation">
+      <a href="{% url 'shop:catalog' %}">Shop</a>
+      {% if user.is_authenticated %}
+        <a href="{% url 'game:page' %}">Node Builder</a>
+        <a href="{% url 'ai_tools:page' %}">Prompt Studio</a>
+        <a href="{% url 'rpc:withdrawals' %}">Withdraw</a>
+        <a href="{% url 'profile' %}">Profile</a>
+        <form class="nav-form" method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button type="submit">Log out</button>
+        </form>
+      {% else %}
+        <a href="{% url 'login' %}">Log in</a>
+        <a href="{% url 'register' %}">Create account</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="content">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

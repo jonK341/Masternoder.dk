@@ -60,6 +60,7 @@ vidgenerator/videos/
 *.db
 *.sqlite
 *.sqlite3
+/site_v2/staticfiles/
 
 # Server backups
 server_backup/

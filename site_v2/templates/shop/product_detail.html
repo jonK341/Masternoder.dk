@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} — Masternoder2{% endblock %}
+{% block content %}
+  <article class="card product-detail">
+    <p class="eyebrow">{{ product.category.name }} · {{ product.get_product_type_display }}</p>
+    <h1>{{ product.icon }} {{ product.name }}</h1>
+    <p>{{ product.description|linebreaksbr }}</p>
+    {% if product.price_points is not None %}
+      <p><strong>{{ product.price_points|floatformat:8 }} internal points</strong></p>
+      <form method="post" action="{% url 'shop:cart_add' product.slug %}" class="inline-form">
+        {% csrf_token %}
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" type="number" min="1" max="99" value="1">
+        <button class="button" type="submit">Add to cart</button>
+      </form>
+    {% else %}
+      <p class="muted">This legacy listing has no new-site point price yet and cannot be purchased.</p>
+    {% endif %}
+  </article>
+{% endblock %}

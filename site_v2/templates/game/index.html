@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Node Builder — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card game-card" id="node-builder"
+      data-start-url="{% url 'game:start_session' %}"
+      data-claim-url="{% url 'game:claim' %}"
+      data-status-url="{% url 'game:status' %}">
+    <p class="eyebrow">Off-chain points game</p>
+    <h1>Node Builder</h1>
+    <p>Click to build your node. Rewards and XP are validated and recorded by the server.</p>
+    <div class="game-stats">
+      <p>Balance: <strong id="game-balance">{{ status.balance }}</strong> points</p>
+      <p>XP: <strong id="game-xp">{{ status.xp }}</strong></p>
+      <p>Today's game rewards: <strong id="game-daily">{{ status.daily_points }}</strong> / {{ status.daily_limit }}</p>
+      <p id="game-message" role="status" aria-live="polite">Starting game…</p>
+    </div>
+    <button class="button game-clicker" id="game-click" type="button" disabled>Start building</button>
+    <p class="muted">Server limit: {{ status.max_clicks_per_second }} rewarded clicks/second; batches are capped.</p>
+    <form class="csrf-source">{% csrf_token %}</form>
+  </section>
+  <script src="{% static 'js/game.js' %}" defer></script>
+{% endblock %}

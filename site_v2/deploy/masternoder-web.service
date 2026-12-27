@@ -1,0 +1,38 @@
+[Unit]
+Description=Masternoder Django site (Gunicorn)
+After=network-online.target postgresql.service masternoder2d.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=masternoder-web
+Group=masternoder-web
+SupplementaryGroups=www-data
+WorkingDirectory=/srv/masternoder/site_v2
+EnvironmentFile=/etc/masternoder2/web.env
+Environment=PYTHONUNBUFFERED=1
+Environment=DJANGO_SETTINGS_MODULE=mn2site_config.settings
+StateDirectory=masternoder-web
+StateDirectoryMode=0750
+ExecStartPre=/usr/bin/test -x /srv/masternoder/venv/bin/gunicorn
+ExecStart=/srv/masternoder/venv/bin/gunicorn --workers 3 --threads 2 --bind 127.0.0.1:8000 --access-logfile - --error-logfile - --timeout 60 mn2site_config.wsgi:application
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=90
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/masternoder-web /var/www/masternoder-static
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Order {{ order.pk }} — Masternoder2{% endblock %}
+{% block content %}
+  <section class="card">
+    <p class="eyebrow">Order confirmation</p>
+    <h1>Order #{{ order.pk }}</h1>
+    {% if order.status == "paid" %}
+      <p>Paid with {{ order.get_payment_method_display|default:order.payment_method }}.</p>
+    {% else %}
+      <p>Payment method: {{ order.get_payment_method_display|default:order.payment_method }}.</p>
+    {% endif %}
+    <p>Total: {{ order.total_points|floatformat:8 }} points</p>
+    <p>Fulfillment: {{ order.get_fulfillment_status_display }}</p>
+    {% if payment %}
+      <section class="payment-instructions">
+        <h2>Masternoder2 payment</h2>
+        <p>Status: {{ payment.get_status_display }}</p>
+        {% if payment.address %}
+          <p>Send <strong>{{ payment.amount_due|floatformat:8 }} MN2</strong> to:</p>
+          <p>Payment expires {{ payment.expires_at }}.</p>
+          <p><code>{{ payment.address }}</code></p>
+          {% if payment.qr_data_url %}<img src="{{ payment.qr_data_url }}" alt="QR code for the MN2 deposit address" width="220" height="220">{% endif %}
+          <form method="post" action="{% url 'shop:verify_payment' order.pk %}">
+            {% csrf_token %}
+            <button class="button secondary" type="submit">Check payment</button>
+          </form>
+          <p>Confirmed: {{ payment.confirmed_amount|floatformat:8 }} MN2; {{ payment.required_confirmations }} confirmations required.</p>
+        {% else %}
+          <p>The deposit address is not available yet. Please try again later.</p>
+        {% endif %}
+        {% if payment.last_error %}<p class="error">Payment setup or confirmation needs attention. Reference: {{ payment.last_error }}</p>{% endif %}
+      </section>
+    {% endif %}
+    <ul>
+      {% for item in order.items.all %}
+        <li>{{ item.quantity }} × {{ item.name_snapshot }} — {{ item.line_total|floatformat:8 }} points</li>
+      {% endfor %}
+    </ul>
+    <a class="button secondary" href="{% url 'shop:catalog' %}">Back to shop</a>
+  </section>
+{% endblock %}
