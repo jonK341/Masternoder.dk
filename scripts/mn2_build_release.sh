@@ -233,9 +233,27 @@ is_boost_depends_failure() {
   grep -qiE 'Failed to build Boost\.Build engine|boost.*stamp_configured|funcs\.mk:.*boost' <<< "${log}"
 }
 
+prefetch_gmp_source() {
+  local archive="sources/gmp-6.1.2.tar.bz2"
+  local temp="${archive}.tmp"
+  local sha256="5275bb04f4863a13516b2f39392ac5e272f5e1bb8057b18aec1c9b79d73d8fb2"
+
+  mkdir -p sources
+  if [[ -f "${archive}" ]] && printf '%s  %s\n' "${sha256}" "${archive}" | sha256sum --check --status; then
+    return
+  fi
+
+  rm -f "${archive}" "${temp}"
+  curl --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 120 \
+    "https://ftp.gnu.org/gnu/gmp/gmp-6.1.2.tar.bz2" --output "${temp}"
+  printf '%s  %s\n' "${sha256}" "${temp}" | sha256sum --check -
+  mv "${temp}" "${archive}"
+}
+
 run_depends_build() {
   echo "=== depends (static, NO_QT) — first run can take 30–60 min ==="
   cd depends
+  prefetch_gmp_source
   set +e
   make -j"${JOBS}" HOST=x86_64-linux-gnu NO_QT=1 2>&1 | tee -a "${BUILD_LOG}"
   local dep_status=${PIPESTATUS[0]}
