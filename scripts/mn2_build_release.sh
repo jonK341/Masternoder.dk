@@ -587,17 +587,6 @@ run_compile() {
   resolve_make_jobs
   echo "=== make targets (MAKE_JOBS=${MAKE_JOBS}, log: ${BUILD_LOG}) ==="
 
-  if [[ "${USE_DEPENDS}" == "1" ]]; then
-    echo "=== make -C src depend ==="
-    set +e
-    make -j"${JOBS}" -C src depend 2>&1 | tee -a "${BUILD_LOG}"
-    local dep_status=${PIPESTATUS[0]}
-    set -e
-    if [[ "${dep_status}" -ne 0 ]]; then
-      die_build "${dep_status}"
-    fi
-  fi
-
   set +e
   make -j"${MAKE_JOBS}" -C src masternoder2d masternoder2-cli 2>&1 | tee -a "${BUILD_LOG}"
   local make_status=${PIPESTATUS[0]}
