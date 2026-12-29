@@ -383,14 +383,7 @@ resolve_compat_patch() {
 upnp_compat_present() {
   local net_cpp="${SRC_DIR}/src/net.cpp"
   [[ -f "${net_cpp}" ]] || return 1
-  # POSIX ERE: [[:space:]] not \s (GNU grep -E).
-  if grep -qE 'UPNP_GetValidIGD\([^)]*nullptr,[[:space:]]*0\)' "${net_cpp}"; then
-    return 0
-  fi
   if grep -q 'MINIUPNPC_API_VERSION >= 18' "${net_cpp}" && grep -q 'nullptr, 0' "${net_cpp}"; then
-    return 0
-  fi
-  if grep -q 'defined(__linux__)' "${net_cpp}" && grep -q 'nullptr, 0' "${net_cpp}"; then
     return 0
   fi
   return 1
@@ -405,7 +398,7 @@ verify_upnp_compat() {
   if upnp_compat_present; then
     return 0
   fi
-  echo "ERROR: UPNP_GetValidIGD compat fix missing in src/net.cpp (expected 7-arg call or MINIUPNPC guard)." >&2
+  echo "ERROR: UPNP_GetValidIGD compat fix missing in src/net.cpp (expected a MINIUPNPC API-version guard)." >&2
   echo "  Re-run prepare stage or ensure COMPAT_PATCH_FILE applies on this host." >&2
   exit 2
 }
@@ -426,7 +419,7 @@ import sys
 path = Path(sys.argv[1])
 text = path.read_text()
 old = "    r = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr));\n    if (r == 1) {"
-new = """#if (defined(MINIUPNPC_API_VERSION) && MINIUPNPC_API_VERSION >= 18) || defined(__linux__)
+new = """#if defined(MINIUPNPC_API_VERSION) && MINIUPNPC_API_VERSION >= 18
     r = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr), nullptr, 0);
 #else
     r = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr));
